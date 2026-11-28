@@ -7253,3 +7253,63 @@ Open items unchanged from round 109-114:
    109 (most recent escalation).
 4. Should a provider booking's synced Google Calendar event description
    include the guest's phone number/notes (currently name only)?
+
+## Round 116: re-verify baseline + fresh adversarial review, no drift since round 115
+
+Fresh clone; `npm install` in both `frontend/` and `backend/`. `npm run
+build` (frontend): clean. `node --test` (backend): 317 tests, 301 pass, 16
+fail — matched by test number against the documented baseline (5-8,
+87-95, 152-154), the same `mongodb-memory-server` sandbox-network set, not
+a regression. `node --check` on all seven backend scope files under
+direct edit this feature: all OK (frontend JSX scope files verified via
+the successful Vite build). Items 1-5 unchanged, still `[x]`.
+
+Drift check: `git fetch origin master` — unchanged since round 109-115
+(`2089f58`, PR #78 motzei-Shabbat). `list_pull_requests` (state=open):
+same four open PRs (#79, #69, #59, #30), confirmed by head/base none
+target or overlap this branch's scope files. `list_pull_requests`
+(head=this branch, state=all): still only the two already-closed PRs
+(#17, #28) — no open PR for `wip/mutual-provider-booking`. No response
+yet to the round 100/103 merge-decision escalation, round 109's
+motzei-Shabbat feature-parity question, or round 109's note about the
+growing `MutualScheduler.jsx` merge-conflict surface.
+
+Delegated a fresh adversarial review to a sub-agent, deliberately steered
+at areas lighter-touched in recent rounds: cross-file interaction between
+the mutual and provider booking code paths (specifically whether the
+shared `User.scheduleRevision` CAS token correctly catches a cross-feature
+double-booking race, not just the intra-feature races already covered by
+`winsOverlapRace`), frontend handling of every backend error shape
+(409/502/503/429) introduced by the race fixes in rounds 7-10, Google
+Calendar partial-failure modes in `googleCalendar.js`, and whether
+`ProviderProfileEditor.jsx`'s availability editor could let a provider
+save an internally-inconsistent schedule (overlapping/inverted rows) that
+the backend doesn't independently re-validate. It traced all of these by
+hand and found **no new bugs**: the shared `scheduleRevision` CAS token
+does correctly catch cross-feature double-booking (confirmed by reading
+both `pushToSchedule` in `mutualRoutes.js` and the book-confirm schedule
+update in `providerRoutes.js`); both frontend components render every
+non-2xx error shape (no swallowed error, though the narrow 503
+concurrent-cancel-during-confirm path has only a generic error render with
+no explicit retry affordance — a UX rough edge, not a correctness bug);
+`insertEventWithOptionalMeet`'s Meet-retry-without-conferenceData branch is
+unreachable from either in-scope route; mutual confirm's dual-insert
+rollback correctly deletes only the Google event that was actually created
+on a partial failure; and `ProviderProfileEditor.jsx`'s availability rows
+are independently re-validated server-side in `PUT /api/providers/me`
+(start/end ordering rejected; overlaps are merged downstream in
+`computeAvailableSlots`, not silently accepted as consistent). Consistent
+with round 115's own fresh review the round before.
+
+Did not re-run the merge-tree trial-merge check this round (master hasn't
+moved since round 109, so the conflict shape already measured there still
+holds). No code changes this round beyond this file.
+
+**Not sending a push notification this round.** Nothing material changed
+since round 109's escalation (last one sent) — same conflict state, same
+three open product/process questions, no master movement, no new PR
+against this branch, and this round's fresh review again turned up
+nothing new to report. Re-notifying now would be the same noise rounds
+110-115 already declined to make.
+
+Open items unchanged from round 109-115 (see above, items 1-4).
