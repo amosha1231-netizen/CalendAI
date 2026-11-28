@@ -3312,6 +3312,7 @@ async function syncEventToGoogleCalendar(userId, event, locationId, timeZoneOver
   try {
     const user = await User.findById(userId);
     if (!user || !user.googleAccessToken) {
+      console.warn(`[GCal sync] skipped for user ${userId}: no Google token stored`);
       return { success: false, error: 'No Google token stored', eventId: null };
     }
 
@@ -3349,25 +3350,22 @@ async function syncEventToGoogleCalendar(userId, event, locationId, timeZoneOver
       eventDate.setDate(today.getDate() + ((targetDay + 7 - today.getDay()) % 7));
     }
 
-    // Parse start/end times from "HH:MM AM/PM" format
-    const startMatch = event.startTime && event.startTime.match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);
-    const endMatch = event.endTime && event.endTime.match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);
-    if (!startMatch) return { success: false, error: 'Invalid startTime format', eventId: null };
+    // Times come as "HH:MM AM/PM" (older events, manual add) or as 24-hour
+    // "HH:MM" (AI preview card since Nov 2026), so accept both.
+    const startMinutes = timeToMinutes(event.startTime);
+    const endMinutes = event.endTime ? timeToMinutes(event.endTime) : null;
+    if (startMinutes === null) {
+      console.warn(`[GCal sync] skipped "${event.title}": unreadable startTime ${JSON.stringify(event.startTime)}`);
+      return { success: false, error: 'Invalid startTime format', eventId: null };
+    }
 
-    let startHour = parseInt(startMatch[1], 10);
-    const startMinute = parseInt(startMatch[2], 10);
-    if (startMatch[3].toUpperCase() === 'PM' && startHour !== 12) startHour += 12;
-    if (startMatch[3].toUpperCase() === 'AM' && startHour === 12) startHour = 0;
-
-    const startDateTime = new Date(eventDate);
-    startDateTime.setHours(startHour, startMinute, 0, 0);
+    const startHour = Math.floor(startMinutes / 60);
+    const startMinute = startMinutes % 60;
 
     let endHour, endMinute;
-    if (endMatch) {
-      endHour = parseInt(endMatch[1], 10);
-      endMinute = parseInt(endMatch[2], 10);
-      if (endMatch[3].toUpperCase() === 'PM' && endHour !== 12) endHour += 12;
-      if (endMatch[3].toUpperCase() === 'AM' && endHour === 12) endHour = 0;
+    if (endMinutes !== null) {
+      endHour = Math.floor(endMinutes / 60);
+      endMinute = endMinutes % 60;
     } else {
       // Default to 1 hour after start
       const totalEndMinutes = (startHour * 60 + startMinute + 60) % 1440;
@@ -4894,16 +4892,9 @@ app.get('/api/schedule/analytics', async (req, res) => {
     }
 
     // Helper: parse time string to minutes
+    // Accepts both "HH:MM AM/PM" and 24-hour "HH:MM".
     function parseTimeToMin(timeStr) {
-      if (!timeStr) return 0;
-      const match = timeStr.match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);
-      if (!match) return 0;
-      let hours = parseInt(match[1], 10);
-      const minutes = parseInt(match[2], 10);
-      const meridiem = match[3].toUpperCase();
-      if (meridiem === 'PM' && hours !== 12) hours += 12;
-      if (meridiem === 'AM' && hours === 12) hours = 0;
-      return hours * 60 + minutes;
+      return timeToMinutes(timeStr) ?? 0;
     }
 
     // Aggregate analytics
