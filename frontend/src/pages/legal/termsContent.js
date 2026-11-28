@@ -1,6 +1,6 @@
 import {
   Shield, Activity, User, Sparkles, Bell, Calendar, Link2, CreditCard, RotateCcw,
-  AlertCircle, FileText, Gavel, ExternalLink, Ban, Lock, PauseCircle, Power, RefreshCw, Scale, Mail
+  AlertCircle, FileText, Gavel, ExternalLink, Ban, Lock, PauseCircle, Power, RefreshCw, Scale, Mail, Users
 } from 'lucide-react';
 
 // Terms of Service in English and Hebrew. Keep the two versions in sync:
@@ -13,7 +13,7 @@ const en = {
   back: 'Back to CalendAI',
   rights: 'All rights reserved.',
   title: 'Terms of Service',
-  updated: 'Last updated: November 15, 2026',
+  updated: 'Last updated: November 29, 2026',
   intro: [
     'Welcome to **CalendAI** ("the App", "the Service", "we", "our", or "us"), an AI scheduling assistant operated from Israel. These Terms of Service ("Terms") apply to the website www.calendai.org, the CalendAI apps for Android and iOS, and every feature they offer.',
     'By creating an account, signing in, or otherwise using the Service, you agree to these Terms and to our [Privacy Policy](/privacy). If you do not agree, please do not use the Service.'
@@ -138,6 +138,20 @@ const en = {
       ]
     },
     {
+      id: 'community', icon: Users, color: 'text-violet-500', title: 'Challenge Community Pages',
+      blocks: [
+        { p: 'Challenges have community pages where participants share how it is going. Everything you post there is visible to all participants, with your first name and last initial. Before your first post you agree to the community rules:' },
+        { ul: [
+          'Be respectful. No harassment, threats, hate speech, sexual content, or swearing at others.',
+          'No ads, spam, links, or selling.',
+          'Do not share phone numbers, emails, addresses, or other personal details, yours or anyone else\'s.',
+          'Do not post anything illegal or anything you do not have the right to share.'
+        ] },
+        { p: 'We have **zero tolerance** for objectionable content or abusive users. You can report any post and hide any participant. A post with several reports is hidden until we review it, and we review reports within 24 hours, remove content that breaks these rules, and suspend or block users who break them. You can also write to us at the contact address below.' },
+        { p: 'Official CalendAI posts on these pages are general information about habits and wellbeing. They are not medical advice; check with a professional about your own health.' }
+      ]
+    },
+    {
       id: 'ip', icon: Gavel, color: 'text-purple-500', title: 'Intellectual Property',
       blocks: [
         { p: 'The CalendAI name, logo, design, and software belong to us or to our licensors. You may not copy, modify, distribute, sell, or lease any part of the Service without our prior written consent.' }
@@ -211,7 +225,7 @@ const he = {
   back: 'חזרה ל-CalendAI',
   rights: 'כל הזכויות שמורות.',
   title: 'תנאי שימוש',
-  updated: 'עודכן לאחרונה: 15 בנובמבר 2026',
+  updated: 'עודכן לאחרונה: 29 בנובמבר 2026',
   intro: [
     'ברוכים הבאים ל-**CalendAI** ("האפליקציה", "השירות", "אנחנו"), עוזר תזמון מבוסס בינה מלאכותית המופעל מישראל. תנאי שימוש אלה ("התנאים") חלים על האתר www.calendai.org, על אפליקציות CalendAI ל-Android ול-iOS ועל כל השירותים הניתנים בהם.',
     'ביצירת חשבון, בהתחברות או בכל שימוש אחר בשירות, אתם מסכימים לתנאים אלה ול[מדיניות הפרטיות](/privacy). אם אינכם מסכימים, אנא אל תשתמשו בשירות. התנאים מנוסחים בלשון רבים מטעמי נוחות, ומתייחסים לכל המגדרים.'
@@ -333,6 +347,20 @@ const he = {
       id: 'content', icon: FileText, color: 'text-slate-500', title: 'התוכן שלכם',
       blocks: [
         { p: 'כל הזכויות בתוכן שאתם מכניסים ל-CalendAI, כמו אירועים, הערות ויומן אישי, נשארות שלכם. אתם מעניקים לנו רשות מוגבלת לשמור, לעבד ולהעביר את התוכן רק במידה הדרושה כדי לספק לכם את השירות (למשל, שליחת בקשה לספק ה-AI או הוספת אירוע ליומן). איננו משתמשים בתוכן שלכם כדי לפרסם לכם ואיננו מוכרים אותו.' }
+      ]
+    },
+    {
+      id: 'community', icon: Users, color: 'text-violet-500', title: 'עמודי קהילה של אתגרים',
+      blocks: [
+        { p: 'לאתגרים יש עמודי קהילה שבהם המשתתפים משתפים איך הולך להם. כל מה שאתם כותבים שם גלוי לכל משתתפי האתגר, עם השם הפרטי והאות הראשונה של שם המשפחה. לפני הפוסט הראשון אתם מאשרים את כללי הקהילה:' },
+        { ul: [
+          'כותבים בכבוד. בלי הטרדה, איומים, הסתה, תוכן מיני או קללות כלפי אחרים.',
+          'בלי פרסומות, ספאם, קישורים או מכירות.',
+          'לא משתפים מספרי טלפון, מיילים, כתובות או פרטים אישיים אחרים, לא שלכם ולא של אחרים.',
+          'לא מפרסמים תוכן לא חוקי או תוכן שאין לכם זכות לשתף.'
+        ] },
+        { p: 'יש לנו **אפס סובלנות** לתוכן פוגעני או למשתמשים פוגעניים. אפשר לדווח על כל פוסט ולהסתיר כל משתתף. פוסט שקיבל כמה דיווחים מוסתר עד שנבדוק אותו. אנחנו בודקים דיווחים תוך 24 שעות, מסירים תוכן שמפר את הכללים, ומשעים או חוסמים משתמשים שמפרים אותם. אפשר גם לכתוב לנו בכתובת שבסעיף יצירת קשר.' },
+        { p: 'הפוסטים הרשמיים של CalendAI בעמודים האלה הם מידע כללי על הרגלים ואורח חיים. הם לא ייעוץ רפואי. בכל שאלה על הבריאות שלכם, התייעצו עם איש מקצוע.' }
       ]
     },
     {
