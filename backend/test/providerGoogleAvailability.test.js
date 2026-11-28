@@ -49,9 +49,17 @@ function stubNoExistingBookings(t) {
   }));
 }
 
-// 2026-11-02 is a Monday, and falls after this suite's "today" (2026-10-16),
-// so none of these cases hit the same-day "already started" cutoff.
-const MONDAY = '2026-11-02';
+// The next Monday at least a week from now (Jerusalem time), so none of these
+// cases hit the same-day cutoff, the minimum-notice rule, or a past date
+// (computeAvailableSlots offers nothing on a date that has already passed).
+function nextWeekday(dayIndex) {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const d = new Date(`${today}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 7);
+  while (d.getUTCDay() !== dayIndex) d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+const MONDAY = nextWeekday(1);
 
 function providerWith(overrides = {}) {
   return {
@@ -109,8 +117,8 @@ test('computeAvailableSlots: a Google Calendar fetch failure fails closed instea
 // also clip a provider's own weekly availability — nothing stops a provider
 // from saving a Friday row that runs well past candle-lighting (e.g. 09:00-18:00),
 // and without this the public booking page would keep offering those slots. ──
-// 2026-11-06 is a Friday, after this suite's "today" (2026-10-16).
-const FRIDAY = '2026-11-06';
+// A Friday at least a week from now (see nextWeekday above).
+const FRIDAY = nextWeekday(5);
 
 test('computeAvailableSlots: a Friday availability row extending past 16:00 is clipped at the Shabbat-start cutoff', async (t) => {
   stubNoExistingBookings(t);

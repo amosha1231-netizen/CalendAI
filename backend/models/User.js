@@ -55,6 +55,12 @@ const userSchema = new mongoose.Schema({
     bio: { type: String, default: '' },
     category: { type: String, default: 'general' },
     locationId: { type: String, default: 'jerusalem' },
+    // Public page address: calendai.org/b/<slug>. Unset until the business is first enabled.
+    slug: { type: String, lowercase: true, trim: true },
+    phone: { type: String, default: '' },
+    address: { type: String, default: '' },
+    minNoticeMinutes: { type: Number, default: 60 }, // no booking that starts sooner than this
+    maxDaysAhead: { type: Number, default: 60 }, // how far ahead customers can book
     services: { type: [providerServiceSchema], default: [] },
     availability: { type: [providerAvailabilitySchema], default: [] }
   },
@@ -76,6 +82,11 @@ const userSchema = new mongoose.Schema({
 
 // Index for the public provider directory browse/search queries.
 userSchema.index({ 'providerProfile.enabled': 1, 'providerProfile.category': 1 });
+// One business per public address. Partial, so the many users without a business never collide.
+userSchema.index(
+  { 'providerProfile.slug': 1 },
+  { unique: true, partialFilterExpression: { 'providerProfile.slug': { $type: 'string' } } }
+);
 userSchema.index({ 'eveningDigest.enabled': 1, 'eveningDigest.nextFireAt': 1 }, { sparse: true });
 
 module.exports = mongoose.models.User || mongoose.model('User', userSchema);

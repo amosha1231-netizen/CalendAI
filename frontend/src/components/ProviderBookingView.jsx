@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
-import { X, Loader2, Check, Calendar, Clock, Mail, Phone, MessageSquare } from "lucide-react";
+import { X, Loader2, Check, Calendar, Clock, Mail, Phone, MessageSquare, MapPin, CalendarPlus } from "lucide-react";
 import safeStorage from "../utils/safeStorage";
+import { to24h, formatDateShort, googleCalendarUrl, icsDataUrl } from "../utils/businessTime";
 
 var API_BASE = import.meta.env.VITE_API_URL || "";
 
@@ -23,8 +24,12 @@ function todayIsoInTimeZone(timeZone) {
   }
 }
 
-export default function ProviderBookingView({ providerId, lang, user, onClose, onBookingConfirmed }) {
+// `providerId` opens a business from the in-app directory; `slug` opens its
+// public page (calendai.org/b/<slug>). `asPage` renders full screen instead of
+// as a dialog over the app.
+export default function ProviderBookingView({ providerId: providerIdProp, slug, asPage = false, lang, user, onClose, onBookingConfirmed }) {
   const isRtl = lang === "he";
+  const [providerId, setProviderId] = useState(providerIdProp || null);
 
   const [provider, setProvider] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -61,8 +66,11 @@ export default function ProviderBookingView({ providerId, lang, user, onClose, o
       setLoading(true);
       setError("");
       try {
+        const providerUrl = slug
+          ? `${API_BASE}/api/providers/by-slug/${encodeURIComponent(slug)}`
+          : `${API_BASE}/api/providers/${providerIdProp}`;
         const [providerRes, locationsRes] = await Promise.all([
-          fetch(`${API_BASE}/api/providers/${providerId}`),
+          fetch(providerUrl),
           fetch(`${API_BASE}/api/locations`).catch(() => null)
         ]);
         const data = await providerRes.json();
@@ -70,6 +78,7 @@ export default function ProviderBookingView({ providerId, lang, user, onClose, o
         if (cancelled) return;
 
         setProvider(data.provider);
+        setProviderId(data.provider._id);
         dateTouchedRef.current = false;
         if (data.provider.services?.length) setSelectedServiceId(data.provider.services[0]._id);
 
@@ -77,8 +86,8 @@ export default function ProviderBookingView({ providerId, lang, user, onClose, o
         // browser's — otherwise the date picker's default/min can disagree
         // with providerRoutes.js' location-timezone past-date check for
         // hours around UTC midnight.
-        let timeZone = null;
-        try {
+        let timeZone = data.provider.timeZone || null;
+        if (!timeZone) try {
           if (locationsRes?.ok) {
             const locData = await locationsRes.json();
             timeZone = (locData.locations || []).find(l => l.id === data.provider.locationId)?.timezone || null;
@@ -96,14 +105,30 @@ export default function ProviderBookingView({ providerId, lang, user, onClose, o
       }
     })();
     return () => { cancelled = true; };
-  }, [providerId]);
+  }, [providerIdProp, slug]);
+
+  // Open on the first day that actually has a free time for the chosen
+  // service, instead of today (which may be a day off or already full).
+  useEffect(() => {
+    if (!providerId || !selectedServiceId || dateTouchedRef.current) return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const params = new URLSearchParams({ serviceId: selectedServiceId });
+        const res = await fetch(`${API_BASE}/api/providers/${providerId}/first-available?${params.toString()}`);
+        const data = await res.json();
+        if (!cancelled && res.ok && data.date && !dateTouchedRef.current) setSelectedDate(data.date);
+      } catch (e) { /* keep today */ }
+    })();
+    return () => { cancelled = true; };
+  }, [providerId, selectedServiceId]);
 
   // Bumped on every call so a late-arriving response from a superseded
   // request can tell it's stale and skip applying its (now-wrong-date) slots.
   const slotsRequestRef = useRef(0);
 
   const fetchSlots = useCallback(async (serviceId, date) => {
-    if (!serviceId || !date) return;
+    if (!serviceId || !date || !providerId) return;
     const requestId = ++slotsRequestRef.current;
     setSlotsLoading(true);
     setSlotsError("");
@@ -152,8 +177,10 @@ export default function ProviderBookingView({ providerId, lang, user, onClose, o
     return () => { try { document.removeEventListener("keydown", onKey); } catch (e) {} };
   }, [onClose, confirming]);
 
+  const phoneDigits = guestPhone.replace(/\D/g, "");
+  const phoneOk = phoneDigits.length >= 9 && phoneDigits.length <= 15;
   const handleConfirm = async () => {
-    if (!selectedSlot || !guestName.trim()) return;
+    if (!selectedSlot || !guestName.trim() || !phoneOk) return;
     setConfirming(true);
     setConfirmError("");
     try {
@@ -198,8 +225,21 @@ export default function ProviderBookingView({ providerId, lang, user, onClose, o
   };
 
   const selectedService = provider?.services?.find(s => s._id === selectedServiceId);
+  const close = () => { if (onClose) onClose(); };
+  const t = (he, en) => (lang === "he" ? he : en);
+
+  // Full-page public business page: the same booking flow without the dialog.
+  const outerClass = asPage
+    ? "min-h-screen w-full flex justify-center bg-gradient-to-b from-violet-100 via-white to-pink-50 dark:from-gray-900 dark:via-gray-900 dark:to-gray-900 sm:py-8"
+    : "fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 p-4";
+  const panelClass = asPage
+    ? "bg-white dark:bg-gray-800 w-full max-w-lg sm:rounded-3xl shadow-xl flex flex-col min-h-screen sm:min-h-0 overflow-hidden"
+    : "bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-hidden flex flex-col";
 
   if (loading) {
+    if (asPage) {
+      return <div className={outerClass}><div className="flex items-center justify-center py-24"><Loader2 className="w-8 h-8 animate-spin text-violet-600" /></div></div>;
+    }
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 p-4" onClick={onClose}>
         <div
@@ -214,6 +254,17 @@ export default function ProviderBookingView({ providerId, lang, user, onClose, o
   }
 
   if (error || !provider) {
+    if (asPage) {
+      return (
+        <div className={outerClass} dir={isRtl ? "rtl" : "ltr"}>
+          <div className="max-w-md w-full text-center py-24 px-6">
+            <h1 className="text-xl font-bold text-gray-900 dark:text-white mb-2">{t("העסק לא נמצא", "Business not found")}</h1>
+            <p className="text-sm text-gray-500 mb-6">{t("ייתכן שהקישור השתנה או שהעסק לא מקבל כרגע תורים.", "The link may have changed, or the business isn't taking bookings right now.")}</p>
+            <a href="/" className="inline-block px-5 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-pink-500 text-white text-sm font-semibold">CalendAI</a>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 p-4" onClick={onClose}>
         <div
@@ -233,13 +284,37 @@ export default function ProviderBookingView({ providerId, lang, user, onClose, o
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 p-4" dir={isRtl ? "rtl" : "ltr"} onClick={confirming ? undefined : onClose}>
+    <div className={outerClass} dir={isRtl ? "rtl" : "ltr"} onClick={asPage || confirming ? undefined : onClose}>
       <div
-        className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-hidden flex flex-col"
-        role="dialog" aria-modal="true" aria-label={provider.businessName || (lang === "he" ? "הזמנת פגישה" : "Book an appointment")}
+        className={panelClass}
+        role={asPage ? "main" : "dialog"} aria-modal={asPage ? undefined : "true"} aria-label={provider.businessName || (lang === "he" ? "הזמנת פגישה" : "Book an appointment")}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
+        {asPage ? (
+          <div className="shrink-0">
+            <div className="h-28 bg-gradient-to-br from-violet-400 via-fuchsia-400 to-pink-300" />
+            <div className="px-5 -mt-10">
+              <div className="w-20 h-20 rounded-3xl bg-white dark:bg-gray-700 shadow-lg flex items-center justify-center text-3xl font-bold text-violet-600 overflow-hidden">
+                {provider.photo ? <img src={provider.photo} alt="" className="w-full h-full object-cover" /> : (provider.businessName || "B")[0].toUpperCase()}
+              </div>
+              <h1 className="mt-3 text-2xl font-bold text-gray-900 dark:text-white">{provider.businessName}</h1>
+              {provider.bio && <p className="mt-1 text-sm text-gray-600 dark:text-gray-300 whitespace-pre-line">{provider.bio}</p>}
+              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+                {provider.address && (
+                  <a href={`https://maps.google.com/?q=${encodeURIComponent(provider.address)}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 hover:text-violet-600">
+                    <MapPin className="w-3.5 h-3.5" />{provider.address}
+                  </a>
+                )}
+                {provider.phone && (
+                  <a href={`tel:${provider.phone.replace(/[^\d+]/g, "")}`} className="inline-flex items-center gap-1 hover:text-violet-600" dir="ltr">
+                    <Phone className="w-3.5 h-3.5" />{provider.phone}
+                  </a>
+                )}
+              </div>
+            </div>
+            <div className="mx-5 mt-4 border-b border-gray-100 dark:border-gray-700" />
+          </div>
+        ) : (
         <div className="p-4 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <div className="w-9 h-9 rounded-full bg-gray-200 dark:bg-gray-600 flex items-center justify-center text-sm font-medium text-gray-600 dark:text-gray-300 overflow-hidden shrink-0">
@@ -254,8 +329,9 @@ export default function ProviderBookingView({ providerId, lang, user, onClose, o
             <X className="w-5 h-5 text-gray-500" />
           </button>
         </div>
+        )}
 
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        <div className={`flex-1 overflow-y-auto space-y-4 ${asPage ? "p-5" : "p-4"}`}>
           {confirmedBooking ? (
             /* ── Success state ── */
             <div className="text-center py-6">
@@ -267,12 +343,50 @@ export default function ProviderBookingView({ providerId, lang, user, onClose, o
               </h3>
               <div className="bg-gray-50 dark:bg-gray-700 rounded-lg p-4 text-sm text-gray-700 dark:text-gray-300 text-center space-y-1 mb-4">
                 <div className="font-medium">{confirmedBooking.serviceName}</div>
-                <div>{confirmedBooking.date} · {confirmedBooking.startTime} – {confirmedBooking.endTime}</div>
+                <div>
+                  {formatDateShort(confirmedBooking.date, lang)} ·{" "}
+                  <span dir="ltr">{to24h(confirmedBooking.startTime)}–{to24h(confirmedBooking.endTime)}</span>
+                </div>
                 <div>{lang === "he" ? "עם" : "with"} {provider.businessName}</div>
               </div>
+              {(() => {
+                const ev = {
+                  uid: confirmedBooking._id,
+                  title: `${confirmedBooking.serviceName} · ${provider.businessName}`,
+                  date: confirmedBooking.date,
+                  startTime: confirmedBooking.startTime,
+                  endTime: confirmedBooking.endTime,
+                  timeZone: provider.timeZone,
+                  location: provider.address || "",
+                  details: provider.phone ? `${t("טלפון העסק", "Business phone")}: ${provider.phone}` : ""
+                };
+                return (
+                  <div className="flex flex-col sm:flex-row gap-2 justify-center mb-4">
+                    <a href={googleCalendarUrl(ev)} target="_blank" rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-600 text-sm font-medium text-gray-700 dark:text-gray-200 hover:border-violet-400">
+                      <CalendarPlus className="w-4 h-4" />{t("הוסף ליומן Google", "Add to Google Calendar")}
+                    </a>
+                    <a href={icsDataUrl(ev)} download="appointment.ics"
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-600 text-sm font-medium text-gray-700 dark:text-gray-200 hover:border-violet-400">
+                      <Calendar className="w-4 h-4" />{t("הוסף ליומן באייפון", "Add to iPhone / Outlook")}
+                    </a>
+                  </div>
+                );
+              })()}
+              {asPage ? (
+                <div className="space-y-3">
+                  <button onClick={() => { setConfirmedBooking(null); setSelectedSlot(null); }} className="px-6 py-2.5 bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-100 rounded-xl font-medium text-sm">
+                    {t("קבע תור נוסף", "Book another")}
+                  </button>
+                  <p className="text-xs text-gray-400">
+                    {t("לביטול או שינוי, צרו קשר עם העסק.", "To cancel or change, contact the business.")}
+                  </p>
+                </div>
+              ) : (
               <button onClick={onClose} className="px-6 py-2.5 bg-indigo-600 text-white rounded-xl font-medium text-sm hover:bg-indigo-700 transition">
                 {lang === "he" ? "סגור" : "Close"}
               </button>
+              )}
             </div>
           ) : !(provider.services || []).length ? (
             /* ── No bookable services — nothing to pick a date/slot for ── */
@@ -280,9 +394,11 @@ export default function ProviderBookingView({ providerId, lang, user, onClose, o
               <p className="text-sm text-gray-500 dark:text-gray-400">
                 {lang === "he" ? "נותן השירות אינו מציע כרגע שירותים להזמנה." : "This provider currently has no bookable services."}
               </p>
+              {!asPage && (
               <button onClick={onClose} className="mt-4 px-4 py-2 bg-gray-200 dark:bg-gray-600 rounded-lg text-sm">
                 {lang === "he" ? "סגור" : "Close"}
               </button>
+              )}
             </div>
           ) : (
             <>
@@ -309,6 +425,7 @@ export default function ProviderBookingView({ providerId, lang, user, onClose, o
                 <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2 flex items-center gap-1.5">
                   <Calendar className="w-4 h-4" />
                   {lang === "he" ? "בחר תאריך" : "Choose a date"}
+                  {selectedDate && <span className="font-normal text-gray-500">· {formatDateShort(selectedDate, lang)}</span>}
                 </label>
                 <input
                   type="date"
@@ -347,7 +464,7 @@ export default function ProviderBookingView({ providerId, lang, user, onClose, o
                               : "bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-200 border-gray-200 dark:border-gray-600 hover:border-indigo-400"
                           }`}
                         >
-                          {slot.startTime}
+                          <span dir="ltr">{to24h(slot.startTime)}</span>
                         </button>
                       );
                     })}
@@ -371,7 +488,7 @@ export default function ProviderBookingView({ providerId, lang, user, onClose, o
                       <div className="font-medium text-gray-900 dark:text-white">
                         {selectedService.name} · {selectedService.duration} {lang === "he" ? "דק׳" : "min"}{selectedService.price ? ` · ₪${selectedService.price}` : ""}
                       </div>
-                      <div>{selectedDate} · {selectedSlot.startTime}</div>
+                      <div>{formatDateShort(selectedDate, lang)} · <span dir="ltr">{to24h(selectedSlot.startTime)}</span></div>
                     </div>
                   )}
                   <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">
@@ -391,7 +508,7 @@ export default function ProviderBookingView({ providerId, lang, user, onClose, o
                       type="email"
                       value={guestEmail}
                       onChange={(e) => setGuestEmail(e.target.value)}
-                      placeholder={lang === "he" ? "אימייל" : "Email"}
+                      placeholder={lang === "he" ? "אימייל (לא חובה)" : "Email (optional)"}
                       dir="ltr"
                       maxLength={200}
                       className="w-full pl-10 pr-3 py-2.5 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
@@ -403,7 +520,7 @@ export default function ProviderBookingView({ providerId, lang, user, onClose, o
                       type="tel"
                       value={guestPhone}
                       onChange={(e) => setGuestPhone(e.target.value)}
-                      placeholder={lang === "he" ? "טלפון" : "Phone"}
+                      placeholder={lang === "he" ? "טלפון נייד (חובה)" : "Mobile phone (required)"}
                       dir="ltr"
                       maxLength={50}
                       className="w-full pl-10 pr-3 py-2.5 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
@@ -423,7 +540,7 @@ export default function ProviderBookingView({ providerId, lang, user, onClose, o
 
                   <button
                     onClick={handleConfirm}
-                    disabled={confirming || !guestName.trim()}
+                    disabled={confirming || !guestName.trim() || !phoneOk}
                     className="w-full flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-3 rounded-xl font-semibold text-sm transition disabled:opacity-50"
                   >
                     {confirming ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}

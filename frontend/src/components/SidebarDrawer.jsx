@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { X, BarChart3, Zap, Settings, Download, Moon, Sun, Target, Trophy, Activity, Share2, MapPin, Loader2, ExternalLink, CheckCircle, Mic, Globe, User, LogOut, LogIn, Crown } from 'lucide-react';
+import { X, BarChart3, Zap, Settings, Download, Moon, Sun, Target, Trophy, Activity, Share2, MapPin, Loader2, ExternalLink, CheckCircle, Mic, Globe, User, LogOut, LogIn, Crown, Briefcase } from 'lucide-react';
 import safeStorage from '../utils/safeStorage';
 import { getDeviceTimeZone, setDetectedLocation, presetLocationForTimeZone } from '../utils/userLocation';
 import SiriSetupModal from './SiriSetupModal';
@@ -138,7 +138,7 @@ function isDesktopDevice() {
   }
 }
 
-export default function SidebarDrawer({ isOpen, onClose, schedule, lang, onLangChange, t, user, isPro, onUpgradeToPro, onOpenNativePaywall, onOpenPlans, onLogout, onLogin, onOpenShareModal, selectedLocation, onLocationChange, selectedTimezone, onTimezoneChange, timezoneOptions, initialTab = 'settings', title, side = 'right' }) {
+export default function SidebarDrawer({ isOpen, onClose, schedule, lang, onLangChange, t, user, isPro, onUpgradeToPro, onOpenNativePaywall, onOpenPlans, onOpenBusiness, onLogout, onLogin, onOpenShareModal, selectedLocation, onLocationChange, selectedTimezone, onTimezoneChange, timezoneOptions, initialTab = 'settings', title, side = 'right' }) {
   const [activeTab, setActiveTab] = useState(initialTab);
   const [settingsData, setSettingsData] = useState({
     lang: lang,
@@ -395,6 +395,12 @@ export default function SidebarDrawer({ isOpen, onClose, schedule, lang, onLangC
             >
               <User className="w-5 h-5" />
               <span>{lang === 'he' ? 'החשבון שלי' : 'My account'}</span>
+            </button>
+          )}
+          {user && onOpenBusiness && (
+            <button className="sidebar-nav-item" onClick={onOpenBusiness}>
+              <Briefcase className="w-5 h-5" />
+              <span>{lang === 'he' ? 'העסק שלי' : 'My business'}</span>
             </button>
           )}
           <button
