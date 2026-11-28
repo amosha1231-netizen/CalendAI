@@ -24,6 +24,8 @@ const {
   minutesToTime12, currentMinuteOfDay, getTodayDayNameInTimeZone
 } = mutualAvailability;
 const { google } = require('googleapis');
+const business = require('../services/providerBusiness');
+const { notifyUser } = require('../services/userNotify');
 
 const VALID_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MAX_SERVICES = 20;
@@ -189,14 +191,18 @@ async function computeAvailableSlots(req, provider, service, dateStr) {
   let candidates = sliceIntoSlots(slotRanges, service.duration)
     .map(s => ({ startMin: s.start, endMin: s.end }));
 
-  // For today, never offer a slot that has already started (mirrors the
-  // "never scan from a past time" guard the legacy /api/schedule/free-slots
-  // flow applies, scoped to the provider's own location timezone).
+  // Booking window, in the provider's own location timezone: never a slot
+  // that starts sooner than the business's minimum notice (0 = "not already
+  // started", the old same-day rule), and never a date beyond how far ahead
+  // the business takes bookings.
   const timeZone = getLocationTimeZone(provider.providerProfile?.locationId);
-  if (dateStr === todayIsoInTimeZone(timeZone)) {
-    const nowMin = currentMinuteOfDay(timeZone);
-    candidates = candidates.filter(c => c.startMin >= nowMin);
-  }
+  candidates = business.applyBookingWindow(candidates, {
+    dateStr,
+    todayIso: todayIsoInTimeZone(timeZone),
+    nowMin: currentMinuteOfDay(timeZone),
+    minNoticeMinutes: business.minNoticeMinutesOf(provider.providerProfile),
+    maxDaysAhead: business.maxDaysAheadOf(provider.providerProfile)
+  });
 
   if (!candidates.length) return { dayName, slots: [] };
 
@@ -292,7 +298,22 @@ router.put('/me', async (req, res) => {
     const userId = getUserId(req);
     if (!userId) return res.status(401).json({ error: 'עליך להתחבר.' });
 
-    const { enabled, businessName, bio, category, locationId, services, availability } = req.body;
+    const { enabled, businessName, bio, category, locationId, services, availability,
+      slug, phone, address, minNoticeMinutes, maxDaysAhead } = req.body;
+
+    let requestedSlug;
+    if (slug !== undefined && slug !== null && slug !== '') {
+      requestedSlug = business.normalizeSlug(slug);
+      if (!requestedSlug) {
+        return res.status(400).json({ error: 'כתובת העמוד יכולה להכיל רק אותיות באנגלית, ספרות ומקפים (3 עד 40 תווים).', code: 'slug_invalid' });
+      }
+    }
+    if (phone !== undefined && (typeof phone !== 'string' || phone.length > 30)) {
+      return res.status(400).json({ error: 'מספר טלפון לא תקין.' });
+    }
+    if (address !== undefined && (typeof address !== 'string' || address.length > 200)) {
+      return res.status(400).json({ error: 'הכתובת ארוכה מדי.' });
+    }
 
     if (services !== undefined) {
       if (!Array.isArray(services) || services.length > MAX_SERVICES) {
@@ -338,6 +359,32 @@ router.put('/me', async (req, res) => {
     if (category !== undefined) update['providerProfile.category'] = String(category).trim().slice(0, 50) || 'general';
     if (locationId !== undefined) update['providerProfile.locationId'] = String(locationId).trim().slice(0, 50) || 'jerusalem';
     if (services !== undefined) update['providerProfile.services'] = mapServicesForSave(services);
+    if (phone !== undefined) update['providerProfile.phone'] = phone.trim();
+    if (address !== undefined) update['providerProfile.address'] = address.trim();
+    if (minNoticeMinutes !== undefined) {
+      update['providerProfile.minNoticeMinutes'] = business.clampInt(minNoticeMinutes, 0, business.MAX_MIN_NOTICE_MINUTES, business.DEFAULT_MIN_NOTICE_MINUTES);
+    }
+    if (maxDaysAhead !== undefined) {
+      update['providerProfile.maxDaysAhead'] = business.clampInt(maxDaysAhead, 1, business.MAX_DAYS_AHEAD, business.DEFAULT_MAX_DAYS_AHEAD);
+    }
+    if (requestedSlug) {
+      const taken = await User.exists({ _id: { $ne: userId }, 'providerProfile.slug': requestedSlug });
+      if (taken) return res.status(409).json({ error: 'הכתובת הזו כבר תפוסה. נסה אחרת.', code: 'slug_taken' });
+      update['providerProfile.slug'] = requestedSlug;
+    } else if (enabled) {
+      // First time the business goes public: give it an address it can share.
+      const current = await User.findById(userId).select('providerProfile.slug providerProfile.businessName displayName').lean();
+      if (!current?.providerProfile?.slug) {
+        const name = businessName !== undefined ? businessName : (current?.providerProfile?.businessName || current?.displayName);
+        for (let attempt = 0; attempt < 5; attempt++) {
+          const candidate = attempt === 0 ? business.slugFromName(name) : business.slugFromName('');
+          if (!(await User.exists({ 'providerProfile.slug': candidate }))) {
+            update['providerProfile.slug'] = candidate;
+            break;
+          }
+        }
+      }
+    }
     if (availability !== undefined) {
       update['providerProfile.availability'] = availability.map(r => ({
         day: r.day,
@@ -346,9 +393,17 @@ router.put('/me', async (req, res) => {
       }));
     }
 
-    const user = await User.findByIdAndUpdate(userId, { $set: update }, { new: true })
-      .select('providerProfile')
-      .lean();
+    let user;
+    try {
+      user = await User.findByIdAndUpdate(userId, { $set: update }, { new: true })
+        .select('providerProfile')
+        .lean();
+    } catch (saveErr) {
+      if (saveErr && saveErr.code === 11000) {
+        return res.status(409).json({ error: 'הכתובת הזו כבר תפוסה. נסה אחרת.', code: 'slug_taken' });
+      }
+      throw saveErr;
+    }
     if (!user) return res.status(404).json({ error: 'משתמש לא נמצא.' });
 
     res.json({ ok: true, providerProfile: user.providerProfile });
@@ -424,6 +479,18 @@ router.post('/bookings/:id/cancel', async (req, res) => {
       { new: false }
     );
     if (!prior) return res.json({ ok: true, alreadyCancelled: true });
+
+    // Let the other side know (best effort). The owner hears about a customer
+    // cancelling; a signed-in customer hears about the business cancelling.
+    const notifyTarget = isProvider ? prior.bookedByUserId : prior.providerId;
+    if (notifyTarget && String(notifyTarget) !== String(userId)) {
+      notifyUser(notifyTarget, {
+        title: isProvider ? `התור אצל ${prior.providerName} בוטל` : 'תור בוטל',
+        body: business.bookingSummaryHe(prior),
+        url: isProvider ? '/' : '/?business=1',
+        tag: `provider-booking-${prior._id}`
+      }).catch(() => {});
+    }
 
     if (prior.status === 'confirmed') {
       const provider = await User.findById(prior.providerId);
@@ -535,6 +602,46 @@ router.get('/', browseLimiter, async (req, res) => {
 // ──────────────────────────────────────────────
 // GET /api/providers/:id — single public provider profile
 // ──────────────────────────────────────────────
+/** What a customer may see about a business on its public page. */
+function publicProviderView(provider) {
+  const pp = provider.providerProfile || {};
+  const locationId = pp.locationId || DEFAULT_LOCATION_ID;
+  return {
+    _id: provider._id,
+    displayName: provider.displayName,
+    photo: provider.photo,
+    businessName: pp.businessName || provider.displayName || 'Provider',
+    bio: pp.bio || '',
+    category: pp.category || 'general',
+    locationId,
+    timeZone: getLocationTimeZone(locationId),
+    slug: pp.slug || null,
+    phone: pp.phone || '',
+    address: pp.address || '',
+    maxDaysAhead: business.maxDaysAheadOf(pp),
+    availability: (pp.availability || []).map(r => ({ day: r.day, startTime: r.startTime, endTime: r.endTime })),
+    services: (pp.services || []).filter(s => s.active)
+  };
+}
+
+// ──────────────────────────────────────────────
+// GET /api/providers/by-slug/:slug — the public business page (calendai.org/b/<slug>)
+// ──────────────────────────────────────────────
+router.get('/by-slug/:slug', browseLimiter, async (req, res) => {
+  try {
+    const slug = business.normalizeSlug(req.params.slug);
+    if (!slug) return res.status(404).json({ error: 'העסק לא נמצא.' });
+    const provider = await User.findOne({ 'providerProfile.slug': slug, 'providerProfile.enabled': true })
+      .select('displayName photo providerProfile')
+      .lean();
+    if (!provider) return res.status(404).json({ error: 'העסק לא נמצא.' });
+    res.json({ ok: true, provider: publicProviderView(provider) });
+  } catch (err) {
+    console.error('Get provider by slug error:', err);
+    res.status(500).json({ error: 'שגיאה בטעינת העסק.' });
+  }
+});
+
 router.get('/:id', browseLimiter, async (req, res) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
@@ -545,19 +652,7 @@ router.get('/:id', browseLimiter, async (req, res) => {
       .lean();
     if (!provider) return res.status(404).json({ error: 'נותן השירות לא נמצא.' });
 
-    res.json({
-      ok: true,
-      provider: {
-        _id: provider._id,
-        displayName: provider.displayName,
-        photo: provider.photo,
-        businessName: provider.providerProfile.businessName || provider.displayName || 'Provider',
-        bio: provider.providerProfile.bio || '',
-        category: provider.providerProfile.category || 'general',
-        locationId: provider.providerProfile.locationId || DEFAULT_LOCATION_ID,
-        services: (provider.providerProfile.services || []).filter(s => s.active)
-      }
-    });
+    res.json({ ok: true, provider: publicProviderView(provider) });
   } catch (err) {
     console.error('Get provider error:', err);
     res.status(500).json({ error: 'שגיאה בטעינת נותן השירות.' });
@@ -606,6 +701,46 @@ router.get('/:id/availability', availabilityLimiter, async (req, res) => {
     });
   } catch (err) {
     console.error('Provider availability error:', err);
+    res.status(err.status || 500).json({ error: err.message || 'שגיאה בטעינת הזמינות.' });
+  }
+});
+
+// ──────────────────────────────────────────────
+// GET /api/providers/:id/first-available?serviceId=...&from=YYYY-MM-DD
+// The first date (from `from`, up to 14 days on) that has a free slot, so the
+// booking page opens on a day the customer can actually book instead of an
+// empty "no free times" day.
+// ──────────────────────────────────────────────
+const FIRST_AVAILABLE_SCAN_DAYS = 14;
+router.get('/:id/first-available', availabilityLimiter, async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'מזהה נותן שירות לא תקין.' });
+    }
+    const { serviceId } = req.query;
+    if (!serviceId || !mongoose.Types.ObjectId.isValid(serviceId)) {
+      return res.status(400).json({ error: 'נדרש מזהה שירות תקין.' });
+    }
+    const provider = await User.findOne({ _id: req.params.id, 'providerProfile.enabled': true });
+    if (!provider) return res.status(404).json({ error: 'נותן השירות לא נמצא.' });
+    const service = (provider.providerProfile.services || []).find(s => s._id.toString() === serviceId && s.active);
+    if (!service) return res.status(404).json({ error: 'השירות לא נמצא.' });
+
+    const today = todayIsoInTimeZone(getLocationTimeZone(provider.providerProfile?.locationId));
+    const from = isValidIsoDate(req.query.from) && req.query.from > today ? req.query.from : today;
+    const workDays = new Set((provider.providerProfile.availability || []).map(r => r.day));
+    const lastOffset = business.maxDaysAheadOf(provider.providerProfile);
+    for (let i = 0; i < FIRST_AVAILABLE_SCAN_DAYS; i++) {
+      const date = business.addDaysIso(from, i);
+      if (business.daysBetweenIso(today, date) > lastOffset) break;
+      // Skip days the business never works without asking Google about them.
+      if (!workDays.has(dayNameFromDateStr(date))) continue;
+      const { dayName, slots } = await computeAvailableSlots(req, provider, service, date);
+      if (slots.length) return res.json({ ok: true, date, day: dayName, slots });
+    }
+    res.json({ ok: true, date: null, slots: [] });
+  } catch (err) {
+    console.error('Provider first-available error:', err);
     res.status(err.status || 500).json({ error: err.message || 'שגיאה בטעינת הזמינות.' });
   }
 });
@@ -819,6 +954,17 @@ router.post('/:id/book', bookLimiter, async (req, res) => {
       }
     }
     if (saveSchedulesNow) saveSchedulesNow();
+
+    // Tell the business owner right away (best effort, never fails the booking).
+    // Skipped when the owner booked their own page, e.g. to try it out.
+    if (!bookedByUserId || String(bookedByUserId) !== String(provider._id)) {
+      notifyUser(provider._id, {
+        title: 'תור חדש 📅',
+        body: business.bookingSummaryHe(createdBooking),
+        url: '/?business=1',
+        tag: `provider-booking-${createdBooking._id}`
+      }).catch(() => {});
+    }
 
     res.json({
       ok: true,

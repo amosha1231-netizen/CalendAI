@@ -209,6 +209,8 @@ test('PUT /me: a valid payload reaches User.findByIdAndUpdate and round-trips th
       lean: async () => ({ providerProfile: { enabled: true, services: update.$set['providerProfile.services'] } })
     })
   }));
+  // Enabling looks up whether the business already has a public address; it does here.
+  t.mock.method(User, 'findById', () => ({ select: () => ({ lean: async () => ({ providerProfile: { slug: 'haircut-place' } }) }) }));
   const { server, base } = startApp(freshProviderRoutes(), { userId });
   try {
     const res = await fetch(`${base}/api/providers/me`, {
@@ -809,6 +811,7 @@ test('POST /:id/book: a successful booking\'s "Today" push is decided by the pro
     scheduleRevision: 0,
     providerProfile: {
       locationId: 'jerusalem',
+      minNoticeMinutes: 0, // booking the 10:00 slot at 10:00 itself
       services: [{ _id: serviceId, name: 'Haircut', duration: 30, active: true }],
       availability: [{ day: 'Monday', startTime: '09:00 AM', endTime: '11:00 AM' }]
     }
@@ -1217,6 +1220,67 @@ test('POST /bookings/:id/cancel: cancelling a confirmed booking also pulls the m
     assert.equal(data.ok, true);
     assert.deepEqual(cache.Wednesday, [otherEvent], 'the cancelled booking\'s entry must be removed from the cached Wednesday bucket, leaving unrelated entries intact');
     assert.ok(saveCalls >= 1, 'saveSchedulesNow must be called after syncing the cache');
+  } finally {
+    server.close();
+  }
+});
+
+// ── Public business page address (slug) ──
+test('GET /by-slug/:slug: an address that cannot exist is a 404 without touching the DB', async (t) => {
+  const findOne = t.mock.method(User, 'findOne', () => { throw new Error('must not query'); });
+  const { server, base } = startApp(freshProviderRoutes());
+  try {
+    const res = await fetch(`${base}/api/providers/by-slug/${encodeURIComponent('דנה')}`);
+    assert.equal(res.status, 404);
+    assert.equal(findOne.mock.callCount(), 0);
+  } finally {
+    server.close();
+  }
+});
+
+test('PUT /me: an invalid page address is rejected with slug_invalid', async (t) => {
+  const { server, base } = startApp(freshProviderRoutes(), { userId: new mongoose.Types.ObjectId() });
+  try {
+    const res = await fetch(`${base}/api/providers/me`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ slug: 'ab' })
+    });
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).code, 'slug_invalid');
+  } finally {
+    server.close();
+  }
+});
+
+test('PUT /me: a page address another business already uses is a 409 slug_taken', async (t) => {
+  t.mock.method(User, 'exists', async () => ({ _id: new mongoose.Types.ObjectId() }));
+  const update = t.mock.method(User, 'findByIdAndUpdate', () => { throw new Error('must not save'); });
+  const { server, base } = startApp(freshProviderRoutes(), { userId: new mongoose.Types.ObjectId() });
+  try {
+    const res = await fetch(`${base}/api/providers/me`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ slug: 'Studio-Dana' })
+    });
+    assert.equal(res.status, 409);
+    assert.equal((await res.json()).code, 'slug_taken');
+    assert.equal(update.mock.callCount(), 0);
+  } finally {
+    server.close();
+  }
+});
+
+test('PUT /me: enabling a business without an address gives it one from its name', async (t) => {
+  t.mock.method(User, 'findById', () => ({ select: () => ({ lean: async () => ({ providerProfile: {} }) }) }));
+  t.mock.method(User, 'exists', async () => null);
+  const update = t.mock.method(User, 'findByIdAndUpdate', (id, u) => ({
+    select: () => ({ lean: async () => ({ providerProfile: { enabled: true, slug: u.$set['providerProfile.slug'] } }) })
+  }));
+  const { server, base } = startApp(freshProviderRoutes(), { userId: new mongoose.Types.ObjectId() });
+  try {
+    const res = await fetch(`${base}/api/providers/me`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: true, businessName: 'Dana Hair' })
+    });
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).providerProfile.slug, 'dana-hair');
+    assert.equal(update.mock.callCount(), 1);
   } finally {
     server.close();
   }
