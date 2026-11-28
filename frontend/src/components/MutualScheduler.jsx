@@ -256,7 +256,33 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
 
   // ===================== Pick-your-times =====================
   const activeDay = days.find(d => isoOf(d) === activeDayIso) || days[0];
-  const busy = useMemo(() => (activeDay ? busyWindowsFor(schedule, activeDay) : []), [schedule, activeDay]);
+
+  // Busy times from the host's Google Calendar, per date ('YYYY-MM-DD' ->
+  // [[start, end, title], ...]). The app's own schedule alone misses events
+  // that exist only in Google Calendar.
+  const [googleBusy, setGoogleBusy] = useState({});
+  useEffect(() => {
+    if (!activeDayIso || googleBusy[activeDayIso]) return;
+    let cancelled = false;
+    const loc = locationId ? `&location=${encodeURIComponent(locationId)}` : '';
+    fetch(`${API_BASE}/api/schedule/free-slots?date=${activeDayIso}&duration=15${loc}`, { headers: authHeaders(), credentials: "include" })
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        if (cancelled || !data || !Array.isArray(data.busy)) return;
+        const windows = data.busy
+          .filter(b => b && b.source === 'google' && Number.isFinite(b.startMinutes) && Number.isFinite(b.endMinutes))
+          .map(b => [b.startMinutes, b.endMinutes, b.title || '']);
+        setGoogleBusy(prev => ({ ...prev, [activeDayIso]: windows }));
+      })
+      .catch(() => { /* Google busy times are a bonus; the app's schedule still applies */ });
+    return () => { cancelled = true; };
+  }, [activeDayIso, locationId, googleBusy]);
+
+  const busyFor = useCallback(
+    (date) => busyWindowsFor(schedule, date).concat(googleBusy[isoOf(date)] || []),
+    [schedule, googleBusy]
+  );
+  const busy = useMemo(() => (activeDay ? busyFor(activeDay) : []), [busyFor, activeDay]);
   const nowMin = (() => { const n = new Date(); return n.getHours() * 60 + n.getMinutes(); })();
   const isToday = activeDay && isoOf(activeDay) === isoOf(new Date());
 
@@ -414,9 +440,9 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
       const end = p.start + duration;
       const win = dayWindowFor(date);
       if (p.start < win.start || end > win.end) return false;
-      return !busyWindowsFor(schedule, date).some(([bs, be]) => p.start < be && end > bs);
+      return !busyFor(date).some(([bs, be]) => p.start < be && end > bs);
     }));
-  }, [duration, schedule]);
+  }, [duration, busyFor]);
 
   const meetingTitle = subject.trim() || L('פגישה', 'Meeting');
 
