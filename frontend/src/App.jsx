@@ -323,6 +323,19 @@ function AppRoutes() {
     try { return installOverlayScrollLock(); } catch (e) { return undefined; }
   }, []);
 
+  // ?business=1 comes from a tapped "new appointment" notification.
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('business') !== '1') return;
+      params.delete('business');
+      const rest = params.toString();
+      window.history.replaceState({}, document.title, window.location.pathname + (rest ? `?${rest}` : ''));
+      setShowProviderProfileEditor(true);
+    } catch (e) {}
+  }, [isAuthenticated]);
+
   // ?mutual=1 comes from a tapped "a friend wants to find a time" notification.
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -1655,6 +1668,16 @@ function AppRoutes() {
       events: getSortedDayEvents(dayKey)
     });
   };
+
+  // Public business page: calendai.org/b/<address>. Open to anyone, no sign-in.
+  const businessSlugMatch = typeof window !== 'undefined' ? window.location.pathname.match(/^\/b\/([A-Za-z0-9-]{3,40})\/?$/) : null;
+  if (businessSlugMatch) {
+    return (
+      <Suspense fallback={<LuxuryLoader />}>
+        <ProviderBookingView slug={businessSlugMatch[1].toLowerCase()} asPage lang={lang} user={user} />
+      </Suspense>
+    );
+  }
 
   if (typeof window !== 'undefined' && window.location.pathname === '/privacy') {
     return <PrivacyPolicyPage lang={lang} />;
@@ -3049,6 +3072,7 @@ function AppRoutes() {
         isPro={isPro}
         onOpenNativePaywall={() => setIapSheet('menu')}
         onOpenPlans={() => { setIsSidebarOpen(false); setShowPlans(true); }}
+        onOpenBusiness={() => { setIsSidebarOpen(false); setShowProviderProfileEditor(true); }}
         onLogout={handleLogoutToLanding}
         onLogin={openSignIn}
         initialTab={drawerTab}

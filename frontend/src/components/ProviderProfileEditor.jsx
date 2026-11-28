@@ -1,6 +1,17 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { X, Loader2, Check, Plus, Trash2, Briefcase, CalendarClock, Ban } from "lucide-react";
+import { X, Loader2, Check, Plus, Trash2, Briefcase, CalendarClock, Ban, Link2, Copy, ExternalLink, Phone, MessageCircle, Pencil, Wand2 } from "lucide-react";
 import safeStorage from "../utils/safeStorage";
+import { formatDateShort, businessPageUrl } from "../utils/businessTime";
+
+const NOTICE_OPTIONS = [0, 30, 60, 120, 180, 720, 1440];
+const DAYS_AHEAD_OPTIONS = [7, 14, 30, 60, 90, 180];
+
+function noticeLabel(min, lang) {
+  if (min === 0) return lang === "he" ? "אפשר גם ברגע האחרון" : "Last minute is fine";
+  if (min < 60) return lang === "he" ? `${min} דקות לפני` : `${min} minutes before`;
+  if (min < 1440) return lang === "he" ? (min === 60 ? "שעה לפני" : `${min / 60} שעות לפני`) : `${min / 60} hour${min === 60 ? "" : "s"} before`;
+  return lang === "he" ? "יום לפני" : "1 day before";
+}
 
 var API_BASE = import.meta.env.VITE_API_URL || "";
 
@@ -36,6 +47,14 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
   const [locations, setLocations] = useState([]);
   const [services, setServices] = useState([]);
   const [availability, setAvailability] = useState([]);
+  const [slug, setSlug] = useState("");
+  const [slugDraft, setSlugDraft] = useState("");
+  const [editingSlug, setEditingSlug] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [phone, setPhone] = useState("");
+  const [address, setAddress] = useState("");
+  const [minNoticeMinutes, setMinNoticeMinutes] = useState(60);
+  const [maxDaysAhead, setMaxDaysAhead] = useState(60);
 
   const [bookings, setBookings] = useState([]);
   const [bookingsLoading, setBookingsLoading] = useState(false);
@@ -70,6 +89,12 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
         setLocationId(p.locationId || "jerusalem");
         setServices(p.services || []);
         setAvailability(p.availability || []);
+        setSlug(p.slug || "");
+        setSlugDraft(p.slug || "");
+        setPhone(p.phone || "");
+        setAddress(p.address || "");
+        if (Number.isFinite(p.minNoticeMinutes)) setMinNoticeMinutes(p.minNoticeMinutes);
+        if (Number.isFinite(p.maxDaysAhead)) setMaxDaysAhead(p.maxDaysAhead);
         if (locationsRes.ok) {
           const locData = await locationsRes.json();
           setLocations(locData.locations || []);
@@ -151,6 +176,26 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
   const removeAvailabilityRow = (index) => {
     setAvailability(availability.filter((_, i) => i !== index));
   };
+  // One tap for the common case: Sunday to Thursday with the same hours
+  // (taken from the first row when there is one), Friday left as it was.
+  const fillSundayToThursday = () => {
+    const first = availability[0] || { startTime: "09:00 AM", endTime: "05:00 PM" };
+    const keep = availability.filter(r => r.day === "Friday");
+    const week = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"].map(day => ({ day, startTime: first.startTime, endTime: first.endTime }));
+    setAvailability([...week, ...keep]);
+  };
+
+  const pageUrl = slug ? businessPageUrl(slug) : "";
+  const shareText = lang === "he"
+    ? `לקביעת תור אצל ${businessName || "העסק שלי"}: ${pageUrl}`
+    : `Book an appointment with ${businessName || "my business"}: ${pageUrl}`;
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(pageUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch (e) { /* clipboard blocked: the link is visible to copy by hand */ }
+  };
 
   const handleSave = async () => {
     setSaving(true);
@@ -171,13 +216,21 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
           category,
           locationId,
           services: services.map(s => ({ ...s, name: s.name.trim(), duration: Number(s.duration), price: Number(s.price) || 0 })),
-          availability
+          availability,
+          phone,
+          address,
+          minNoticeMinutes,
+          maxDaysAhead,
+          ...(editingSlug && slugDraft.trim() && slugDraft.trim().toLowerCase() !== slug ? { slug: slugDraft.trim().toLowerCase() } : {})
         })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to save");
       setServices(data.providerProfile.services || []);
       setAvailability(data.providerProfile.availability || []);
+      setSlug(data.providerProfile.slug || "");
+      setSlugDraft(data.providerProfile.slug || "");
+      setEditingSlug(false);
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
     } catch (err) {
@@ -191,7 +244,7 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 p-4" dir={isRtl ? "rtl" : "ltr"} onClick={saving ? undefined : onClose}>
       <div
         className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-hidden flex flex-col"
-        role="dialog" aria-modal="true" aria-label={lang === "he" ? "פרופיל נותן שירות" : "Provider Profile"}
+        role="dialog" aria-modal="true" aria-label={lang === "he" ? "העסק שלי" : "My business"}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -199,7 +252,7 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
           <div className="flex items-center gap-2">
             <Briefcase className="w-6 h-6 text-indigo-500" />
             <h2 className="text-xl font-bold text-gray-900 dark:text-white">
-              {lang === "he" ? "💼 פרופיל נותן שירות" : "💼 Provider Profile"}
+              {lang === "he" ? "העסק שלי" : "My business"}
             </h2>
           </div>
           <button onClick={onClose} className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-full transition">
@@ -216,10 +269,111 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
             {/* Enable toggle */}
             <label className="flex items-center justify-between gap-3 p-3 bg-indigo-50 dark:bg-indigo-900/20 rounded-xl border border-indigo-200 dark:border-indigo-800 cursor-pointer">
               <span className="text-sm font-medium text-gray-900 dark:text-white">
-                {lang === "he" ? "הצג אותי בספרייה הציבורית ואפשר הזמנות" : "List me in the public directory & accept bookings"}
+                {lang === "he" ? "העסק פתוח לתורים (עמוד עסק + חיפוש באפליקציה)" : "Open for bookings (business page + in-app search)"}
               </span>
               <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} className="w-5 h-5 accent-indigo-600" />
             </label>
+
+            {/* Public page link */}
+            {enabled && (
+              <div className="rounded-2xl p-4 bg-gradient-to-br from-violet-600 to-pink-500 text-white space-y-3">
+                <div className="flex items-center gap-2 text-sm font-semibold">
+                  <Link2 className="w-4 h-4" />
+                  {lang === "he" ? "הקישור לקביעת תורים אצלך" : "Your booking link"}
+                </div>
+                {!slug ? (
+                  <p className="text-xs text-white/90">
+                    {lang === "he" ? "שמור כדי לקבל קישור קבוע לשיתוף עם לקוחות." : "Save to get a permanent link to share with customers."}
+                  </p>
+                ) : editingSlug ? (
+                  <div className="flex items-center gap-1 bg-white/15 rounded-xl px-3 py-2" dir="ltr">
+                    <span className="text-xs text-white/80 shrink-0">{businessPageUrl("").replace(/^https?:\/\//, "")}</span>
+                    <input
+                      value={slugDraft}
+                      onChange={(e) => setSlugDraft(e.target.value.replace(/[^A-Za-z0-9-]/g, "").slice(0, 40))}
+                      className="flex-1 min-w-0 bg-transparent text-sm font-semibold text-white placeholder-white/60 focus:outline-none"
+                      placeholder="my-business"
+                      aria-label={lang === "he" ? "כתובת העמוד" : "Page address"}
+                    />
+                  </div>
+                ) : (
+                  <div className="text-sm font-semibold break-all" dir="ltr">{pageUrl.replace(/^https?:\/\//, "")}</div>
+                )}
+                {slug && (
+                  <div className="flex flex-wrap gap-2">
+                    <button onClick={copyLink} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/20 hover:bg-white/30 text-xs font-medium">
+                      {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                      {copied ? (lang === "he" ? "הועתק" : "Copied") : (lang === "he" ? "העתק" : "Copy")}
+                    </button>
+                    <a href={`https://wa.me/?text=${encodeURIComponent(shareText)}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/20 hover:bg-white/30 text-xs font-medium">
+                      <MessageCircle className="w-3.5 h-3.5" />{lang === "he" ? "שתף בוואטסאפ" : "Share on WhatsApp"}
+                    </a>
+                    <a href={pageUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/20 hover:bg-white/30 text-xs font-medium">
+                      <ExternalLink className="w-3.5 h-3.5" />{lang === "he" ? "צפה בעמוד" : "View page"}
+                    </a>
+                    <button onClick={() => { setEditingSlug(v => !v); setSlugDraft(slug); }} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/20 hover:bg-white/30 text-xs font-medium">
+                      <Pencil className="w-3.5 h-3.5" />{editingSlug ? (lang === "he" ? "בטל שינוי" : "Cancel") : (lang === "he" ? "שנה כתובת" : "Change address")}
+                    </button>
+                  </div>
+                )}
+                {editingSlug && (
+                  <p className="text-[11px] text-white/80">
+                    {lang === "he" ? "אותיות באנגלית, ספרות ומקפים. שנה ושמור; הקישור הישן יפסיק לעבוד." : "Letters, digits and hyphens. Save to apply; the old link stops working."}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {/* Upcoming bookings */}
+            <div>
+              <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2 flex items-center gap-1.5">
+                <CalendarClock className="w-4 h-4" />
+                {lang === "he" ? "תורים קרובים" : "Upcoming appointments"}
+              </h3>
+              {bookingsLoading ? (
+                <div className="flex justify-center py-4"><Loader2 className="w-5 h-5 animate-spin text-indigo-600" /></div>
+              ) : bookingsError ? (
+                <div className="text-sm text-red-600 bg-red-50 dark:bg-red-900/30 rounded-lg p-3">{bookingsError}</div>
+              ) : bookings.length === 0 ? (
+                <p className="text-xs text-gray-400 text-center py-3">
+                  {lang === "he" ? "אין הזמנות קרובות." : "No upcoming bookings."}
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {bookings.map(b => (
+                    <div key={b._id} className="flex gap-2 items-center justify-between bg-gray-50 dark:bg-gray-700/50 p-2.5 rounded-lg">
+                      <div className="min-w-0 text-xs text-gray-700 dark:text-gray-300">
+                        <div className="font-medium truncate">{b.guestName} · {b.serviceName}</div>
+                        <div className="text-gray-400">
+                          {formatDateShort(b.date, lang)} · <span dir="ltr">{to24h(b.startTime)}–{to24h(b.endTime)}</span>
+                        </div>
+                        {b.guestNotes && <div className="text-gray-500 truncate">{b.guestNotes}</div>}
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {b.guestPhone && (
+                          <>
+                            <a href={`tel:${b.guestPhone.replace(/[^\d+]/g, "")}`} className="p-1.5 text-violet-600 hover:bg-violet-50 dark:hover:bg-violet-900/30 rounded-lg" title={b.guestPhone}>
+                              <Phone className="w-4 h-4" />
+                            </a>
+                            <a href={`https://wa.me/${waNumber(b.guestPhone)}`} target="_blank" rel="noopener noreferrer" className="p-1.5 text-green-600 hover:bg-green-50 dark:hover:bg-green-900/30 rounded-lg" title="WhatsApp">
+                              <MessageCircle className="w-4 h-4" />
+                            </a>
+                          </>
+                        )}
+                      <button
+                        onClick={() => handleCancelBooking(b._id)}
+                        disabled={cancellingId === b._id}
+                        className="shrink-0 p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-lg disabled:opacity-50"
+                        title={lang === "he" ? "בטל הזמנה" : "Cancel booking"}
+                      >
+                        {cancellingId === b._id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Ban className="w-4 h-4" />}
+                      </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
 
             {/* Business info */}
             <div className="space-y-3">
@@ -237,6 +391,23 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
                 rows={2}
                 className="w-full px-3 py-2.5 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
               />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <input
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value.slice(0, 30))}
+                  placeholder={lang === "he" ? "טלפון העסק" : "Business phone"}
+                  dir="ltr"
+                  className="w-full px-3 py-2.5 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                <input
+                  type="text"
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value.slice(0, 200))}
+                  placeholder={lang === "he" ? "כתובת (רחוב ועיר)" : "Address (street and city)"}
+                  className="w-full px-3 py-2.5 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
@@ -342,9 +513,14 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
                   <Plus className="w-3.5 h-3.5" /> {lang === "he" ? "הוסף יום" : "Add day"}
                 </button>
               </div>
-              <p className="text-xs text-gray-400 mb-2">
-                {lang === "he" ? "שבת אינה נתמכת." : "Saturday is not supported."}
-              </p>
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <p className="text-xs text-gray-400">
+                  {lang === "he" ? "שבת אינה נתמכת. להפסקה, הוסף שתי שורות לאותו יום." : "Saturday is not supported. For a break, add two rows for the same day."}
+                </p>
+                <button onClick={fillSundayToThursday} disabled={saving} className="shrink-0 text-xs font-medium text-violet-600 hover:text-violet-700 inline-flex items-center gap-1 disabled:opacity-50">
+                  <Wand2 className="w-3.5 h-3.5" />{lang === "he" ? "א׳–ה׳ באותן שעות" : "Sun–Thu, same hours"}
+                </button>
+              </div>
               <div className="space-y-2">
                 {availability.map((row, i) => (
                   <div key={i} className="flex gap-2 items-center bg-gray-50 dark:bg-gray-700/50 p-2 rounded-lg">
@@ -384,40 +560,29 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
               </div>
             </div>
 
-            {/* Upcoming bookings */}
+            {/* Booking rules */}
             <div>
-              <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2 flex items-center gap-1.5">
-                <CalendarClock className="w-4 h-4" />
-                {lang === "he" ? "הזמנות קרובות" : "Upcoming bookings"}
+              <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
+                {lang === "he" ? "כללי הזמנה" : "Booking rules"}
               </h3>
-              {bookingsLoading ? (
-                <div className="flex justify-center py-4"><Loader2 className="w-5 h-5 animate-spin text-indigo-600" /></div>
-              ) : bookingsError ? (
-                <div className="text-sm text-red-600 bg-red-50 dark:bg-red-900/30 rounded-lg p-3">{bookingsError}</div>
-              ) : bookings.length === 0 ? (
-                <p className="text-xs text-gray-400 text-center py-3">
-                  {lang === "he" ? "אין הזמנות קרובות." : "No upcoming bookings."}
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {bookings.map(b => (
-                    <div key={b._id} className="flex gap-2 items-center justify-between bg-gray-50 dark:bg-gray-700/50 p-2.5 rounded-lg">
-                      <div className="min-w-0 text-xs text-gray-700 dark:text-gray-300">
-                        <div className="font-medium truncate">{b.serviceName} · {b.guestName}</div>
-                        <div className="text-gray-400">{b.date} · {b.startTime}–{b.endTime}</div>
-                      </div>
-                      <button
-                        onClick={() => handleCancelBooking(b._id)}
-                        disabled={cancellingId === b._id}
-                        className="shrink-0 p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-lg disabled:opacity-50"
-                        title={lang === "he" ? "בטל הזמנה" : "Cancel booking"}
-                      >
-                        {cancellingId === b._id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Ban className="w-4 h-4" />}
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="text-xs text-gray-500 dark:text-gray-400 space-y-1">
+                  <span>{lang === "he" ? "הכי מאוחר לקבוע" : "Latest booking"}</span>
+                  <select value={minNoticeMinutes} onChange={(e) => setMinNoticeMinutes(Number(e.target.value))} disabled={saving}
+                    className="w-full px-3 py-2.5 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white">
+                    {(NOTICE_OPTIONS.includes(minNoticeMinutes) ? NOTICE_OPTIONS : [...NOTICE_OPTIONS, minNoticeMinutes].sort((a, b) => a - b))
+                      .map(m => <option key={m} value={m}>{noticeLabel(m, lang)}</option>)}
+                  </select>
+                </label>
+                <label className="text-xs text-gray-500 dark:text-gray-400 space-y-1">
+                  <span>{lang === "he" ? "כמה זמן מראש אפשר לקבוע" : "How far ahead"}</span>
+                  <select value={maxDaysAhead} onChange={(e) => setMaxDaysAhead(Number(e.target.value))} disabled={saving}
+                    className="w-full px-3 py-2.5 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white">
+                    {(DAYS_AHEAD_OPTIONS.includes(maxDaysAhead) ? DAYS_AHEAD_OPTIONS : [...DAYS_AHEAD_OPTIONS, maxDaysAhead].sort((a, b) => a - b))
+                      .map(d => <option key={d} value={d}>{lang === "he" ? `עד ${d} ימים קדימה` : `Up to ${d} days`}</option>)}
+                  </select>
+                </label>
+              </div>
             </div>
 
             {error && (
@@ -458,4 +623,11 @@ function to12h(time24) {
   const ampm = h >= 12 ? "PM" : "AM";
   const h12 = h % 12 || 12;
   return `${String(h12).padStart(2, "0")}:${m} ${ampm}`;
+}
+
+// "050-123 4567" → "972501234567" for wa.me links (Israeli local numbers get the country code).
+function waNumber(phone) {
+  const digits = String(phone || "").replace(/\D/g, "");
+  if (digits.startsWith("0")) return `972${digits.slice(1)}`;
+  return digits;
 }
