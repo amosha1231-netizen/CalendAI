@@ -100,3 +100,22 @@ test('feed filter hides unpublished official posts, hidden posts and muted autho
   assert.equal(p.reports, undefined, 'report counts are for the owner only');
   assert.equal(JSON.stringify(p).includes('64b0'), false, 'no user ids leave the server');
 });
+
+test('pre-approved batch: first two per challenge now, the rest one Monday/Thursday slot each, nothing else touched', async () => {
+  const docs = [1, 2, 3, 4].map(order => ({ _id: `p${order}`, goalId: 'g1', order }));
+  const updates = [];
+  const ChallengePost = {
+    find: () => ({ sort: () => ({ select: () => ({ lean: async () => docs }) }) }),
+    findOne: () => ({ sort: () => ({ select: () => ({ lean: async () => null }) }) }),
+    updateOne: async (filter, update) => { updates.push([filter, update.$set]); }
+  };
+  const now = new Date('2026-11-29T08:00:00Z'); // Sunday
+  const n = await cc.approvePreapprovedPosts(ChallengePost, now);
+  assert.equal(n, 4);
+  assert.equal(updates[0][1].publishAt.toISOString(), now.toISOString());
+  assert.equal(updates[1][1].publishAt.toISOString(), now.toISOString());
+  assert.equal(updates[2][1].publishAt.toISOString(), '2026-11-30T08:00:00.000Z'); // Monday 10:00 Israel
+  assert.equal(updates[3][1].publishAt.toISOString(), '2026-12-03T08:00:00.000Z'); // Thursday
+  assert.deepEqual(updates[2][0], { _id: 'p3', status: 'pending' });
+  assert.ok(updates.every(u => u[1].status === 'approved'));
+});

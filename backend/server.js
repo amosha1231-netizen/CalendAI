@@ -5128,12 +5128,14 @@ mongoReady
     require('./services/featuredChallenges').seedFeaturedChallenges(require('./models/Goal'))
       .then(n => console.log(`Featured challenges ready: ${n}`))
       .then(async () => {
-        // Official community posts (config/challengePosts.js), pending until the owner approves them.
+        // Official community posts (config/challengePosts.js). The first batch is pre-approved by the owner, see approvePreapprovedPosts.
         const goals = await require('./models/Goal').find({ featuredKey: { $exists: true } }).select('featuredKey').lean();
         const n = await require('./services/challengeCommunity').seedOfficialPosts(
           require('./models/ChallengePost'), new Map(goals.map(g => [g.featuredKey, g._id]))
         );
         console.log(`Official community posts ready: ${n}`);
+        const approved = await require('./services/challengeCommunity').approvePreapprovedPosts(require('./models/ChallengePost'));
+        if (approved) console.log(`Official community posts approved and scheduled: ${approved}`);
       })
       .catch(err => console.error('Featured challenges seed failed:', err.message));
     // Reminder pings: checks every 30s for reminders that are due (services/reminderDispatcher).
