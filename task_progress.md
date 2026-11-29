@@ -7314,6 +7314,64 @@ nothing new to report. Re-notifying now would be the same noise rounds
 
 Open items unchanged from round 109-115 (see above, items 1-4).
 
+## Round 118: re-verify baseline, no drift since round 117
+
+Checked out `wip/mutual-provider-booking` fresh per this run's instructions
+(already up to date with origin, nothing uncommitted). `npm install` +
+`npm run build` in `frontend/`: clean. `npm install` + `node --test` in
+`backend/`: 317 tests, 301 pass, 16 fail — same documented sandbox-network
+baseline by test number (5-8, 87-95, 152-154, all `mongodb-memory-server`
+binary-download-blocked), not a regression. `node --check` on all seven
+backend scope files under direct edit this feature: all OK. Items 1-5
+unchanged, still `[x]`.
+
+Drift check: `git fetch origin master` moved from `14a7647` (round 117's
+recorded head) to `07f278e`, two new commits (#83 "Challenge community
+pages", #84 "Home: weather chip"). Neither touches this branch's scope
+files beyond small, non-overlapping additions to `backend/server.js`
+(+9) and `frontend/src/App.jsx` (+40/-4). Re-ran
+`git merge-tree --write-tree HEAD origin/master`: still exactly the same
+three real content conflicts identified in round 117 —
+`backend/server.js`, `frontend/src/components/MutualScheduler.jsx`,
+`frontend/src/components/ProviderProfileEditor.jsx` — no new conflict
+surface introduced by #83/#84; `App.jsx` now auto-merges cleanly despite
+its own diff growing. `gh api .../pulls`: same three open PRs (#69, #59,
+#30) against master, none overlapping this branch's scope files; still no
+open PR for `wip/mutual-provider-booking` itself. No response yet to
+round 117's rebase-vs-close-out escalation (PR #80 "Businesses v1"
+conflict) or the round 109-114 motzei-Shabbat / guest-phone-in-calendar
+product questions.
+
+Delegated a fresh adversarial review to a sub-agent, steered at angles
+distinct from recent rounds' focus (races/CAS/error-shapes/overlap
+validation, all repeatedly confirmed clean already): timezone/DST edge
+cases in slot generation (including half/45-minute-offset zones and
+DST-transition dates), route input-validation/injection surfaces, Google
+Calendar token-refresh and partial dual-insert/delete failure modes,
+`ProviderDirectory.jsx` pagination/zero-availability/stale-request races,
+and model-level index/schema invariants. It read all 11 files in full,
+traced logic by hand route→service→model→frontend, and ran live checks
+(offset-regex against Kolkata/Kathmandu/Lord Howe/Chatham time zones
+across DST dates; confirmed none of this app's configured locations'
+booking-hour windows fall near a real DST transition hour, so no
+triggerable bug there given current location data; confirmed
+`ProviderBooking.activeSlot` stays consistent with `status` across every
+status-mutating write site; confirmed query/body injection surfaces are
+type-guarded before reaching Mongo). **Found no new bugs** — every lead
+traced back to an already-existing guard. Consistent with rounds 115-117's
+own fresh reviews.
+
+**Not sending a push notification this round.** Nothing material changed
+since round 117's escalation (last one sent) — same three-file conflict
+set, same unanswered questions, master's two new commits don't touch the
+conflict surface, no new PR against this branch, and this round's fresh
+review again found nothing new. Re-notifying now would be the same noise
+rounds 110-116 already declined to make for the prior quiet stretch.
+
+Open items unchanged from round 117 (see above, items 1-4) — most urgent
+still being the human decision on rebase-and-reconcile vs. close-out given
+master's PR #80 overlap.
+
 ## Round 117: master moved for the first time since round 109 — real merge conflicts now exist, re-escalating
 
 Checked out `wip/mutual-provider-booking` fresh per this run's instructions
