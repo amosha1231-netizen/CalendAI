@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { X, Loader2, Check, Plus, Trash2, Briefcase, CalendarClock, Ban, Link2, Copy, ExternalLink, Phone, MessageCircle, Pencil, Wand2 } from "lucide-react";
+import { X, Loader2, Check, Plus, Trash2, Briefcase, CalendarClock, Ban, Link2, Copy, ExternalLink, Phone, MessageCircle, Pencil, Wand2, CreditCard, CircleCheck } from "lucide-react";
 import safeStorage from "../utils/safeStorage";
 import { formatDateShort, businessPageUrl } from "../utils/businessTime";
 
@@ -55,6 +55,12 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
   const [address, setAddress] = useState("");
   const [minNoticeMinutes, setMinNoticeMinutes] = useState(60);
   const [maxDaysAhead, setMaxDaysAhead] = useState(60);
+  // Up-front payment through the business's own link (Bit, PayBox, Grow...).
+  const [paymentMode, setPaymentMode] = useState("onsite");
+  const [paymentLink, setPaymentLink] = useState("");
+  const [depositAmount, setDepositAmount] = useState("");
+  const [paymentPolicy, setPaymentPolicy] = useState("");
+  const [markingPaidId, setMarkingPaidId] = useState(null);
 
   const [bookings, setBookings] = useState([]);
   const [bookingsLoading, setBookingsLoading] = useState(false);
@@ -95,6 +101,11 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
         setAddress(p.address || "");
         if (Number.isFinite(p.minNoticeMinutes)) setMinNoticeMinutes(p.minNoticeMinutes);
         if (Number.isFinite(p.maxDaysAhead)) setMaxDaysAhead(p.maxDaysAhead);
+        const pay = p.payment || {};
+        setPaymentMode(pay.mode || "onsite");
+        setPaymentLink(pay.link || "");
+        setDepositAmount(pay.depositAmount ? String(pay.depositAmount) : "");
+        setPaymentPolicy(pay.policy || "");
         if (locationsRes.ok) {
           const locData = await locationsRes.json();
           setLocations(locData.locations || []);
@@ -152,6 +163,25 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
       setBookingsError(err.message);
     } finally {
       setCancellingId(null);
+    }
+  };
+
+  const handleMarkPaid = async (bookingId, paid) => {
+    setMarkingPaidId(bookingId);
+    try {
+      const token = getToken();
+      const res = await fetch(`${API_BASE}/api/providers/bookings/${bookingId}/payment`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ paid })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to update payment");
+      setBookings(prev => prev.map(b => b._id === bookingId ? { ...b, paymentStatus: data.booking.paymentStatus } : b));
+    } catch (err) {
+      setBookingsError(err.message);
+    } finally {
+      setMarkingPaidId(null);
     }
   };
 
@@ -221,6 +251,12 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
           address,
           minNoticeMinutes,
           maxDaysAhead,
+          payment: {
+            mode: paymentMode,
+            link: paymentLink.trim(),
+            depositAmount: paymentMode === "deposit" ? Number(depositAmount) || 0 : 0,
+            policy: paymentPolicy.trim()
+          },
           ...(editingSlug && slugDraft.trim() && slugDraft.trim().toLowerCase() !== slug ? { slug: slugDraft.trim().toLowerCase() } : {})
         })
       });
@@ -348,6 +384,19 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
                           {formatDateShort(b.date, lang)} · <span dir="ltr">{to24h(b.startTime)}–{to24h(b.endTime)}</span>
                         </div>
                         {b.guestNotes && <div className="text-gray-500 truncate">{b.guestNotes}</div>}
+                        {(b.paymentStatus === "pending" || b.paymentStatus === "paid") && (
+                          <button
+                            onClick={() => handleMarkPaid(b._id, b.paymentStatus !== "paid")}
+                            disabled={markingPaidId === b._id}
+                            className={`mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium disabled:opacity-50 ${b.paymentStatus === "paid" ? "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300" : "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"}`}
+                            title={b.paymentStatus === "paid" ? (lang === "he" ? "לחיצה מחזירה ל'ממתין לתשלום'" : "Tap to mark unpaid") : (lang === "he" ? "סמן ששולם" : "Mark as paid")}
+                          >
+                            {markingPaidId === b._id ? <Loader2 className="w-3 h-3 animate-spin" /> : b.paymentStatus === "paid" ? <CircleCheck className="w-3 h-3" /> : <CreditCard className="w-3 h-3" />}
+                            {b.paymentStatus === "paid"
+                              ? (lang === "he" ? `שולם ₪${b.amountDue}` : `Paid ₪${b.amountDue}`)
+                              : (lang === "he" ? `ממתין לתשלום ₪${b.amountDue} · סמן ששולם` : `Awaiting ₪${b.amountDue} · mark paid`)}
+                          </button>
+                        )}
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
                         {b.guestPhone && (
@@ -583,6 +632,76 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
                   </select>
                 </label>
               </div>
+            </div>
+
+            {/* Payment */}
+            <div>
+              <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1 flex items-center gap-1.5">
+                <CreditCard className="w-4 h-4" />
+                {lang === "he" ? "תשלום" : "Payment"}
+              </h3>
+              <p className="text-xs text-gray-400 mb-2">
+                {lang === "he"
+                  ? "הכסף עובר ישר אליך, דרך קישור תשלום שכבר יש לך (Bit, PayBox, Grow או אחר). CalendAI לא נוגעת בכסף."
+                  : "Money goes straight to you, through a payment link you already have (Bit, PayBox, Grow...). CalendAI never touches it."}
+              </p>
+              <div className="grid grid-cols-3 gap-2 mb-3">
+                {[
+                  ["onsite", lang === "he" ? "משלמים במקום" : "Pay on site"],
+                  ["deposit", lang === "he" ? "מקדמה" : "Deposit"],
+                  ["full", lang === "he" ? "תשלום מלא" : "Full price"]
+                ].map(([mode, label]) => (
+                  <button key={mode} type="button" onClick={() => setPaymentMode(mode)} disabled={saving}
+                    className={`px-2 py-2 rounded-xl text-xs font-medium border transition ${paymentMode === mode ? "bg-indigo-600 border-indigo-600 text-white" : "border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200"}`}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {paymentMode !== "onsite" && (
+                <div className="space-y-3">
+                  <input
+                    type="url"
+                    value={paymentLink}
+                    onChange={(e) => setPaymentLink(e.target.value.slice(0, 500))}
+                    placeholder={lang === "he" ? "קישור התשלום שלך (https://...)" : "Your payment link (https://...)"}
+                    dir="ltr"
+                    disabled={saving}
+                    className="w-full px-3 py-2.5 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  {paymentMode === "deposit" && (
+                    <label className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+                      <span>{lang === "he" ? "סכום המקדמה ₪" : "Deposit ₪"}</span>
+                      <input
+                        type="number"
+                        min="1"
+                        inputMode="decimal"
+                        value={depositAmount}
+                        onChange={(e) => setDepositAmount(e.target.value)}
+                        disabled={saving}
+                        className="w-24 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                      />
+                    </label>
+                  )}
+                  {paymentMode === "full" && (
+                    <p className="text-xs text-gray-400">
+                      {lang === "he" ? "הלקוח משלם את המחיר של השירות שבחר. שירות בלי מחיר נשאר לתשלום במקום." : "Customers pay the price of the service they picked. Services without a price stay pay-on-site."}
+                    </p>
+                  )}
+                  <textarea
+                    value={paymentPolicy}
+                    onChange={(e) => setPaymentPolicy(e.target.value.slice(0, 500))}
+                    placeholder={lang === "he" ? "מדיניות ביטול (למשל: החזר מלא עד 24 שעות לפני התור)" : "Cancellation policy (e.g. full refund up to 24 hours before)"}
+                    rows={2}
+                    disabled={saving}
+                    className="w-full px-3 py-2.5 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
+                  />
+                  <p className="text-xs text-gray-400">
+                    {lang === "he"
+                      ? "כל תור עם תשלום מראש יופיע ב\"תורים קרובים\" כ\"ממתין לתשלום\". כשהכסף מגיע אליך, לוחצים עליו ומסמנים ששולם."
+                      : "Each appointment with an up-front payment shows as \"Awaiting payment\" in Upcoming appointments. When the money reaches you, tap it to mark it paid."}
+                  </p>
+                </div>
+              )}
             </div>
 
             {error && (

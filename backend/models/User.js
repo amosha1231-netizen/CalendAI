@@ -64,7 +64,14 @@ const userSchema = new mongoose.Schema({
     minNoticeMinutes: { type: Number, default: 60 }, // no booking that starts sooner than this
     maxDaysAhead: { type: Number, default: 60 }, // how far ahead customers can book
     services: { type: [providerServiceSchema], default: [] },
-    availability: { type: [providerAvailabilitySchema], default: [] }
+    availability: { type: [providerAvailabilitySchema], default: [] },
+    // Phase 1 online payment: the business's own payment link (services/providerBusiness.js).
+    payment: {
+      mode: { type: String, enum: ['onsite', 'deposit', 'full'], default: 'onsite' },
+      link: { type: String, default: '' },
+      depositAmount: { type: Number, default: 0, min: 0 },
+      policy: { type: String, default: '' } // cancellation / refund policy shown before paying
+    }
   },
   siriKeyHash: { type: String, index: { unique: true, sparse: true } }, // SHA-256 of the personal Siri/Shortcuts key
   siriKeyCreatedAt: { type: Date },

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
-import { X, Loader2, Check, Calendar, Clock, Mail, Phone, MessageSquare, MapPin, CalendarPlus } from "lucide-react";
+import { X, Loader2, Check, Calendar, Clock, Mail, Phone, MessageSquare, MapPin, CalendarPlus, CreditCard, ExternalLink } from "lucide-react";
 import safeStorage from "../utils/safeStorage";
 import { to24h, formatDateShort, googleCalendarUrl, icsDataUrl } from "../utils/businessTime";
 
@@ -51,6 +51,8 @@ export default function ProviderBookingView({ providerId: providerIdProp, slug, 
   const [confirming, setConfirming] = useState(false);
   const [confirmError, setConfirmError] = useState("");
   const [confirmedBooking, setConfirmedBooking] = useState(null);
+  // The business's own payment link + amount, when this booking has something to pay up front.
+  const [bookingPayment, setBookingPayment] = useState(null);
 
   const getToken = () => {
     try {
@@ -210,6 +212,7 @@ export default function ProviderBookingView({ providerId: providerIdProp, slug, 
         return;
       }
       setConfirmedBooking(data.booking);
+      setBookingPayment(data.payment || null);
       // Refresh slots so the just-taken one disappears if the user books again.
       setSlotsRefreshNonce(n => n + 1);
       // If the signed-in booker is the provider themselves (e.g. testing their
@@ -225,6 +228,11 @@ export default function ProviderBookingView({ providerId: providerIdProp, slug, 
   };
 
   const selectedService = provider?.services?.find(s => s._id === selectedServiceId);
+  // Mirrors backend providerBusiness.amountDueFor(): what this service asks up front.
+  const upfrontAmount = !provider?.payment ? 0
+    : provider.payment.mode === "deposit" ? Number(provider.payment.depositAmount) || 0
+    : provider.payment.mode === "full" ? Number(selectedService?.price) || 0
+    : 0;
   const close = () => { if (onClose) onClose(); };
   const t = (he, en) => (lang === "he" ? he : en);
 
@@ -349,6 +357,23 @@ export default function ProviderBookingView({ providerId: providerIdProp, slug, 
                 </div>
                 <div>{lang === "he" ? "עם" : "with"} {provider.businessName}</div>
               </div>
+              {bookingPayment && bookingPayment.link && (
+                <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-xl p-4 mb-4 text-sm text-gray-800 dark:text-gray-100 space-y-2">
+                  <div className="font-semibold">
+                    {bookingPayment.mode === "deposit"
+                      ? t(`נשאר לשלם מקדמה של ₪${bookingPayment.amountDue}`, `One more step: a ₪${bookingPayment.amountDue} deposit`)
+                      : t(`נשאר לשלם ₪${bookingPayment.amountDue}`, `One more step: pay ₪${bookingPayment.amountDue}`)}
+                  </div>
+                  <a href={bookingPayment.link} target="_blank" rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-1.5 w-full px-4 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold">
+                    <CreditCard className="w-4 h-4" />{t("לתשלום", "Pay now")}<ExternalLink className="w-3.5 h-3.5 opacity-80" />
+                  </a>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    {t(`התשלום עובר ישירות אל ${provider.businessName}. העסק יאשר כשהתשלום יגיע.`, `Payment goes straight to ${provider.businessName}, who confirms when it arrives.`)}
+                  </p>
+                  {bookingPayment.policy && <p className="text-xs text-gray-500 dark:text-gray-400 whitespace-pre-line">{bookingPayment.policy}</p>}
+                </div>
+              )}
               {(() => {
                 const ev = {
                   uid: confirmedBooking._id,
@@ -375,7 +400,7 @@ export default function ProviderBookingView({ providerId: providerIdProp, slug, 
               })()}
               {asPage ? (
                 <div className="space-y-3">
-                  <button onClick={() => { setConfirmedBooking(null); setSelectedSlot(null); }} className="px-6 py-2.5 bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-100 rounded-xl font-medium text-sm">
+                  <button onClick={() => { setConfirmedBooking(null); setBookingPayment(null); setSelectedSlot(null); }} className="px-6 py-2.5 bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-100 rounded-xl font-medium text-sm">
                     {t("קבע תור נוסף", "Book another")}
                   </button>
                   <p className="text-xs text-gray-400">
@@ -489,6 +514,14 @@ export default function ProviderBookingView({ providerId: providerIdProp, slug, 
                         {selectedService.name} · {selectedService.duration} {lang === "he" ? "דק׳" : "min"}{selectedService.price ? ` · ₪${selectedService.price}` : ""}
                       </div>
                       <div>{formatDateShort(selectedDate, lang)} · <span dir="ltr">{to24h(selectedSlot.startTime)}</span></div>
+                      {upfrontAmount > 0 && (
+                        <div className="mt-1 text-amber-700 dark:text-amber-300">
+                          {provider.payment.mode === "deposit"
+                            ? t(`בסוף ההזמנה תתבקש לשלם מקדמה של ₪${upfrontAmount}.`, `You'll be asked for a ₪${upfrontAmount} deposit after booking.`)
+                            : t(`בסוף ההזמנה תתבקש לשלם ₪${upfrontAmount}.`, `You'll be asked to pay ₪${upfrontAmount} after booking.`)}
+                          {provider.payment.policy ? ` ${provider.payment.policy}` : ""}
+                        </div>
+                      )}
                     </div>
                   )}
                   <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">

@@ -73,3 +73,37 @@ test('to24h and the Hebrew booking summary', () => {
     'מיכל · תספורת · יום שני 30.11 09:45'
   );
 });
+
+test('payment link must be https', () => {
+  assert.equal(b.normalizePaymentLink('https://www.bitpay.co.il/app/me/ABC'), 'https://www.bitpay.co.il/app/me/ABC');
+  for (const bad of ['http://pay.example.com', 'javascript:alert(1)', 'pay.example.com', 'https://localhost', 'https://u:p@pay.example.com', '', null, 'https://x.co/' + 'a'.repeat(500)]) {
+    assert.equal(b.normalizePaymentLink(bad), null, String(bad));
+  }
+});
+
+test('payment settings: pay on site needs nothing, up-front payment needs a link', () => {
+  assert.deepEqual(b.normalizePaymentSettings({ mode: 'onsite' }).value, { mode: 'onsite', link: '', depositAmount: 0, policy: '' });
+  assert.ok(b.normalizePaymentSettings({ mode: 'deposit', depositAmount: 50 }).error);
+  assert.ok(b.normalizePaymentSettings({ mode: 'deposit', link: 'https://pay.example.com/x', depositAmount: 0 }).error);
+  assert.ok(b.normalizePaymentSettings({ mode: 'full', link: 'http://pay.example.com/x' }).error);
+  assert.ok(b.normalizePaymentSettings({ mode: 'free-money' }).error);
+  assert.ok(b.normalizePaymentSettings(null).error);
+  const dep = b.normalizePaymentSettings({ mode: 'deposit', link: ' https://pay.example.com/x ', depositAmount: '49.999', policy: ' Full refund up to 24h before ' }).value;
+  assert.deepEqual(dep, { mode: 'deposit', link: 'https://pay.example.com/x', depositAmount: 50, policy: 'Full refund up to 24h before' });
+  assert.equal(b.normalizePaymentSettings({ mode: 'full', link: 'https://pay.example.com/x', depositAmount: 80 }).value.depositAmount, 0);
+});
+
+test('amount due and the public view follow the payment mode', () => {
+  const service = { price: 120 };
+  const link = 'https://pay.example.com/x';
+  assert.equal(b.amountDueFor({ mode: 'deposit', link, depositAmount: 30 }, service), 30);
+  assert.equal(b.amountDueFor({ mode: 'full', link }, service), 120);
+  assert.equal(b.amountDueFor({ mode: 'full', link }, { price: 0 }), 0);
+  assert.equal(b.amountDueFor({ mode: 'onsite', link }, service), 0);
+  assert.equal(b.amountDueFor({ mode: 'deposit', link: '', depositAmount: 30 }, service), 0);
+  assert.equal(b.amountDueFor(undefined, service), 0);
+  assert.equal(b.publicPaymentView(undefined), null);
+  assert.equal(b.publicPaymentView({ mode: 'onsite', link }), null);
+  assert.equal(b.publicPaymentView({ mode: 'deposit', link: 'javascript:x', depositAmount: 5 }), null);
+  assert.deepEqual(b.publicPaymentView({ mode: 'deposit', link, depositAmount: 30, policy: 'p' }), { mode: 'deposit', link, depositAmount: 30, policy: 'p' });
+});

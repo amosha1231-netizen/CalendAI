@@ -25,6 +25,11 @@ const providerBookingSchema = new mongoose.Schema({
   status: { type: String, enum: ['processing', 'confirmed', 'cancelled'], default: 'processing', index: true },
   confirmedAt: Date,
   googleEventId: String,
+  // Up-front payment through the business's own link. 'none' = pay at the
+  // appointment; 'pending' until the owner marks it paid. CalendAI never holds the money.
+  paymentStatus: { type: String, enum: ['none', 'pending', 'paid'], default: 'none' },
+  amountDue: { type: Number, default: 0, min: 0 },
+  paidAt: Date,
   // Mirrors `status !== 'cancelled'`, kept in sync below. MongoDB's
   // partialFilterExpression only supports equality-style operators
   // ($eq/$exists/$gt/$gte/$lt/$lte/$type/$and) — $ne is rejected at index

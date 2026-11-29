@@ -299,7 +299,14 @@ router.put('/me', async (req, res) => {
     if (!userId) return res.status(401).json({ error: 'עליך להתחבר.' });
 
     const { enabled, businessName, bio, category, locationId, services, availability,
-      slug, phone, address, minNoticeMinutes, maxDaysAhead } = req.body;
+      slug, phone, address, minNoticeMinutes, maxDaysAhead, payment } = req.body;
+
+    let paymentSettings;
+    if (payment !== undefined) {
+      const checked = business.normalizePaymentSettings(payment);
+      if (checked.error) return res.status(400).json({ error: checked.error, code: 'payment_invalid' });
+      paymentSettings = checked.value;
+    }
 
     let requestedSlug;
     if (slug !== undefined && slug !== null && slug !== '') {
@@ -367,6 +374,7 @@ router.put('/me', async (req, res) => {
     if (maxDaysAhead !== undefined) {
       update['providerProfile.maxDaysAhead'] = business.clampInt(maxDaysAhead, 1, business.MAX_DAYS_AHEAD, business.DEFAULT_MAX_DAYS_AHEAD);
     }
+    if (paymentSettings) update['providerProfile.payment'] = paymentSettings;
     if (requestedSlug) {
       const taken = await User.exists({ _id: { $ne: userId }, 'providerProfile.slug': requestedSlug });
       if (taken) return res.status(409).json({ error: 'הכתובת הזו כבר תפוסה. נסה אחרת.', code: 'slug_taken' });
@@ -550,6 +558,36 @@ router.post('/bookings/:id/cancel', async (req, res) => {
 });
 
 // ──────────────────────────────────────────────
+// POST /api/providers/bookings/:id/payment  { paid: true|false }
+// The business owner marks an up-front payment as received (or undoes it).
+// Phase 1: the money went straight to the business's own link, so only the
+// owner can say it arrived.
+// ──────────────────────────────────────────────
+router.post('/bookings/:id/payment', async (req, res) => {
+  try {
+    const userId = getUserId(req);
+    if (!userId) return res.status(401).json({ error: 'עליך להתחבר.' });
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'מזהה הזמנה לא תקין.' });
+    }
+    if (typeof req.body?.paid !== 'boolean') {
+      return res.status(400).json({ error: 'חסר מצב תשלום.' });
+    }
+    const paid = req.body.paid;
+    const booking = await ProviderBooking.findOneAndUpdate(
+      { _id: req.params.id, providerId: userId, paymentStatus: { $in: ['pending', 'paid'] } },
+      paid ? { $set: { paymentStatus: 'paid', paidAt: new Date() } } : { $set: { paymentStatus: 'pending' }, $unset: { paidAt: 1 } },
+      { new: true }
+    ).lean();
+    if (!booking) return res.status(404).json({ error: 'ההזמנה לא נמצאה או שאין בה תשלום מראש.' });
+    res.json({ ok: true, booking });
+  } catch (err) {
+    console.error('Mark provider booking payment error:', err);
+    res.status(500).json({ error: 'שגיאה בעדכון התשלום.' });
+  }
+});
+
+// ──────────────────────────────────────────────
 // GET /api/providers — browse public providers
 // Query: ?q=keyword&category=barber
 // ──────────────────────────────────────────────
@@ -620,7 +658,8 @@ function publicProviderView(provider) {
     address: pp.address || '',
     maxDaysAhead: business.maxDaysAheadOf(pp),
     availability: (pp.availability || []).map(r => ({ day: r.day, startTime: r.startTime, endTime: r.endTime })),
-    services: (pp.services || []).filter(s => s.active)
+    services: (pp.services || []).filter(s => s.active),
+    payment: business.publicPaymentView(pp.payment)
   };
 }
 
@@ -812,6 +851,8 @@ router.post('/:id/book', bookLimiter, async (req, res) => {
 
     const userId = getUserId(req);
     const bookedByUserId = (userId && mongoose.Types.ObjectId.isValid(userId)) ? userId : undefined;
+    const paymentView = business.publicPaymentView(provider.providerProfile.payment);
+    const amountDue = paymentView ? business.amountDueFor(paymentView, service) : 0;
 
     // ── Atomic slot claim: a duplicate-key error means another request
     // just took the same providerId+date+startTime (unique partial index). ──
@@ -832,6 +873,8 @@ router.post('/:id/book', bookLimiter, async (req, res) => {
         guestEmail: guestEmail || '',
         guestPhone: guestPhone || '',
         guestNotes: guestNotes || '',
+        paymentStatus: amountDue > 0 ? 'pending' : 'none',
+        amountDue,
         status: 'processing'
       });
     } catch (createErr) {
@@ -960,7 +1003,9 @@ router.post('/:id/book', bookLimiter, async (req, res) => {
     if (!bookedByUserId || String(bookedByUserId) !== String(provider._id)) {
       notifyUser(provider._id, {
         title: 'תור חדש 📅',
-        body: business.bookingSummaryHe(createdBooking),
+        body: amountDue > 0
+          ? `${business.bookingSummaryHe(createdBooking)} · ממתין לתשלום ₪${amountDue}`
+          : business.bookingSummaryHe(createdBooking),
         url: '/?business=1',
         tag: `provider-booking-${createdBooking._id}`
       }).catch(() => {});
@@ -970,6 +1015,8 @@ router.post('/:id/book', bookLimiter, async (req, res) => {
       ok: true,
       message: 'ההזמנה אושרה בהצלחה!',
       booking: createdBooking.toObject(),
+      // Where the customer pays (the business's own link), when there is something to pay up front.
+      payment: amountDue > 0 ? { ...paymentView, amountDue } : null,
       googleCalendar
     });
   } catch (err) {

@@ -101,7 +101,75 @@ function bookingSummaryHe(booking) {
   return [booking.guestName, booking.serviceName, when].filter(Boolean).join(' · ');
 }
 
+
+// ── Online payment, phase 1: the business's own payment link ──
+// CalendAI never touches the money. The business pastes a link it already has
+// (Bit, PayBox, a Grow page...), the customer pays there, and the owner marks
+// the appointment as paid. 'onsite' (pay at the appointment) is the default.
+const PAYMENT_MODES = ['onsite', 'deposit', 'full'];
+const MAX_PAYMENT_POLICY = 500;
+const MAX_DEPOSIT = 100000;
+
+/** An https link only, at most 500 characters; anything else → null. */
+function normalizePaymentLink(input) {
+  if (typeof input !== 'string') return null;
+  const raw = input.trim();
+  if (!raw || raw.length > 500) return null;
+  let url;
+  try { url = new URL(raw); } catch { return null; }
+  if (url.protocol !== 'https:' || !url.hostname.includes('.') || url.username || url.password) return null;
+  return url.toString();
+}
+
+/**
+ * Validates the owner's payment settings from PUT /api/providers/me.
+ * Returns { value } with the clean settings, or { error } (Hebrew, for the owner).
+ */
+function normalizePaymentSettings(input) {
+  if (!input || typeof input !== 'object') return { error: 'הגדרות התשלום לא תקינות.' };
+  const mode = PAYMENT_MODES.includes(input.mode) ? input.mode : null;
+  if (!mode) return { error: 'אופן התשלום לא תקין.' };
+  const policy = typeof input.policy === 'string' ? input.policy.trim().slice(0, MAX_PAYMENT_POLICY) : '';
+  const rawLink = typeof input.link === 'string' ? input.link.trim() : '';
+  const link = rawLink ? normalizePaymentLink(rawLink) : '';
+  if (rawLink && !link) return { error: 'קישור התשלום צריך להתחיל ב-https://' };
+  let depositAmount = 0;
+  if (mode === 'deposit') {
+    depositAmount = Number(input.depositAmount);
+    if (!Number.isFinite(depositAmount) || depositAmount <= 0 || depositAmount > MAX_DEPOSIT) {
+      return { error: 'סכום המקדמה צריך להיות גדול מ-0.' };
+    }
+    depositAmount = Math.round(depositAmount * 100) / 100;
+  }
+  if (mode !== 'onsite' && !link) return { error: 'כדי לגבות תשלום מראש צריך להדביק קישור תשלום.' };
+  return { value: { mode, link: link || '', depositAmount, policy } };
+}
+
+/** How much the customer pays up front for this service (0 = nothing online). */
+function amountDueFor(payment, service) {
+  if (!payment || !payment.link || !PAYMENT_MODES.includes(payment.mode)) return 0;
+  if (payment.mode === 'deposit') return Number(payment.depositAmount) || 0;
+  if (payment.mode === 'full') return Number(service?.price) || 0;
+  return 0;
+}
+
+/** What the public page shows about payment, or null when it is pay-at-the-appointment. */
+function publicPaymentView(payment) {
+  if (!payment || payment.mode === 'onsite' || !PAYMENT_MODES.includes(payment.mode) || !normalizePaymentLink(payment.link)) return null;
+  return {
+    mode: payment.mode,
+    link: payment.link,
+    depositAmount: payment.mode === 'deposit' ? Number(payment.depositAmount) || 0 : 0,
+    policy: payment.policy || ''
+  };
+}
+
 module.exports = {
+  PAYMENT_MODES,
+  normalizePaymentLink,
+  normalizePaymentSettings,
+  amountDueFor,
+  publicPaymentView,
   DEFAULT_MIN_NOTICE_MINUTES,
   DEFAULT_MAX_DAYS_AHEAD,
   MAX_MIN_NOTICE_MINUTES,
