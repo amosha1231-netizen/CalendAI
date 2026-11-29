@@ -29,6 +29,7 @@ import Routines, { consumeSharedRoutineParam, clearSharedRoutineParam } from "./
 import WeekStrip from "./components/WeekStrip";
 import { formatTimeString } from "./utils/timeFormat";
 import { TasksTodayCard, TasksSheet, notifyTasksChanged } from "./components/TasksToday";
+import { WeatherChip, WeatherSheet, DailyTipsCard } from "./components/DailyTips";
 import { startLiveSync, sameData } from "./utils/liveSync";
 import PlansSheet from "./components/PlansSheet";
 import Reminders, { RemindersPinger, ReminderChip, remindersOnDate, consumeRemindersParam } from "./components/Reminders";
@@ -436,6 +437,7 @@ function AppRoutes() {
 
   // Tasks sheet (write a task, ideas, join challenges) and the packages screen.
   const [showTasks, setShowTasks] = useState(false);
+  const [showWeather, setShowWeather] = useState(false);
   const [showPlans, setShowPlans] = useState(false);
 
   const handleBuyCredits = useCallback(() => {
@@ -1902,6 +1904,7 @@ function AppRoutes() {
       setIsSidebarOpen(false);
       setRoutinesView(null);
       setShowTasks(false);
+      setShowWeather(false);
       setShowReminders(false);
       setShowWizard(false);
       setShowSendInvite(false);
@@ -2159,6 +2162,8 @@ function AppRoutes() {
                 </button>
               );
             })()}
+            {/* Weather: icon + temperature, tap for the forecast */}
+            <WeatherChip lang={lang} onOpen={() => setShowWeather(true)} />
             {/* Mobile Search Icon Toggle */}
             <button
               onClick={() => setShowMobileSearch(true)}
@@ -2216,6 +2221,23 @@ function AppRoutes() {
               }
             }}
           />
+          {/* Tips for today: weather, schedule and tasks (rule-based, no AI points) */}
+          {(() => {
+            const now = new Date();
+            const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+            const tomorrowName = dayNamesEn[tomorrow.getDay()];
+            return (
+              <DailyTipsCard
+                lang={lang}
+                user={user}
+                todayEvents={eventsOnDate([...(schedule.Today || []), ...(schedule[todayName] || [])], now)}
+                tomorrowEvents={eventsOnDate(schedule[tomorrowName] || [], tomorrow)}
+                onOpenForecast={() => setShowWeather(true)}
+                onOpenAlarm={() => setShowAlarmSettings(true)}
+                onOpenTasks={() => setShowTasks(true)}
+              />
+            );
+          })()}
           {/* Today's tasks as circles (in place of the routines card): tap one to swipe it done / not done / later */}
           <TasksTodayCard lang={lang} user={user} todayEvents={eventsOnDate(schedule.Today || [], new Date())} onManage={() => setShowTasks(true)} />
           {user && (
@@ -3190,6 +3212,9 @@ function AppRoutes() {
         />
       )}
 
+      {showWeather && (
+        <WeatherSheet lang={lang} onClose={() => setShowWeather(false)} />
+      )}
       {showTasks && (
         <TasksSheet lang={lang} user={user} todayEvents={eventsOnDate(schedule.Today || [], new Date())} onClose={() => setShowTasks(false)} />
       )}
