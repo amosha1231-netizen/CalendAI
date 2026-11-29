@@ -7513,3 +7513,45 @@ stretch.
 Open items unchanged from round 117 (see above, items 1-4) — most urgent
 still being the human decision on rebase-and-reconcile vs. close-out given
 master's PR #80 overlap.
+
+## Round 120: re-verify baseline, no drift since round 119
+
+Fresh clone this run. `npm install` in both `frontend/` and `backend/`,
+then `npm run build` (frontend): clean. `node --test` (backend): 317
+tests, 301 pass, 16 fail — same documented sandbox-network baseline by
+test number (5-8, 87-95, 152-154, all `mongodb-memory-server`
+binary-download-blocked), not a regression. `node --check` on all seven
+backend scope files under direct edit this feature: all OK.
+
+Drift check: `git fetch origin master` — still `728efe8`, identical to
+round 119's recorded head. No new commits, so no new conflict-surface
+check needed; the three real content conflicts first identified in round
+117 (`backend/server.js`, `frontend/src/components/MutualScheduler.jsx`,
+`frontend/src/components/ProviderProfileEditor.jsx`) stand unchanged. No
+open PR against this branch (still only closed #17, #28).
+
+task_progress items 1-5 remain `[x]`; image-upload backend/frontend
+confirmed present and intact (no changes needed). No code changes made
+this round — purely a re-verify, same as rounds 110-116, 118-119.
+
+**Not sending a push notification this round.** Nothing changed since
+round 117's escalation/round 119's re-confirmation: same conflict set,
+same four open items below, no new master activity, no new bugs.
+Re-notifying now would be the exact noise previous rounds already
+declined to make.
+
+Open items unchanged from round 117/119:
+1. Human decision needed: master's merged PR #80 ("Businesses v1")
+   textually conflicts with this branch in `server.js`,
+   `MutualScheduler.jsx`, and `ProviderProfileEditor.jsx`, and duplicates
+   much of this branch's provider-booking product surface under a
+   different design. Rebase-and-reconcile vs. close-out, still pending.
+2. Should mutual/provider booking gain motzei-Shabbat support to match
+   master's PR #78? Still open (since round 109), entangled with #1.
+3. Should a provider booking's synced Google Calendar event description
+   include the guest's phone/notes (currently name only)? Still open
+   (since round 109/114).
+4. Whether to keep this scheduled sweep running at all, now 120 rounds,
+   the large majority re-confirming a no-drift baseline against an
+   unresolved human decision from item 1. Worth deciding on cadence or
+   pausing the schedule until that decision lands.
