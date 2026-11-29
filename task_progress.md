@@ -7453,3 +7453,63 @@ Open items, superseding 1-4 above:
    most of them re-confirming a no-drift baseline; the one time something
    did drift (this round), it was a big one. Worth deciding whether the
    interval is still the right cadence.
+
+## Round 119: re-verify baseline, no drift since round 118; fresh adversarial review on two new angles, both clean
+
+Fresh clone this run, so `npm install` in both `frontend/` and `backend/`
+first. After install: `npm run build` (frontend) clean. `node --test`
+(backend): 317 tests, 301 pass, 16 fail — same documented sandbox-network
+baseline by test number (5-8, 87-95, 152-154, all
+`mongodb-memory-server` binary-download-blocked), not a regression.
+`node --check` on all seven backend scope files under direct edit this
+feature: all OK. Items 1-5 still `[x]`, unchanged. Confirmed the
+image-upload backend (`multer` + `parseImageWithVision` +
+`POST /api/parse-image` in `server.js`) and frontend wiring are still
+present and intact — no code changes needed there.
+
+Drift check: `git fetch origin master` moved from `07f278e` (round 118's
+recorded head) to `728efe8`, three new commits (#85 "Community posts
+batch", #86 "Search: challenge opens community page", #88 "Email sign-up:
+enter app right away"). `git diff --stat` of those commits against this
+branch's scope files: only `backend/server.js` (+4/-1) and
+`frontend/src/App.jsx` (+7/-1) touched at all, both small and unrelated to
+the mutual/provider feature. Re-ran
+`git merge-tree --write-tree HEAD origin/master`: still exactly the same
+three real content conflicts first identified in round 117 —
+`backend/server.js`, `frontend/src/components/MutualScheduler.jsx`,
+`frontend/src/components/ProviderProfileEditor.jsx` — no new conflict
+surface from #85/#86/#88.
+
+Delegated a fresh adversarial review to a sub-agent, deliberately steered
+at angles not yet covered by rounds 115-118 (which had already repeatedly
+cleared races/CAS, timezone/DST, token-refresh, pagination, and
+index/schema-invariants): (1) error-response shape/HTTP-status
+consistency between `mutualRoutes.js`/`providerRoutes.js` and how
+`MutualScheduler.jsx`/`ProviderBookingView.jsx` actually consume those
+responses, (2) Mongoose schema defaults/validators in `MutualBooking.js`/
+`ProviderBooking.js` against every value the routes actually write, (3)
+cancellation notification coverage. Result: angle 1 clean (every error
+path responds `{ error: '<message>' }` with `err.status || 500`, and the
+frontend's three fetch call sites — including the 409
+`slotTakenNotice` special case — consistently read `err.message` off
+exactly that shape). Angle 2 clean (every `status` enum matches every
+value any route `$set`s; `ProviderBooking.activeSlot`'s pre-save-hook
+bypass on the two `findOneAndUpdate` write sites was re-verified correct).
+Angle 3 turned out moot, not a gap: this feature has no
+email/notification system at all (confirmed zero matches for
+`sendEmail`/`nodemailer`/`notify` across the three backend scope files) —
+by design, the synced Google Calendar event insert/delete *is* the
+notification mechanism for both mutual and provider bookings, so there's
+no missing-notification path to find. **No new bugs found.**
+
+**Not sending a push notification this round.** Nothing material changed
+since round 117's escalation (last one sent) — same three-file conflict
+set, same unanswered questions, master's three new commits don't touch
+the conflict surface, no new PR against this branch, and this round's
+fresh review again found nothing new. Re-notifying now would be the same
+noise rounds 110-116, 118 already declined to make for this quiet
+stretch.
+
+Open items unchanged from round 117 (see above, items 1-4) — most urgent
+still being the human decision on rebase-and-reconcile vs. close-out given
+master's PR #80 overlap.
