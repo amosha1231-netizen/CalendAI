@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { X, BarChart3, Zap, Settings, Download, Moon, Sun, Target, Trophy, Activity, Share2, MapPin, Loader2, ExternalLink, CheckCircle, Mic, Globe, User, LogOut, LogIn, Crown, Briefcase } from 'lucide-react';
 import safeStorage from '../utils/safeStorage';
 import { getDeviceTimeZone, setDetectedLocation, presetLocationForTimeZone } from '../utils/userLocation';
+import { getDailyTipsPrefs, setDailyTipsPrefs } from '../utils/weather';
 import SiriSetupModal from './SiriSetupModal';
 import DownloadAppButtons from './DownloadAppButtons';
 import { openCheckout, readCheckoutResponse, notifyCreditsPurchased } from '../utils/lemonCheckout';
@@ -146,6 +147,7 @@ export default function SidebarDrawer({ isOpen, onClose, schedule, lang, onLangC
     defaultEnd: '23:00'
   });
   const [settingsSaved, setSettingsSaved] = useState(false);
+  const [tipsPrefs, setTipsPrefs] = useState(() => getDailyTipsPrefs());
   const [installPrompt, setInstallPrompt] = useState(null);
   const [detectLoading, setDetectLoading] = useState(false);
   const [detectError, setDetectError] = useState("");
@@ -741,6 +743,29 @@ export default function SidebarDrawer({ isOpen, onClose, schedule, lang, onLangC
                     >
                       {LANGUAGE_NAMES[code]}
                     </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Weather and daily tips on the home screen */}
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">{lang === 'he' ? 'מזג אוויר וטיפים' : 'Weather and tips'}</label>
+                <p className="text-xs text-slate-400 mb-2">{lang === 'he' ? 'מוצגים במסך הבית. הטיפים לא עולים נקודות.' : 'Shown on the home screen. Tips cost no points.'}</p>
+                <div className="space-y-2">
+                  {[
+                    { key: 'weather', label: lang === 'he' ? 'תחזית מזג אוויר' : 'Weather forecast' },
+                    { key: 'tips', label: lang === 'he' ? 'טיפים להיום' : 'Tips for today' }
+                  ].map(row => (
+                    <label key={row.key} className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-slate-50 cursor-pointer">
+                      <span className="text-sm text-slate-700">{row.label}</span>
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        checked={tipsPrefs[row.key]}
+                        onChange={(e) => setTipsPrefs(setDailyTipsPrefs({ [row.key]: e.target.checked }))}
+                        className="w-5 h-5 accent-violet-600"
+                      />
+                    </label>
                   ))}
                 </div>
               </div>
