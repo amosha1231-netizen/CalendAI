@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from 
 import { motion } from "framer-motion";
 import { BrowserRouter } from "react-router-dom";
 import { AuthProvider, useAuth } from "./context/AuthContext";
-import { Calendar, Send, Clock, AlertCircle, LogIn, LogOut, User, Trash2, CalendarDays, Sparkles, Loader2, AlertTriangle, Wand2, X, MapPin, Shield, Filter, Moon, Edit3, Check, ChevronLeft, ChevronRight, Sun, Bell, BellRing, CalendarCheck, RotateCcw, Share2, Download, Eye, EyeOff, ExternalLink, Copy, Mail, Mic, MicOff, Home, Zap, ChevronDown, ChevronUp, FileText, Layout, Trophy, Image, Upload, Search, CalendarPlus, BookOpen, Users, ListChecks, LayoutGrid, Link2, Briefcase, Settings, AlarmClock, Wallet, BarChart3, CheckSquare } from "lucide-react";
+import { Calendar, Send, Clock, AlertCircle, LogIn, LogOut, User, Trash2, CalendarDays, Sparkles, Loader2, AlertTriangle, Wand2, X, MapPin, Shield, Filter, Moon, Edit3, Check, ChevronLeft, ChevronRight, Sun, Bell, BellRing, CalendarCheck, RotateCcw, Share2, Download, Eye, EyeOff, ExternalLink, Copy, Mail, Mic, MicOff, Home, Zap, ChevronDown, ChevronUp, FileText, Layout, Trophy, Image, Upload, Search, CalendarPlus, BookOpen, Users, ListChecks, LayoutGrid, Link2, Briefcase, Settings, AlarmClock, Wallet, BarChart3, CheckSquare, GraduationCap } from "lucide-react";
 import { staggerContainerVariants, staggerItemVariants } from "./hooks/useStaggeredAnimation";
 import GlobalSearch from "./components/GlobalSearch";
 import MonthlyCalendar from "./components/MonthlyCalendar";
@@ -29,6 +29,7 @@ import Routines, { consumeSharedRoutineParam, clearSharedRoutineParam } from "./
 import WeekStrip from "./components/WeekStrip";
 import { formatTimeString } from "./utils/timeFormat";
 import { TasksTodayCard, TasksSheet, notifyTasksChanged } from "./components/TasksToday";
+import { HomeworkCard, HomeworkChip, HomeworkDetail, CoursesSheet, useHomework, homeworkOnDate, consumeCourseLink, clearPendingCourse } from "./components/Homework";
 import { WeatherChip, WeatherSheet, DailyTipsCard } from "./components/DailyTips";
 import { startLiveSync, sameData } from "./utils/liveSync";
 import PlansSheet from "./components/PlansSheet";
@@ -337,6 +338,26 @@ function AppRoutes() {
     } catch (e) {}
   }, [isAuthenticated]);
 
+  // A course link opened before signing in: show its join screen once signed in.
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const code = consumeCourseLink();
+    if (code) setCoursesSheet(prev => prev || { code });
+  }, [isAuthenticated]);
+
+  // ?homework=1 comes from a tapped homework notification.
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('homework') !== '1') return;
+      params.delete('homework');
+      const rest = params.toString();
+      window.history.replaceState({}, document.title, window.location.pathname + (rest ? `?${rest}` : ''));
+      setCoursesSheet({});
+    } catch (e) {}
+  }, [isAuthenticated]);
+
   // ?mutual=1 comes from a tapped "a friend wants to find a time" notification.
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -523,6 +544,15 @@ function AppRoutes() {
     setSelectedChallengeId(String(goalId));
     setShowChallengeDetail(true);
   }, []);
+  // Lecturer courses and homework (components/Homework.jsx). A course link
+  // (/c/<code>) opens the join screen, also before signing in.
+  const [coursesSheet, setCoursesSheet] = useState(() => {
+    const code = consumeCourseLink();
+    return code ? { code } : null;
+  }); // null | { code? }
+  const [homeworkDetail, setHomeworkDetail] = useState(null);
+  const homework = useHomework(user);
+  const openCourses = useCallback(() => setCoursesSheet({}), []);
   const [showProviderDirectory, setShowProviderDirectory] = useState(false);
   const [showProviderBooking, setShowProviderBooking] = useState(false);
   const [selectedProviderId, setSelectedProviderId] = useState(null);
@@ -1873,6 +1903,16 @@ function AppRoutes() {
           toggleLanguage={toggleLanguage}
         />
         {emailAuthModal}
+        {coursesSheet && (
+        <CoursesSheet
+          key={coursesSheet.code || 'courses'}
+          lang={lang}
+          user={user}
+          initialCode={coursesSheet.code || null}
+          onClose={() => { setCoursesSheet(null); clearPendingCourse(); homework.reload(); }}
+          onRequireLogin={() => { setCoursesSheet(null); if (currentView !== 'landing') handleLogin(lang); }}
+        />
+      )}
       </>
     );
   }
@@ -1897,7 +1937,7 @@ function AppRoutes() {
     const nl = getNavLabels(lang);
     const credits = user ? normalizeCredits(user.aiCredits) : undefined;
     const meetOpen = currentView === 'mutual' || showWizard || showSendInvite || showProviderDirectory || showProviderProfileEditor;
-    const toolsOpen = showTasks || showReminders || showAlarmSettings || showExpenses || showJournal || showPublicGoals || showChallengeDetail || showHistoryModal;
+    const toolsOpen = showTasks || showReminders || showAlarmSettings || showExpenses || showJournal || showPublicGoals || showChallengeDetail || showHistoryModal || !!coursesSheet;
     // The account drawer opens from the header avatar; routines live under Tools.
     const activeNav = navSheet || ((routinesView || toolsOpen) ? 'tools' : meetOpen ? 'meet' : 'home');
     const tabs = [
@@ -1925,6 +1965,7 @@ function AppRoutes() {
       setShowJournal(false);
       setShowPublicGoals(false);
       setShowChallengeDetail(false);
+      setCoursesSheet(null);
       setShowHistoryModal(false);
       setDayDetailModal(null);
       setEditModalData(null);
@@ -1971,6 +2012,7 @@ function AppRoutes() {
       ],
       tools: [
         { id: 'tasks', label: lang === 'he' ? 'משימות ואתגרים' : 'Tasks and challenges', sub: lang === 'he' ? 'עיגול לכל משימה, מחליקים כשמסיימים' : 'A circle per task, swipe when done', icon: CheckSquare, tone: 'bg-emerald-50 text-emerald-600', onClick: run(() => setShowTasks(true)) },
+        { id: 'courses', label: lang === 'he' ? 'קורסים ושיעורי בית' : 'Courses and homework', sub: lang === 'he' ? 'מרצים: פותחים קורס, ושיעורי הבית מופיעים לסטודנטים ביומן' : 'Lecturers: open a course, homework shows in students\' calendars', icon: GraduationCap, tone: 'bg-violet-50 text-violet-600', onClick: run(() => setCoursesSheet({})) },
         { id: 'routines', label: nl.routines, sub: nl.routinesSub, icon: ListChecks, tone: 'bg-violet-50 text-violet-600', onClick: run(() => setRoutinesView('today')) },
         { id: 'alarm', label: nl.alarm, sub: nl.alarmSub, icon: AlarmClock, tone: 'bg-amber-50 text-amber-600', onClick: run(() => setShowAlarmSettings(true)) },
         { id: 'reminders', label: nl.reminders, sub: nl.remindersSub, icon: Bell, tone: 'bg-amber-50 text-amber-600', onClick: run(() => setShowReminders(true)) },
@@ -2251,6 +2293,8 @@ function AppRoutes() {
           })()}
           {/* Today's tasks as circles (in place of the routines card): tap one to swipe it done / not done / later */}
           <TasksTodayCard lang={lang} user={user} todayEvents={eventsOnDate(schedule.Today || [], new Date())} onManage={() => setShowTasks(true)} onOpenChallenge={openChallengePage} />
+          {/* Homework from the lecturers' courses I joined (shows only once there is a course) */}
+          <HomeworkCard lang={lang} homework={homework} onOpenCourses={openCourses} onOpenItem={setHomeworkDetail} />
           {user && (
             <RemindersPinger lang={lang} user={user} refreshKey={remindersRefresh} onReminders={setReminderList} onOpenReminders={() => setShowReminders(true)} />
           )}
@@ -2510,6 +2554,12 @@ function AppRoutes() {
                   return remindersOnDate(reminderList, d);
                 })()}
                 onOpenReminders={() => setShowReminders(true)}
+                homework={(() => {
+                  const d = new Date();
+                  d.setDate(d.getDate() + dayOffset);
+                  return homeworkOnDate(homework.items, d);
+                })()}
+                onOpenHomework={setHomeworkDetail}
                 user={user}
               />
             )}
@@ -2521,8 +2571,10 @@ function AppRoutes() {
                 dayNamesEn={dayNamesEn}
                 todayName={todayName}
                 getDayEvents={getSortedDayEvents}
-                getDayReminders={date => remindersOnDate(reminderList, date)}
-                renderReminder={r => <ReminderChip key={r.id} reminder={r} lang={lang} onClick={() => setShowReminders(true)} />}
+                getDayReminders={date => [...homeworkOnDate(homework.items, date).map(h => ({ ...h, isHomework: true })), ...remindersOnDate(reminderList, date)]}
+                renderReminder={r => (r.isHomework
+                  ? <HomeworkChip key={`hw-${r.id}`} item={r} lang={lang} onClick={setHomeworkDetail} />
+                  : <ReminderChip key={r.id} reminder={r} lang={lang} onClick={() => setShowReminders(true)} />)}
                 onAddForDay={() => setShowManualEvent(true)}
                 renderEvent={(dayKey, event, index) => {
                   const actualIndex = schedule[dayKey]?.findIndex(e => e === event);
@@ -3226,6 +3278,19 @@ function AppRoutes() {
 
       {showWeather && (
         <WeatherSheet lang={lang} onClose={() => setShowWeather(false)} />
+      )}
+      {coursesSheet && (
+        <CoursesSheet
+          key={coursesSheet.code || 'courses'}
+          lang={lang}
+          user={user}
+          initialCode={coursesSheet.code || null}
+          onClose={() => { setCoursesSheet(null); clearPendingCourse(); homework.reload(); }}
+          onRequireLogin={() => { setCoursesSheet(null); if (currentView !== 'landing') handleLogin(lang); }}
+        />
+      )}
+      {homeworkDetail && (
+        <HomeworkDetail lang={lang} item={homeworkDetail} onClose={() => { setHomeworkDetail(null); homework.reload(); }} onToggle={homework.setDone} />
       )}
       {showTasks && (
         <TasksSheet lang={lang} user={user} todayEvents={eventsOnDate(schedule.Today || [], new Date())} onClose={() => setShowTasks(false)} onOpenChallenge={openChallengePage} />
