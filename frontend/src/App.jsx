@@ -2138,6 +2138,7 @@ function AppRoutes() {
                 notifyTasksChanged();
                 setSuccess(lang === "he" ? "🎯 הצטרפת לאתגר! הוא מופיע עכשיו במשימות של היום." : "🎯 Joined the challenge! It now shows in today's tasks.");
               }}
+              onViewChallenge={openChallengePage}
               onViewProfile={(profileUser) => {
                 setShowPublicGoals(true);
               }}
@@ -2202,6 +2203,7 @@ function AppRoutes() {
                 notifyTasksChanged();
                 setSuccess(lang === "he" ? "🎯 הצטרפת לאתגר! הוא מופיע עכשיו במשימות של היום." : "🎯 Joined the challenge! It now shows in today's tasks.");
               }}
+              onViewChallenge={openChallengePage}
               onViewProfile={(profileUser) => setShowPublicGoals(true)}
               onOpenPublicGoals={() => {
                 setShowPublicGoals(true);
