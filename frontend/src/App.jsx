@@ -281,7 +281,7 @@ function AppRoutes() {
   const [editLoading, setEditLoading] = useState(false);
 
   const [locationFilter, setLocationFilter] = useState("all");
-  const { user, isPro, isAuthenticated, authLoading, authStatus, handleLogin, handleLogout, setUser, setIsPro } = useAuth();
+  const { user, isPro, isAuthenticated, authLoading, authStatus, handleLogin, handleLogout, setUser, setIsPro, checkAuth } = useAuth();
 
   const handleMicrosoftLogin = useCallback(() => {
     startOAuth(`${API_BASE}/api/auth/microsoft`);
@@ -1741,6 +1741,9 @@ function AppRoutes() {
       safeStorage.setItem('calendai-isLoggedIn', 'true');
       safeStorage.setItem('calendai-user', JSON.stringify(normalizeUserCredits(data.user)));
     } catch (e) {}
+    // The token is stored, so mark the session as signed in right now. Without this the
+    // landing screen stayed up after an email sign-up until the page was reloaded.
+    try { if (checkAuth) checkAuth(); } catch (e) {}
     setShowEmailAuth(false);
     setShowLoginPrompt(false);
     setShowGuestLimitModal(false);
