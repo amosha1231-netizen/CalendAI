@@ -137,6 +137,20 @@ function extractJsonObject(text) {
   throw new SyntaxError('AI reply did not contain a JSON object');
 }
 
+/**
+ * Claude message content: each image (labelled "Image N:" when there are
+ * several, so the model can refer to them), then the text prompt last.
+ */
+function buildClaudeContent(user, images = []) {
+  const content = [];
+  images.forEach((img, i) => {
+    if (images.length > 1) content.push({ type: 'text', text: `Image ${i + 1}:` });
+    content.push({ type: 'image', source: { type: 'base64', media_type: img.mimeType, data: img.data } });
+  });
+  content.push({ type: 'text', text: user });
+  return content;
+}
+
 const JSON_ONLY_NOTE = '\n\nOutput format: reply with ONE valid JSON object only. No markdown, no code fences, no text before or after it.';
 
 /**
@@ -145,23 +159,24 @@ const JSON_ONLY_NOTE = '\n\nOutput format: reply with ONE valid JSON object only
  * @param {string} args.system   System instruction.
  * @param {string} args.user     User prompt text.
  * @param {{ data: string, mimeType: string }} [args.image] Optional base64 image.
+ * @param {Array<{ data: string, mimeType: string }>} [args.images] Several base64 images (sent in order).
  * @param {number} [args.maxTokens]
  * @param {string} [args.label]  For logs.
  * @returns {Promise<{ parsed: Object, usage: Object|null, modelName: string }>}
  */
-async function completeJson({ system, user, image = null, maxTokens = 8000, label = 'ai' }) {
+async function completeJson({ system, user, image = null, images = null, maxTokens = 8000, label = 'ai' }) {
   const provider = activeProvider();
   if (!provider) throw new Error('AI is not configured');
-  const kind = image ? 'vision' : 'text';
+  const allImages = [
+    ...(image ? [image] : []),
+    ...(Array.isArray(images) ? images.filter(Boolean) : []),
+  ];
+  const kind = allImages.length ? 'vision' : 'text';
   const modelName = activeModelName(kind);
   const started = Date.now();
 
   if (provider === 'anthropic') {
-    const content = [];
-    if (image) {
-      content.push({ type: 'image', source: { type: 'base64', media_type: image.mimeType, data: image.data } });
-    }
-    content.push({ type: 'text', text: user });
+    const content = buildClaudeContent(user, allImages);
 
     const response = await getAnthropic().messages.create({
       model: CLAUDE_MODEL,
@@ -189,10 +204,10 @@ async function completeJson({ system, user, image = null, maxTokens = 8000, labe
   }
 
   // Transitional OpenRouter path (only while ANTHROPIC_API_KEY is missing).
-  const userContent = image
+  const userContent = allImages.length
     ? [
         { type: 'text', text: user },
-        { type: 'image_url', image_url: { url: `data:${image.mimeType};base64,${image.data}`, detail: 'high' } },
+        ...allImages.map((img) => ({ type: 'image_url', image_url: { url: `data:${img.mimeType};base64,${img.data}`, detail: 'high' } })),
       ]
     : user;
   const completion = await getOpenRouter().chat.completions.create({
@@ -204,7 +219,7 @@ async function completeJson({ system, user, image = null, maxTokens = 8000, labe
     temperature: 0.3,
     response_format: { type: 'json_object' },
     usage: { include: true }, // OpenRouter returns the real charged cost in usage.cost
-    ...(image ? { max_tokens: 4096 } : {}),
+    ...(allImages.length ? { max_tokens: maxTokens } : {}),
   });
   const raw = completion.choices?.[0]?.message?.content || '{}';
   const usage = openrouterUsage(completion);
@@ -222,6 +237,7 @@ module.exports = {
   activeModelName,
   completeJson,
   extractJsonObject,
+  buildClaudeContent,
   claudeUsage,
   claudeCostUSD,
   _resetClients,

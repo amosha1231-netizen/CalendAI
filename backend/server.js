@@ -2724,17 +2724,46 @@ app.post('/api/parse-schedule', aiLimiter, async (req, res) => {
 
 /**
  * POST /api/parse-image
- * Accepts an image upload (screenshot, class schedule, calendar image),
- * sends it to a vision-capable AI model via OpenRouter, and returns
- * parsed events that can be added to the schedule.
- * Body: multipart/form-data with field "image" containing the file.
+ * Accepts up to MAX_PARSE_IMAGES images (screenshot, class schedule, calendar image)
+ * plus an optional text note, sends them together in ONE request to a vision-capable
+ * AI model, and returns parsed events that can be added to the schedule.
+ * Body: multipart/form-data with field "images" (repeatable; legacy single "image"
+ * still works) and optional field "note".
  * Response: { success, events, replyMessage, aiCredits }
  */
-app.post('/api/parse-image', aiLimiter, upload.single('image'), async (req, res) => {
+const MAX_PARSE_IMAGES = 10;
+const VISION_IMAGE_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif']);
+const parseImageUpload = upload.fields([
+  { name: 'images', maxCount: MAX_PARSE_IMAGES },
+  { name: 'image', maxCount: 1 },
+]);
+app.post('/api/parse-image', aiLimiter, (req, res, next) => {
+  parseImageUpload(req, res, (err) => {
+    if (!err) return next();
+    const tooMany = err.code === 'LIMIT_UNEXPECTED_FILE' || err.code === 'LIMIT_FILE_COUNT';
+    const tooBig = err.code === 'LIMIT_FILE_SIZE';
+    return res.status(400).json({
+      success: false,
+      error: tooMany
+        ? `אפשר לשלוח עד ${MAX_PARSE_IMAGES} תמונות בבת אחת.`
+        : tooBig ? 'אחת התמונות גדולה מדי (עד 10MB לתמונה).' : 'העלאת התמונות נכשלה.',
+    });
+  });
+}, async (req, res) => {
   try {
-    if (!req.file) {
+    const uploaded = [...(req.files?.images || []), ...(req.files?.image || [])]
+      .filter((f) => f && f.buffer && f.buffer.length)
+      .slice(0, MAX_PARSE_IMAGES);
+    if (uploaded.length === 0) {
       return res.status(400).json({ success: false, error: 'No image file uploaded.' });
     }
+    // The vision model takes JPEG/PNG/WebP/GIF only (the app converts others,
+    // e.g. HEIC, before upload when the browser can decode them).
+    const files = uploaded.filter((f) => VISION_IMAGE_TYPES.has(String(f.mimetype || '').toLowerCase()));
+    if (files.length === 0) {
+      return res.status(400).json({ success: false, error: 'פורמט התמונה לא נתמך. נסו צילום מסך או תמונה בפורמט JPG/PNG.' });
+    }
+    const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 2000) : '';
 
     const userId = getUserId(req);
 
@@ -2744,12 +2773,13 @@ app.post('/api/parse-image', aiLimiter, upload.single('image'), async (req, res)
       return res.status(creditCheck.status || 402).json({ success: false, error: creditCheck.error });
     }
 
-    // Convert the uploaded image buffer to base64
-    const base64Image = req.file.buffer.toString('base64');
-    const mimeType = req.file.mimetype || 'image/jpeg';
-
-    // Call the AI vision parser
-    const parsedResult = await parseImageWithVision(base64Image, mimeType);
+    // All images (and the note) go to the model in one call; billing below
+    // charges that call's real token cost.
+    const images = files.map((f) => {
+      const mime = String(f.mimetype).toLowerCase();
+      return { data: f.buffer.toString('base64'), mimeType: mime === 'image/jpg' ? 'image/jpeg' : mime };
+    });
+    const parsedResult = await parseImageWithVision(images, { note });
 
     // Handle errors from the vision model
     if (parsedResult.error) {
@@ -2821,7 +2851,7 @@ app.post('/api/parse-image', aiLimiter, upload.single('image'), async (req, res)
       });
     }
 
-    const { remainingCredits } = await deductAICredit(userId, parsedResult.usage, parsedResult.modelName || 'claude-haiku-5-5', 'parse-image', '📷 (תמונה)');
+    const { remainingCredits } = await deductAICredit(userId, parsedResult.usage, parsedResult.modelName || 'claude-haiku-5-5', 'parse-image', `📷 (${images.length > 1 ? `${images.length} תמונות` : 'תמונה'})${note ? ` ${note.slice(0, 80)}` : ''}`);
     syncTodayWithCurrentDay(schedule);
     // Save to MongoDB for logged-in users
     if (mongoose.Types.ObjectId.isValid(userId)) {

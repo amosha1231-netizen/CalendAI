@@ -1027,13 +1027,20 @@ function cleanTitle(title) {
 }
 
 /**
- * Parse an image (screenshot, class schedule,calendar image)using a vision-capable model (see services/aiClient.js).
- * The image is sent as base64 data URL, and the AI extracts schedule events from it.
- * @param {string} base64Image - The base64-encoded image data (without data URL prefix).
- * @param {string} [mimeType] - The MIME type of the image(e.g.,'image/jpeg','image/png').
+ * Parse one or more images (screenshot, class schedule, calendar image) using a vision-capable model (see services/aiClient.js),
+ * optionally with a text note from the user that says what to do with them.
+ * Accepts the legacy (base64Image, mimeType) call, or ([{ data, mimeType }, ...], { note }).
+ * @param {string|Array<{data: string, mimeType: string}>} imagesOrBase64 - Images (base64, no data URL prefix).
+ * @param {string|Object} [mimeOrOptions] - MIME type (legacy call) or { note }.
  * @returns {Promise<Object>} Parsed result with events, replyMessage, etc.
  */
-async function parseImageWithVision(base64Image,mimeType = 'image/jpeg') {
+async function parseImageWithVision(imagesOrBase64, mimeOrOptions = 'image/jpeg') {
+  const images = Array.isArray(imagesOrBase64)
+    ? imagesOrBase64
+    : [{ data: imagesOrBase64, mimeType: typeof mimeOrOptions === 'string' ? mimeOrOptions : 'image/jpeg' }];
+  const note = (mimeOrOptions && typeof mimeOrOptions === 'object' && typeof mimeOrOptions.note === 'string')
+    ? mimeOrOptions.note.trim().slice(0, 2000)
+    : '';
   if (!isAIConfigured()) {
     const{ fallbackParseAdvice } = require('./aiFallback');
     return fallbackParseAdvice('[תמונה] התמונה לא עובדה עקב חוסר ב-AI.'); 
@@ -1044,7 +1051,7 @@ async function parseImageWithVision(base64Image,mimeType = 'image/jpeg') {
   const dayNames = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday']; 
   const todayEnglish = dayNames[now.getDay()];
 
-  const systemInstruction = `You are an intelligent calendar assistant for the "CalendAI" app. Your job is to analyze an image (such as a screenshot of a class schedule, a calendar image, or a photo of written schedule notes) and extract all the events/schedule items visible in the image.
+  const systemInstruction = `You are an intelligent calendar assistant for the "CalendAI" app. Your job is to analyze one or more images (such as a screenshot of a class schedule, a calendar image, or a photo of written schedule notes) and extract all the events/schedule items visible in them. When there are several images, treat them together as one request: merge them and do not repeat an event that appears in more than one image. The user may add a text note; follow it (e.g. "only Mondays", "these are exams, put them on the dates shown", "every week") and let it override the defaults below.
 
 Return a JSON array of events in this exact format:
 {
@@ -1054,11 +1061,12 @@ Return a JSON array of events in this exact format:
       "day": "string — English day name (Sunday, Monday, etc.)",
       "startTime": "string — HH:MM in 24-hour format (e.g., 14:30 or 09:00)",
       "endTime": "string — HH:MMin 24-hour format (e.g., 15:30 or 10:00)",
-      "recurrence": "string — 'once','weekly','daily','monthly','yearly'"
+      "recurrence": "string — 'once','weekly','daily','monthly','yearly'",
+      "targetDate": "string (optional) — YYYY-MM-DD, only when a specific calendar date is visible or given in the note; "day" must then be that date's weekday"
     }
   ],
   "replyMessage": "string — Friendly Hebrew message summarizing what was found",
-  "reasoning": "string — Brief explanation of what was detected in the image"
+  "reasoning": "string — Brief explanation of what was detected in the images"
 }
 
 RULES:
@@ -1068,19 +1076,22 @@ RULES:
 4. If no specific duration is visible, default to 30 minutes per event.
 5. Set recurrence to "once" unless the image clearly indicates a recurring pattern (e.g., "every week". 
 6. The "summary" should be a clean title of the event/activity in the same language as the image.
-7. If the image contains no recognizable schedule information, return:
+7. If the images contain no recognizable schedule information, return:
    { "error": "לא זוהו אירועים בתמונה. נסה לצלם תמונה ברורה יותר של לוח הזמנים." }
 
 Current date context: ${todayString}, day: ${todayEnglish}`;
 
-  const userPrompt = `Analyze this image and extract all the schedule events visible in it. Today is ${todayString} (${todayEnglish}). Respond in Hebrew.`;
+  const what = images.length > 1 ? `these ${images.length} images` : 'this image';
+  const userPrompt = `Analyze ${what} and extract all the schedule events visible in them. Today is ${todayString} (${todayEnglish}). Respond in Hebrew.`
+    + (note ? `\n\nThe user's note about the images (follow it):\n"""${note}"""` : '');
 
   try {
     const { parsed, usage, modelName: visionModel } = await completeJson({
       system: systemInstruction,
       user: userPrompt,
-      image: { data: base64Image, mimeType },
-      maxTokens: 4096,
+      images,
+      // More images usually means more events to write out.
+      maxTokens: images.length > 1 ? 8000 : 4096,
       label: 'vision',
     });
 
