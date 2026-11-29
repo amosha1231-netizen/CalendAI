@@ -22,7 +22,7 @@ import SendInvite from "./components/SendInvite";
 import HistoryModal from "./components/HistoryModal";
 import ParsePreviewCard, { toPreviewItem } from "./components/ParsePreviewCard";
 import PublicGoals from "./components/PublicGoals";
-import ChallengeDetail from "./components/ChallengeDetail";
+import ChallengeCommunity from "./components/ChallengeCommunity";
 import DailyJournal from "./components/DailyJournal";
 import SmartAlarm from "./components/SmartAlarm";
 import Routines, { consumeSharedRoutineParam, clearSharedRoutineParam } from "./components/Routines";
@@ -517,6 +517,12 @@ function AppRoutes() {
   }, [showPublicGoals]);
   const [showChallengeDetail, setShowChallengeDetail] = useState(false);
   const [selectedChallengeId, setSelectedChallengeId] = useState(null);
+  // A challenge's community page (posts, everyone's completion %), from tasks, circles or search.
+  const openChallengePage = useCallback((goalId) => {
+    if (!goalId) return;
+    setSelectedChallengeId(String(goalId));
+    setShowChallengeDetail(true);
+  }, []);
   const [showProviderDirectory, setShowProviderDirectory] = useState(false);
   const [showProviderBooking, setShowProviderBooking] = useState(false);
   const [selectedProviderId, setSelectedProviderId] = useState(null);
@@ -2239,7 +2245,7 @@ function AppRoutes() {
             );
           })()}
           {/* Today's tasks as circles (in place of the routines card): tap one to swipe it done / not done / later */}
-          <TasksTodayCard lang={lang} user={user} todayEvents={eventsOnDate(schedule.Today || [], new Date())} onManage={() => setShowTasks(true)} />
+          <TasksTodayCard lang={lang} user={user} todayEvents={eventsOnDate(schedule.Today || [], new Date())} onManage={() => setShowTasks(true)} onOpenChallenge={openChallengePage} />
           {user && (
             <RemindersPinger lang={lang} user={user} refreshKey={remindersRefresh} onReminders={setReminderList} onOpenReminders={() => setShowReminders(true)} />
           )}
@@ -3142,7 +3148,8 @@ function AppRoutes() {
 
       {/* Challenge Detail Modal */}
       {showChallengeDetail && selectedChallengeId && (
-        <ChallengeDetail
+        <ChallengeCommunity
+          key={selectedChallengeId}
           goalId={selectedChallengeId}
           lang={lang}
           user={user}
@@ -3216,7 +3223,7 @@ function AppRoutes() {
         <WeatherSheet lang={lang} onClose={() => setShowWeather(false)} />
       )}
       {showTasks && (
-        <TasksSheet lang={lang} user={user} todayEvents={eventsOnDate(schedule.Today || [], new Date())} onClose={() => setShowTasks(false)} />
+        <TasksSheet lang={lang} user={user} todayEvents={eventsOnDate(schedule.Today || [], new Date())} onClose={() => setShowTasks(false)} onOpenChallenge={openChallengePage} />
       )}
       {showPlans && !isNativeApp() && (
         <PlansSheet

@@ -4986,6 +4986,7 @@ app.use('/api/goals', goalRoutes);
 app.use('/api/routines', routineRoutes);
 app.use('/api/reminders', reminderRoutes);
 app.use('/api/task-status', require('./routes/taskStatusRoutes'));
+app.use('/api/community', require('./routes/communityRoutes'));
 
 // ── Social Provider Bookings (public provider directory) ──
 const providerRoutes = require('./routes/providerRoutes');
@@ -5126,6 +5127,14 @@ mongoReady
     // Built-in challenges, so search always has something to find (config/featuredChallenges.js).
     require('./services/featuredChallenges').seedFeaturedChallenges(require('./models/Goal'))
       .then(n => console.log(`Featured challenges ready: ${n}`))
+      .then(async () => {
+        // Official community posts (config/challengePosts.js), pending until the owner approves them.
+        const goals = await require('./models/Goal').find({ featuredKey: { $exists: true } }).select('featuredKey').lean();
+        const n = await require('./services/challengeCommunity').seedOfficialPosts(
+          require('./models/ChallengePost'), new Map(goals.map(g => [g.featuredKey, g._id]))
+        );
+        console.log(`Official community posts ready: ${n}`);
+      })
       .catch(err => console.error('Featured challenges seed failed:', err.message));
     // Reminder pings: checks every 30s for reminders that are due (services/reminderDispatcher).
     createDispatcher({

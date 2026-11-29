@@ -22,6 +22,8 @@ const userSchema = new mongoose.Schema({
   email: { type: String, required: true, unique: true, lowercase: true },
   password: { type: String },
   displayName: { type: String },
+  communityMuted: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }], // authors whose challenge posts this user hid
+  communityRulesAcceptedAt: { type: Date }, // agreed to the community rules before first post
   photo: { type: String },
   googleAccessToken: { type: String },
   googleRefreshToken: { type: String },

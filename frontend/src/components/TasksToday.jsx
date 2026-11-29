@@ -35,6 +35,8 @@ const STR = {
     people: '{n} משתתפים',
     remove: 'הסרה',
     challenge: 'אתגר',
+    communityPage: '👥 לעמוד האתגר',
+    community: 'קהילה',
     noTasks: 'עוד אין משימות. כתבו אחת או בחרו מהרעיונות.',
     failed: 'לא נשמר. נסו שוב.',
     close: 'סגירה'
@@ -64,6 +66,8 @@ const STR = {
     people: '{n} joined',
     remove: 'Remove',
     challenge: 'Challenge',
+    communityPage: '👥 Challenge page',
+    community: 'Community',
     noTasks: 'No tasks yet. Write one or pick an idea.',
     failed: 'Not saved. Try again.',
     close: 'Close'
@@ -131,7 +135,7 @@ function Circle({ item, status, size = 56, onClick }) {
  * Home card: one circle per task. Shown only when there is a task; otherwise a
  * small "write a task" entry. Tapping a circle opens it in the middle to swipe.
  */
-export function TasksTodayCard({ lang = 'he', user, todayEvents, onManage }) {
+export function TasksTodayCard({ lang = 'he', user, todayEvents, onManage, onOpenChallenge }) {
   const s = strings(lang);
   const { items, statuses, setStatuses, loaded } = useTodayTasks({ user, todayEvents, lang });
   const [focusIndex, setFocusIndex] = useState(null);
@@ -176,6 +180,7 @@ export function TasksTodayCard({ lang = 'he', user, todayEvents, onManage }) {
           statuses={statuses}
           onMarked={(key, status) => setStatuses(prev => ({ ...prev, [key]: status }))}
           onClose={() => setFocusIndex(null)}
+          onOpenChallenge={onOpenChallenge ? (id) => { setFocusIndex(null); onOpenChallenge(id); } : null}
         />
       )}
     </div>
@@ -188,7 +193,7 @@ const THRESHOLD = 80;
  * The task opens in the middle. Swipe right = done (green), left = not done
  * (red), up = postpone; then the next task comes. Tap outside to leave.
  */
-export function TaskFocus({ lang = 'he', user, items, startIndex = 0, statuses, onMarked, onClose }) {
+export function TaskFocus({ lang = 'he', user, items, startIndex = 0, statuses, onMarked, onClose, onOpenChallenge }) {
   const s = strings(lang);
   const [index, setIndex] = useState(Math.min(startIndex, items.length - 1));
   const [drag, setDrag] = useState({ x: 0, y: 0, active: false });
@@ -309,6 +314,15 @@ export function TaskFocus({ lang = 'he', user, items, startIndex = 0, statuses, 
               {item.time && <span className="text-xs text-slate-400 mt-1" dir="ltr">{formatTimeString(item.time, lang)}</span>}
               {item.source === 'challenge' && <span className="mt-1.5 text-[10px] font-bold text-orange-600 bg-orange-50 rounded-full px-2 py-0.5">{s.challenge}</span>}
             </div>
+            {item.source === 'challenge' && onOpenChallenge && user && item.task?.id && (
+              <button
+                onClick={() => onOpenChallenge(item.task.id)}
+                className="pointer-events-auto mt-4 h-9 px-4 rounded-full bg-white/15 text-white text-sm font-bold border border-white/30"
+                dir={lang === 'he' ? 'rtl' : 'ltr'}
+              >
+                {s.communityPage}
+              </button>
+            )}
             <div className="mt-8 flex items-center gap-1.5">
               {items.map((it, i) => (
                 <span key={it.key} className={`h-2 rounded-full transition-all ${i === index ? 'w-5 bg-white' : statuses[it.key] === 'done' ? 'w-2 bg-emerald-400' : statuses[it.key] === 'missed' ? 'w-2 bg-rose-400' : statuses[it.key] === 'postponed' ? 'w-2 bg-amber-300' : 'w-2 bg-white/35'}`} />
@@ -349,7 +363,7 @@ export function toBody(node) {
 }
 
 /** Manage tasks: write one, pick an idea, join a challenge, remove. */
-export function TasksSheet({ lang = 'he', user, todayEvents, onClose, onRequireLogin }) {
+export function TasksSheet({ lang = 'he', user, todayEvents, onClose, onRequireLogin, onOpenChallenge }) {
   const s = strings(lang);
   const { items, tasks, reload } = useTodayTasks({ user, todayEvents, lang });
   const [text, setText] = useState('');
@@ -447,6 +461,9 @@ export function TasksSheet({ lang = 'he', user, todayEvents, onClose, onRequireL
                       <span className="block text-sm font-semibold text-slate-800 truncate">{lang !== 'he' && t.titleEn ? t.titleEn : t.title}</span>
                       {t.kind === 'challenge' && <span className="block text-[11px] text-orange-600">{s.challenge}{t.durationDays ? ` · ${fill(s.days, { n: t.durationDays })}` : ''}{t.streak ? ` · 🔥 ${t.streak}` : ''}</span>}
                     </span>
+                    {t.kind === 'challenge' && onOpenChallenge && user && (
+                      <button onClick={() => onOpenChallenge(t.id)} className="h-8 px-3 rounded-full bg-violet-50 text-violet-700 text-xs font-bold shrink-0">{s.community}</button>
+                    )}
                     <button onClick={() => remove(t)} aria-label={s.remove} className="w-8 h-8 rounded-full text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center"><Trash2 className="w-4 h-4" /></button>
                   </div>
                 ))}
@@ -472,13 +489,14 @@ export function TasksSheet({ lang = 'he', user, todayEvents, onClose, onRequireL
                   return (
                     <div key={g._id} className="bg-white rounded-2xl p-3 flex items-center gap-3">
                       <span className="w-11 h-11 rounded-full bg-orange-50 flex items-center justify-center text-2xl shrink-0">{g.emoji || '🎯'}</span>
-                      <span className="flex-1 min-w-0">
+                      <button type="button" onClick={() => onOpenChallenge && onOpenChallenge(g._id)} className="flex-1 min-w-0 text-start">
                         <span className="block text-sm font-bold text-slate-800">{title}</span>
                         {desc && <span className="block text-xs text-slate-500 line-clamp-2">{desc}</span>}
                         <span className="block text-[11px] text-slate-400 mt-0.5">
                           {g.durationDays ? fill(s.days, { n: g.durationDays }) : ''}{g.participantCount ? ` · ${fill(s.people, { n: g.participantCount })}` : ''}
+                          {onOpenChallenge && <span className="text-violet-600 font-semibold">{g.durationDays || g.participantCount ? ' · ' : ''}{s.communityPage}</span>}
                         </span>
-                      </span>
+                      </button>
                       <button
                         disabled={joined || busy}
                         onClick={() => add({ title: g.title, titleEn: g.titleEn, emoji: g.emoji, challengeId: user ? g._id : null })}
