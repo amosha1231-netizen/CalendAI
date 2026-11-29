@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { getTodayHebrewInfo } from '../utils/hebrewCalendar';
 import { ReminderChip } from './Reminders';
+import { HomeworkChip } from './Homework';
 import TaskStatusCircle, { TaskProgressSummary } from './TaskStatusCircle';
 import { toDateKey, addDaysKey, taskKey, fetchTaskStatuses, saveTaskStatus, summarizeStatuses } from '../utils/taskStatus';
 import { eventsOnDate } from '../utils/eventOccurrence';
@@ -19,7 +20,8 @@ export default function DayView({
   date, schedule, dayKey, lang, t, 
   onEditEvent, onRemoveEvent, onSlotClick, onToggleTask,
   locationFilter, LOCATION_LABELS,
-  reminders = [], onOpenReminders, user
+  reminders = [], onOpenReminders, user,
+  homework = [], onOpenHomework
 }) {
   const [hebrewInfo, setHebrewInfo] = useState({ hebDate: '', holidays: [], holidayName: null });
   const isRTL = lang === 'he';
@@ -295,6 +297,13 @@ export default function DayView({
         <div className="mb-3 text-xs text-rose-600 bg-rose-50 border border-rose-100 rounded-xl px-3 py-2">{statusError}</div>
       )}
 
+      {/* Homework due on this day (lecturer courses, components/Homework.jsx) */}
+      {homework.length > 0 && (
+        <div className="mb-3 space-y-1.5">
+          {homework.map(h => <HomeworkChip key={h.id} item={h} lang={lang} onClick={onOpenHomework} />)}
+        </div>
+      )}
+
       {/* Hourly Timeline: each event once, in the hour it starts; a long
           event is one row with its length, and the hours inside it fold. */}
       <div className="space-y-1">
@@ -344,7 +353,7 @@ export default function DayView({
       )}
 
       {/* Empty State */}
-      {sortedEvents.length === 0 && reminders.length === 0 && !hebrewInfo.holidayName && (
+      {sortedEvents.length === 0 && reminders.length === 0 && homework.length === 0 && !hebrewInfo.holidayName && (
         <div className="text-center py-12">
           <Sun className="w-12 h-12 text-slate-200 mx-auto mb-3" />
           <p className="text-sm text-slate-400">{t.noEvents}</p>

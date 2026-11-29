@@ -4987,6 +4987,7 @@ app.use('/api/routines', routineRoutes);
 app.use('/api/reminders', reminderRoutes);
 app.use('/api/task-status', require('./routes/taskStatusRoutes'));
 app.use('/api/community', require('./routes/communityRoutes'));
+app.use('/api/courses', require('./routes/courseRoutes')); // lecturer courses + homework
 
 // ── Social Provider Bookings (public provider directory) ──
 const providerRoutes = require('./routes/providerRoutes');
@@ -5157,6 +5158,14 @@ mongoReady
       isShabbatAt: reminderRoutes.isShabbatAt,
       fetchGoogleEvents: require('./services/googleCalendar').listGoogleEventsForDay
     }).start(60000, () => mongoose.connection.readyState === 1);
+    // Homework due tomorrow: a push at 18:00 the evening before (services/courseHomework).
+    require('./services/courseHomework').createHomeworkReminderDispatcher({
+      Assignment: require('./models/Assignment'),
+      Course: require('./models/Course'),
+      AssignmentStatus: require('./models/AssignmentStatus'),
+      notifyUser: require('./services/userNotify').notifyUser,
+      isShabbatAt: reminderRoutes.isShabbatAt
+    }).start(5 * 60 * 1000, () => mongoose.connection.readyState === 1);
     app.listen(PORT, '0.0.0.0', () => {
       console.log(`Backend running at http://localhost:${PORT}`);
       startModelPriceRefresh(); // live AI prices, used when a response reports no cost
