@@ -7313,3 +7313,85 @@ nothing new to report. Re-notifying now would be the same noise rounds
 110-115 already declined to make.
 
 Open items unchanged from round 109-115 (see above, items 1-4).
+
+## Round 117: master moved for the first time since round 109 — real merge conflicts now exist, re-escalating
+
+Checked out `wip/mutual-provider-booking` fresh per this run's instructions
+(already up to date with origin, nothing uncommitted). `npm install` +
+`npm run build` in `frontend/`: clean. `npm install` + `node --test` in
+`backend/`: 317 tests, 301 pass, 16 fail — same documented sandbox-network
+baseline by test number (5-8, 87-95, 152-154, all `mongodb-memory-server`
+binary-download-blocked), not a regression. `node --check` not re-run
+separately since no scope files were edited this round (status-only).
+Items 1-5 unchanged, still `[x]`.
+
+**Drift check — this is the first real movement since round 109:**
+`git fetch origin master` moved from `574a77e` to `14a7647`, 21 new
+commits (PRs #60-#82). Most are unrelated (iOS/Siri/TestFlight, AI model
+switch, motzei-Shabbat already known from #78). The one that matters:
+**PR #80, "Businesses v1: public booking page, My business screen,
+booking rules and owner notifications"**, merged directly to master and
+rewrites large parts of the *exact same files* this branch has been
+hardening: `backend/routes/providerRoutes.js` (+194/-lines),
+`backend/services/mutualAvailability.js`,
+`frontend/src/components/MutualScheduler.jsx` (+66),
+`frontend/src/components/ProviderBookingView.jsx` (+155),
+`frontend/src/components/ProviderProfileEditor.jsx` (+252/-, essentially
+a rewrite — adds a public business page + shareable slug, phone/address,
+min-notice and max-days-ahead booking-rule fields, and renames "Provider
+Profile" to "My business" throughout). It also added
+`backend/services/providerBusiness.js` (new, 119 lines) as a sibling
+service to this branch's `mutualAvailability.js`/`googleCalendar.js`.
+
+Ran `git merge-tree --write-tree HEAD origin/master` (dry-run, no working
+tree changes) to turn the long-standing "growing conflict surface"
+warning (first raised round 109) into a concrete answer: there are now
+**three real content conflicts** — `backend/server.js`,
+`frontend/src/components/MutualScheduler.jsx`, and
+`frontend/src/components/ProviderProfileEditor.jsx` — plus clean
+auto-merges in `mutualRoutes.js`, `providerRoutes.js`, `googleCalendar.js`,
+four test files, and `App.jsx`. Did not attempt to resolve these; this is
+a reconnaissance pass, not a merge.
+
+No open PR exists for this branch (`list_pull_requests` head=this branch:
+still only closed #17, #28). Open PRs against master: a new #83
+("Challenge community pages") plus the previously-known #69, #59, #30 —
+none overlap this branch's scope files by head/base inspection.
+
+**This changes the long-pending merge-decision question (open since round
+100/103) from "stale branch, theoretical conflict risk" to "master already
+shipped its own competing/overlapping provider-booking feature, with real
+textual conflicts in 3 files, one of which (`ProviderProfileEditor.jsx`)
+master rewrote almost entirely under a different product framing ('My
+business' / public page+slug / booking rules) that this branch's version
+doesn't have.** The human needs to decide, before any further hardening
+work on `ProviderProfileEditor.jsx`/`MutualScheduler.jsx` here is worth
+doing: (a) rebase this branch onto the new master and reconcile the two
+provider-profile implementations (likely a real feature-merge, not a
+mechanical conflict fix — master's slug/business-page/booking-rules
+fields vs. this branch's booking-logic hardening), (b) treat this branch's
+provider/mutual work as superseded by master's #80 and close it out, or
+(c) something in between. No code changes made this round besides this
+status file, to avoid digging the conflict trench deeper before that
+decision lands.
+
+**Sending a push notification this round** — first since round 109 — since
+master moving with a directly-overlapping merged feature is exactly the
+kind of material change that warrants re-surfacing, not noise.
+
+Open items, superseding 1-4 above:
+1. **New, most urgent:** master's merged PR #80 ("Businesses v1") now
+   textually conflicts with this branch in `server.js`,
+   `MutualScheduler.jsx`, and `ProviderProfileEditor.jsx`, and duplicates
+   much of this branch's provider-booking product surface under a
+   different design. Needs a human decision on rebase-and-reconcile vs.
+   close-out before more work continues here.
+2. Should mutual/provider booking gain motzei-Shabbat support to match
+   master's PR #78? Still open (since round 109), now entangled with #1.
+3. Should a provider booking's synced Google Calendar event description
+   include the guest's phone/notes (currently name only)? Still open
+   (since round 109/114).
+4. Whether to keep this scheduled sweep running at all — now 117 rounds,
+   most of them re-confirming a no-drift baseline; the one time something
+   did drift (this round), it was a big one. Worth deciding whether the
+   interval is still the right cadence.
