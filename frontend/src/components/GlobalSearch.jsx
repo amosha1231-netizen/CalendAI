@@ -10,7 +10,7 @@ var API_BASE = import.meta.env.VITE_API_URL || "";
  * Searches across public goals/challenges and users.
  * Supports joining challenges and viewing user profiles.
  */
-export default function GlobalSearch({ lang, user, onJoinChallenge, onViewProfile, onOpenPublicGoals, onCreateChallenge, autoOpen = false, onClose }) {
+export default function GlobalSearch({ lang, user, onJoinChallenge, onViewChallenge, onViewProfile, onOpenPublicGoals, onCreateChallenge, autoOpen = false, onClose }) {
   const isRtl = lang === "he";
   const [query, setQuery] = useState("");
   const [results, setResults] = useState({ goals: [], users: [] });
@@ -330,7 +330,11 @@ export default function GlobalSearch({ lang, user, onJoinChallenge, onViewProfil
                                   hasJoined ? "border-green-400" : isCreator ? "border-blue-400" : "border-transparent"
                                 }`}
                                 onClick={() => {
-                                  if (!hasJoined && !isCreator && user) {
+                                  // Tapping a challenge opens its community page; joining stays on the button.
+                                  if (onViewChallenge) {
+                                    setShowDropdown(false);
+                                    onViewChallenge(goal._id);
+                                  } else if (!hasJoined && !isCreator && user) {
                                     handleJoinGoal(goal);
                                   }
                                 }}
