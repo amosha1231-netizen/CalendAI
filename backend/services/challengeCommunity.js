@@ -147,7 +147,46 @@ async function seedOfficialPosts(ChallengePost, goalIdByKey, list = OFFICIAL_POS
   return count;
 }
 
+// The owner approved, in general, posts of this kind (wellbeing and good
+// character, nothing against Jewish law). So the written batch (order 1..8)
+// is approved at boot: the first AUTO_PUBLISH_NOW of each challenge appear
+// at once, the rest take one Monday/Thursday 10:00 slot each. A later batch
+// (order above AUTO_APPROVE_MAX_ORDER) stays pending until the owner approves.
+const AUTO_APPROVE_MAX_ORDER = 8;
+const AUTO_PUBLISH_NOW = 2;
+
+/**
+ * Approve pending official posts of the pre-approved batch. Idempotent: only
+ * pending posts are touched, posts the owner skipped stay skipped, and the
+ * schedule continues after the last post already scheduled for the challenge.
+ */
+async function approvePreapprovedPosts(ChallengePost, now = new Date()) {
+  const pending = await ChallengePost.find({ official: true, status: 'pending', order: { $gte: 1, $lte: AUTO_APPROVE_MAX_ORDER } })
+    .sort({ order: 1 }).select('_id goalId order').lean();
+  const byGoal = new Map();
+  for (const p of pending) {
+    const k = String(p.goalId);
+    if (!byGoal.has(k)) byGoal.set(k, []);
+    byGoal.get(k).push(p);
+  }
+  let count = 0;
+  for (const [goalId, list] of byGoal) {
+    const last = await ChallengePost.findOne({ goalId, official: true, status: 'approved', publishAt: { $ne: null } })
+      .sort({ publishAt: -1 }).select('publishAt').lean();
+    let prev = last && last.publishAt > now ? last.publishAt : now;
+    for (const p of list) {
+      let publishAt;
+      if (p.order <= AUTO_PUBLISH_NOW && !(last && last.publishAt > now)) publishAt = now;
+      else { publishAt = nextSlot(prev); prev = publishAt; }
+      await ChallengePost.updateOne({ _id: p._id, status: 'pending' }, { $set: { status: 'approved', publishAt } });
+      count += 1;
+    }
+  }
+  return count;
+}
+
 module.exports = {
+  AUTO_APPROVE_MAX_ORDER, AUTO_PUBLISH_NOW, approvePreapprovedPosts,
   OFFICIAL_POSTS, MAX_POST_LENGTH, DAILY_POST_LIMIT, REPORTS_TO_HIDE, BLOCKED_WORDS,
   publicName, checkPostText, hasBlockedWord, israelDate, addDays, israelTimeToUtc, nextSlot,
   completionStats, seedOfficialPosts
