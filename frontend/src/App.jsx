@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from 
 import { motion } from "framer-motion";
 import { BrowserRouter } from "react-router-dom";
 import { AuthProvider, useAuth } from "./context/AuthContext";
-import { Calendar, Send, Clock, AlertCircle, LogIn, LogOut, User, Trash2, CalendarDays, Sparkles, Loader2, AlertTriangle, Wand2, X, MapPin, Shield, Filter, Moon, Edit3, Check, ChevronLeft, ChevronRight, Sun, Bell, BellRing, CalendarCheck, RotateCcw, Share2, Download, Eye, EyeOff, ExternalLink, Copy, Mail, Mic, MicOff, Home, Zap, ChevronDown, ChevronUp, FileText, Layout, Trophy, Image, Upload, Search, CalendarPlus, BookOpen, Users, ListChecks, LayoutGrid, Link2, Briefcase, Settings, AlarmClock, Wallet, BarChart3, CheckSquare, GraduationCap } from "lucide-react";
+import { Calendar, Send, Clock, AlertCircle, LogIn, LogOut, User, Trash2, CalendarDays, Sparkles, Loader2, AlertTriangle, Wand2, X, MapPin, Shield, Filter, Moon, Edit3, Check, ChevronLeft, ChevronRight, Sun, Bell, BellRing, CalendarCheck, RotateCcw, Share2, Download, Eye, EyeOff, ExternalLink, Copy, Mail, Mic, MicOff, Home, Zap, ChevronDown, ChevronUp, FileText, Layout, Trophy, Image, Upload, Search, CalendarPlus, BookOpen, Users, ListChecks, LayoutGrid, AlarmClock, Wallet, BarChart3, CheckSquare, GraduationCap } from "lucide-react";
 import { staggerContainerVariants, staggerItemVariants } from "./hooks/useStaggeredAnimation";
 import GlobalSearch from "./components/GlobalSearch";
 import MonthlyCalendar from "./components/MonthlyCalendar";
@@ -1932,6 +1932,13 @@ function AppRoutes() {
     );
   }
 
+  // Opens a business's booking screen (from search results).
+  const openProviderBooking = (providerId) => {
+    if (!providerId) return;
+    setSelectedProviderId(providerId);
+    setShowProviderBooking(true);
+  };
+
   // ── Bottom navigation bar: shown on the dashboard and on every screen opened from it ──
   const renderBottomNav = () => {
     const nl = getNavLabels(lang);
@@ -1997,19 +2004,16 @@ function AppRoutes() {
         scrollToId('home-composer');
       } else if (id === 'routines') {
         setRoutinesView('today');
+      } else if (id === 'meet') {
+        // One screen for meeting friends: pick times, send a link, or compare calendars.
+        // Businesses live in "My business" (account menu); customers find them in search.
+        setCurrentView('mutual');
       } else {
         setNavSheet(id);
       }
     };
     const run = (fn) => () => { setNavSheet(null); fn(); };
     const sheetItems = {
-      meet: [
-        { id: 'mutual', label: nl.mutual, sub: nl.mutualSub, icon: Users, tone: 'bg-blue-50 text-blue-600', onClick: run(() => setCurrentView('mutual')) },
-        { id: 'invite', label: nl.invite, sub: nl.inviteSub, icon: CalendarPlus, tone: 'bg-sky-50 text-sky-600', onClick: run(() => setShowSendInvite(true)) },
-        { id: 'link', label: nl.shareLink, sub: nl.shareLinkSub, icon: Link2, tone: 'bg-emerald-50 text-emerald-600', onClick: run(() => setShowWizard(true)) },
-        { id: 'providers', label: nl.providers, sub: nl.providersSub, icon: Briefcase, tone: 'bg-purple-50 text-purple-600', onClick: run(() => setShowProviderDirectory(true)) },
-        ...(user ? [{ id: 'providerProfile', label: nl.providerProfile, sub: nl.providerProfileSub, icon: Settings, tone: 'bg-amber-50 text-amber-600', onClick: run(() => setShowProviderProfileEditor(true)) }] : []),
-      ],
       tools: [
         { id: 'tasks', label: lang === 'he' ? 'משימות ואתגרים' : 'Tasks and challenges', sub: lang === 'he' ? 'עיגול לכל משימה, מחליקים כשמסיימים' : 'A circle per task, swipe when done', icon: CheckSquare, tone: 'bg-emerald-50 text-emerald-600', onClick: run(() => setShowTasks(true)) },
         { id: 'courses', label: lang === 'he' ? 'קורסים ושיעורי בית' : 'Courses and homework', sub: lang === 'he' ? 'מרצים: פותחים קורס, ושיעורי הבית מופיעים לסטודנטים ביומן' : 'Lecturers: open a course, homework shows in students\' calendars', icon: GraduationCap, tone: 'bg-violet-50 text-violet-600', onClick: run(() => setCoursesSheet({})) },
@@ -2056,6 +2060,7 @@ function AppRoutes() {
           schedule={schedule}
           onClose={() => setCurrentView('dashboard')}
           onMeetingConfirmed={fetchSchedule}
+          onOpenInvite={() => { setCurrentView('dashboard'); setShowSendInvite(true); }}
         />
         {renderBottomNav()}
       </div>
@@ -2184,6 +2189,7 @@ function AppRoutes() {
                 setSuccess(lang === "he" ? "🎯 הצטרפת לאתגר! הוא מופיע עכשיו במשימות של היום." : "🎯 Joined the challenge! It now shows in today's tasks.");
               }}
               onViewChallenge={openChallengePage}
+              onOpenProvider={openProviderBooking}
               onViewProfile={(profileUser) => {
                 setShowPublicGoals(true);
               }}
@@ -2249,6 +2255,7 @@ function AppRoutes() {
                 setSuccess(lang === "he" ? "🎯 הצטרפת לאתגר! הוא מופיע עכשיו במשימות של היום." : "🎯 Joined the challenge! It now shows in today's tasks.");
               }}
               onViewChallenge={openChallengePage}
+              onOpenProvider={openProviderBooking}
               onViewProfile={(profileUser) => setShowPublicGoals(true)}
               onOpenPublicGoals={() => {
                 setShowPublicGoals(true);

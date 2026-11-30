@@ -573,6 +573,7 @@ router.get('/', browseLimiter, async (req, res) => {
       filter.$or = [
         { 'providerProfile.businessName': { $regex: safe, $options: 'i' } },
         { 'providerProfile.bio': { $regex: safe, $options: 'i' } },
+        { 'providerProfile.services.name': { $regex: safe, $options: 'i' } },
         { displayName: { $regex: safe, $options: 'i' } }
       ];
     }

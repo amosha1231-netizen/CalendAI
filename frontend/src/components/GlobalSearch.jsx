@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import { Search, Users, Trophy, X, Loader2, User, ExternalLink, Command, Sparkles, Plus } from "lucide-react";
+import { Search, Users, Trophy, X, Loader2, User, ExternalLink, Command, Sparkles, Plus, Briefcase } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import safeStorage from "../utils/safeStorage";
 
@@ -7,13 +7,13 @@ var API_BASE = import.meta.env.VITE_API_URL || "";
 
 /**
  * GlobalSearch — Command Palette style search modal.
- * Searches across public goals/challenges and users.
+ * Searches across businesses (book an appointment), public goals/challenges and users.
  * Supports joining challenges and viewing user profiles.
  */
-export default function GlobalSearch({ lang, user, onJoinChallenge, onViewChallenge, onViewProfile, onOpenPublicGoals, onCreateChallenge, autoOpen = false, onClose }) {
+export default function GlobalSearch({ lang, user, onJoinChallenge, onViewChallenge, onViewProfile, onOpenPublicGoals, onCreateChallenge, onOpenProvider, autoOpen = false, onClose }) {
   const isRtl = lang === "he";
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState({ goals: [], users: [] });
+  const [results, setResults] = useState({ providers: [], goals: [], users: [] });
   const [loading, setLoading] = useState(false);
   const [showDropdown, setShowDropdown] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(-1);
@@ -55,7 +55,7 @@ export default function GlobalSearch({ lang, user, onJoinChallenge, onViewChalle
 
   const performSearch = useCallback(async (q) => {
     if (!q || !q.trim()) {
-      setResults({ goals: [], users: [] });
+      setResults({ providers: [], goals: [], users: [] });
       setLoading(false);
       return;
     }
@@ -74,7 +74,17 @@ export default function GlobalSearch({ lang, user, onJoinChallenge, onViewChalle
       });
       const usersData = usersRes.ok ? await usersRes.json() : { users: [] };
 
+      // Businesses and professionals: customers find them here, not in the Meet tab.
+      let providersData = { providers: [] };
+      if (onOpenProvider) {
+        try {
+          const provRes = await fetch(`${API_BASE}/api/providers?${new URLSearchParams({ q: q.trim() }).toString()}`);
+          if (provRes.ok) providersData = await provRes.json();
+        } catch (e) { /* businesses are optional in search */ }
+      }
+
       setResults({
+        providers: (providersData.providers || []).slice(0, 5),
         goals: goalsData.goals || [],
         users: usersData.users || []
       });
@@ -85,7 +95,7 @@ export default function GlobalSearch({ lang, user, onJoinChallenge, onViewChalle
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [onOpenProvider]);
 
   const handleInputChange = (e) => {
     const val = e.target.value;
@@ -161,7 +171,7 @@ export default function GlobalSearch({ lang, user, onJoinChallenge, onViewChalle
     };
   }, []);
 
-  const totalResults = results.goals.length + results.users.length;
+  const totalResults = results.providers.length + results.goals.length + results.users.length;
   const hasResults = totalResults > 0;
 
   // "Create a challenge" — uses what was typed as the challenge's name.
@@ -207,7 +217,7 @@ export default function GlobalSearch({ lang, user, onJoinChallenge, onViewChalle
           className="w-full flex items-center gap-2 px-4 py-2 text-sm text-slate-400 bg-slate-50 border border-slate-200 rounded-xl hover:bg-slate-100 hover:border-slate-300 transition-all duration-200 group"
         >
           <Search className="w-4 h-4 text-slate-400 group-hover:text-slate-600 transition-colors" />
-          <span className="flex-1 text-left">{lang === "he" ? "חפש אתגרים, משתמשים..." : "Search goals, users..."}</span>
+          <span className="flex-1 text-left">{lang === "he" ? "חפש בעלי מקצוע, אתגרים, משתמשים..." : "Search businesses, goals, users..."}</span>
           <kbd className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-medium text-slate-400 bg-white border border-slate-200 rounded-md">
             <Command className="w-2.5 h-2.5" />K
           </kbd>
@@ -257,7 +267,7 @@ export default function GlobalSearch({ lang, user, onJoinChallenge, onViewChalle
                   value={query}
                   onChange={handleInputChange}
                   onKeyDown={handleKeyDown}
-                  placeholder={lang === "he" ? "חפש אתגרים, משתמשים..." : "Search goals, users..."}
+                  placeholder={lang === "he" ? "חפש בעלי מקצוע, אתגרים, משתמשים..." : "Search businesses, goals, users..."}
                   className={`w-full ${isRtl ? 'pr-12 pl-12' : 'pl-12 pr-12'} py-4 text-base text-slate-800 dark:text-white bg-transparent placeholder-slate-400 focus:outline-none`}
                   autoFocus
                 />
@@ -266,7 +276,7 @@ export default function GlobalSearch({ lang, user, onJoinChallenge, onViewChalle
                 )}
                 {query && !loading && (
                   <button
-                    onClick={() => { setQuery(""); setResults({ goals: [], users: [] }); }}
+                    onClick={() => { setQuery(""); setResults({ providers: [], goals: [], users: [] }); }}
                     className={`absolute top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 transition ${isRtl ? 'left-4' : 'right-4'}`}
                   >
                     <X className="w-4 h-4" />
@@ -283,7 +293,7 @@ export default function GlobalSearch({ lang, user, onJoinChallenge, onViewChalle
                       <Sparkles className="w-5 h-5 text-slate-400" />
                     </div>
                     <p className="text-sm text-slate-400">
-                      {lang === "he" ? "הקלד לחיפוש אתגרים ומשתמשים" : "Type to search goals and users"}
+                      {lang === "he" ? "הקלד לחיפוש בעלי מקצוע ותורים, אתגרים ומשתמשים" : "Type to search businesses and appointments, goals and users"}
                     </p>
                     <p className="hidden sm:block text-xs text-slate-300 mt-2">
                       {lang === "he" ? 'לחץ על Escape כדי לסגור' : 'Press Escape to close'}
@@ -304,6 +314,45 @@ export default function GlobalSearch({ lang, user, onJoinChallenge, onViewChalle
                   </div>
                 ) : (
                   <div>
+                    {/* Businesses Section: tap to book an appointment */}
+                    {results.providers.length > 0 && (
+                      <div>
+                        <div className="px-4 py-2 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider bg-slate-50 dark:bg-gray-800/50 border-b border-slate-100 dark:border-gray-800 flex items-center gap-1.5">
+                          <Briefcase className="w-3 h-3" />
+                          {lang === "he" ? "בעלי מקצוע ותורים" : "Businesses and appointments"} ({results.providers.length})
+                        </div>
+                        <div className="py-1">
+                          {results.providers.map((prov) => {
+                            const svc = (prov.services || [])[0];
+                            const svcName = svc ? (svc.name || "") : "";
+                            const price = svc && svc.price ? ` · ${svc.price} ₪` : "";
+                            return (
+                              <div
+                                key={prov._id}
+                                className="px-4 py-3 flex items-center gap-3 cursor-pointer transition hover:bg-slate-50 dark:hover:bg-gray-800/50"
+                                onClick={() => {
+                                  setShowDropdown(false);
+                                  setQuery("");
+                                  onOpenProvider(prov._id);
+                                }}
+                              >
+                                <div className="w-8 h-8 rounded-full bg-violet-50 dark:bg-violet-900/30 text-violet-600 flex items-center justify-center overflow-hidden flex-shrink-0">
+                                  {prov.photo ? <img src={prov.photo} alt="" className="w-full h-full object-cover" /> : <Briefcase className="w-4 h-4" />}
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                  <div className="text-sm font-medium text-slate-900 dark:text-white truncate">{prov.businessName}</div>
+                                  <div className="text-xs text-slate-500 dark:text-slate-400 truncate">{svcName ? `${svcName}${price}` : (prov.bio || "")}</div>
+                                </div>
+                                <span className="text-[10px] font-medium text-violet-600 dark:text-violet-300 bg-violet-50 dark:bg-violet-900/30 px-2.5 py-1 rounded-full flex-shrink-0">
+                                  {lang === "he" ? "קביעת תור" : "Book"}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
                     {/* Goals Section */}
                     {results.goals.length > 0 && (
                       <div>
