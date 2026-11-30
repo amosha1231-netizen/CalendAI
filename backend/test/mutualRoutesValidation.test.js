@@ -401,6 +401,65 @@ test('POST /sessions/:id/confirm: a fully successful confirmation inserts both c
   }
 });
 
+// User.displayName (models/User.js) is a plain, uncapped String — the only
+// non-OAuth write path (POST /api/auth/register) never length-validates the
+// submitted name. Without safeDisplayName() truncating it at the point this
+// feature consumes it, a user with a huge stored displayName would make
+// Google's events.insert reject the oversized summary/description on every
+// single mutual-meeting confirm involving them, with no way to retry out of
+// it (see the comment above safeDisplayName's definition).
+test('POST /sessions/:id/confirm: an oversized displayName is truncated before being sent to Google Calendar, not forwarded verbatim', async (t) => {
+  const hostId = new mongoose.Types.ObjectId();
+  const inviteeId = new mongoose.Types.ObjectId();
+  const existing = { sessionId: 'mut_long', duration: 30, locationId: 'jerusalem', hostId, inviteeId, subject: 'Sync' };
+  const claimedSession = { ...existing, status: 'processing' };
+
+  t.mock.method(MutualBooking, 'findOne', async () => existing);
+  t.mock.method(MutualBooking, 'findOneAndUpdate', async (filter, update) => {
+    if (filter.status === 'active') return claimedSession;
+    if (filter.status === 'processing') {
+      return { ...claimedSession, status: 'completed', hostEventId: update.$set.hostEventId, inviteeEventId: update.$set.inviteeEventId, confirmedAt: update.$set.confirmedAt, lockedSlot: update.$set.lockedSlot };
+    }
+    throw new Error('unexpected findOneAndUpdate filter: ' + JSON.stringify(filter));
+  });
+
+  const hugeDisplayName = 'A'.repeat(20000);
+  const hostUser = { _id: hostId, email: 'host@test.com', displayName: hugeDisplayName, googleAccessToken: 'tok-host', scheduleRevision: 0 };
+  const inviteeUser = { _id: inviteeId, email: 'invitee@test.com', displayName: 'Invitee', googleAccessToken: 'tok-invitee', scheduleRevision: 0 };
+  t.mock.method(User, 'findById', async (id) => (String(id) === String(hostId) ? hostUser : inviteeUser));
+  t.mock.method(User, 'updateOne', async () => ({ matchedCount: 1 }));
+
+  t.mock.method(mutualAvailability, 'isSlotMutuallyFree', async () => ({ free: true, timeZone: 'Asia/Jerusalem' }));
+  t.mock.method(googleCalendarService, 'createOAuth2ClientWithRefresh', async () => ({}));
+
+  const insertedBodies = [];
+  t.mock.method(google, 'calendar', () => ({
+    events: {
+      insert: async ({ requestBody }) => {
+        insertedBodies.push(requestBody);
+        return { data: { id: `evt-${insertedBodies.length}` } };
+      }
+    }
+  }));
+
+  const { server, base } = startApp(freshMutualRoutes());
+  try {
+    const res = await fetch(`${base}/api/mutual/sessions/mut_long/confirm`, {
+      method: 'POST', headers: authed(hostId),
+      body: JSON.stringify({ date: '2099-12-01', startTime: '10:00 AM', endTime: '10:30 AM' })
+    });
+    const data = await res.json();
+    assert.equal(res.status, 200, `confirm must still succeed: ${JSON.stringify(data)}`);
+    assert.equal(insertedBodies.length, 2, 'both calendar events must still be inserted');
+    for (const body of insertedBodies) {
+      assert.ok(body.summary.length < 300, `event title must stay short even when a party's stored displayName is huge: got ${body.summary.length} chars`);
+      assert.ok(body.description.length < 200, `event description must stay short even when a party's stored displayName is huge: got ${body.description.length} chars`);
+    }
+  } finally {
+    server.close();
+  }
+});
+
 // providerRoutes.js' POST /:id/book and the legacy /api/booking/:id/confirm
 // both mirror their MongoDB schedule push into server.js' in-memory
 // getUserSchedule() cache (so a route that reads it without first reloading
@@ -620,6 +679,59 @@ test('POST /sessions/:id/confirm: a raw rejection from the freebusy race guard (
     assert.equal(mutualUpdateOneMock.mock.callCount(), 1, 'the claim must be released back to active, not left stuck in processing');
     assert.deepEqual(mutualUpdateOneMock.mock.calls[0].arguments[1], { $set: { status: 'active' } });
     assert.equal(userUpdateOneMock.mock.callCount(), 2, 'rollback must still attempt the schedule pull on both sides (a no-op here, since neither was ever pushed)');
+  } finally {
+    server.close();
+  }
+});
+
+// This route's outer catch sanitizes the specific errors it anticipates
+// (freebusy/Google-insert failures above, the two stale-schedule checks,
+// etc.) by hand-writing a safe .message on each. But an UNEXPECTED error —
+// one this code never anticipated, like a Mongo driver failure with no
+// .status of its own — must not have its raw .message forwarded verbatim,
+// since that text can carry internal hostnames/ports/driver details. Only
+// err.status being set should unlock forwarding err.message.
+test('POST /sessions/:id/confirm: an unanticipated error with no .status (e.g. a raw Mongo driver failure) returns a generic message, not the raw error text', async (t) => {
+  const hostId = new mongoose.Types.ObjectId();
+  const inviteeId = new mongoose.Types.ObjectId();
+  const existing = { sessionId: 'mut_x', duration: 30, locationId: 'jerusalem', hostId, inviteeId, subject: 'Sync' };
+  const claimedSession = { ...existing, status: 'processing' };
+
+  t.mock.method(MutualBooking, 'findOne', async () => existing);
+  t.mock.method(MutualBooking, 'findOneAndUpdate', async (filter) => {
+    if (filter.status === 'active') return claimedSession;
+    if (filter.status === 'processing') {
+      throw new Error('MongoNetworkError: connection 4 to 10.0.0.5:27017 closed');
+    }
+    throw new Error('unexpected findOneAndUpdate filter: ' + JSON.stringify(filter));
+  });
+  const mutualUpdateOneMock = t.mock.method(MutualBooking, 'updateOne', async () => ({}));
+
+  const hostUser = { _id: hostId, email: 'host@test.com', displayName: 'Host', googleAccessToken: 'tok-host', scheduleRevision: 0 };
+  const inviteeUser = { _id: inviteeId, email: 'invitee@test.com', displayName: 'Invitee', googleAccessToken: 'tok-invitee', scheduleRevision: 0 };
+  t.mock.method(User, 'findById', async (id) => (String(id) === String(hostId) ? hostUser : inviteeUser));
+  t.mock.method(User, 'updateOne', async () => ({ matchedCount: 1 }));
+
+  t.mock.method(mutualAvailability, 'isSlotMutuallyFree', async () => ({ free: true, timeZone: 'Asia/Jerusalem' }));
+  t.mock.method(googleCalendarService, 'createOAuth2ClientWithRefresh', async () => ({}));
+  t.mock.method(google, 'calendar', () => ({
+    events: {
+      insert: async () => ({ data: { id: 'evt-1' } }),
+      delete: async () => {}
+    }
+  }));
+
+  const { server, base } = startApp(freshMutualRoutes());
+  try {
+    const res = await fetch(`${base}/api/mutual/sessions/mut_x/confirm`, {
+      method: 'POST', headers: authed(hostId),
+      body: JSON.stringify({ date: '2099-12-01', startTime: '10:00 AM', endTime: '10:30 AM' })
+    });
+    const data = await res.json();
+    assert.equal(res.status, 500);
+    assert.equal(data.error, 'Failed to confirm mutual session.');
+    assert.doesNotMatch(data.error, /MongoNetworkError|10\.0\.0\.5|27017/);
+    assert.equal(mutualUpdateOneMock.mock.callCount(), 1, 'the claim must still be released back to active');
   } finally {
     server.close();
   }

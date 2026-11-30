@@ -49,6 +49,23 @@ const mutualAbuseLimiter = rateLimit({
   message: { error: 'Too many requests. Please try again in a minute.' }
 });
 
+// `User.displayName` is a plain, uncapped String (models/User.js) — its only
+// non-OAuth write path, POST /api/auth/register, does zero length validation
+// on the submitted `name`. Every OTHER string this feature puts into a
+// Google Calendar event body is explicitly length-capped (subject, above;
+// guestName/guestPhone/guestNotes in providerRoutes.js) specifically because
+// Google's API rejects oversized title/description fields — but displayName
+// was trusted as already-safe. An attacker (or just a user who pastes a huge
+// string as their name at signup) would otherwise permanently poison every
+// future mutual-meeting confirm involving them: the calendar insert 502s every
+// single time, with no way for the affected user to fix their own stored
+// displayName from this feature. Cap it here, at the point this feature
+// consumes it, rather than trusting the upstream value.
+function safeDisplayName(user) {
+  const name = user && typeof user.displayName === 'string' ? user.displayName.trim() : '';
+  return (name ? name.slice(0, 100) : '') || (user && user.email) || 'Guest';
+}
+
 // ── Auth helper (same JWT/session extraction convention as the other route files) ──
 function getAuthenticatedUserId(req) {
   const authHeader = req.headers.authorization;
@@ -262,7 +279,7 @@ router.post('/sessions', mutualAbuseLimiter, requireAuth, async (req, res) => {
       status: 'active'
     });
 
-    res.json({ ok: true, sessionId: session.sessionId, inviteeDisplayName: invitee.displayName || invitee.email });
+    res.json({ ok: true, sessionId: session.sessionId, inviteeDisplayName: safeDisplayName(invitee) });
   } catch (err) {
     console.error('Create mutual session error:', err);
     res.status(500).json({ error: 'Failed to create mutual scheduling session.' });
@@ -393,12 +410,12 @@ router.post('/sessions/:id/confirm', mutualAbuseLimiter, requireAuth, async (req
 
     const hostBody = buildGcalEventBody({
       title: subject,
-      description: `CalendAI mutual meeting with ${invitee.displayName || invitee.email}`,
+      description: `CalendAI mutual meeting with ${safeDisplayName(invitee)}`,
       eventDate, startHour, startMinute, endHour, endMinute, timeZone
     });
     const inviteeBody = buildGcalEventBody({
       title: subject,
-      description: `CalendAI mutual meeting with ${host.displayName || host.email}`,
+      description: `CalendAI mutual meeting with ${safeDisplayName(host)}`,
       eventDate, startHour, startMinute, endHour, endMinute, timeZone
     });
 
@@ -418,14 +435,14 @@ router.post('/sessions/:id/confirm', mutualAbuseLimiter, requireAuth, async (req
     const startTimeStr = formatTime12(startHour, startMinute);
     const endTimeStr = formatTime12(endHour, endMinute);
     const hostEvent = {
-      title: `${subject} — ${invitee.displayName || invitee.email}`,
+      title: `${subject} — ${safeDisplayName(invitee)}`,
       day: dayOfWeek, startTime: startTimeStr, endTime: endTimeStr,
       recurrence: 'once', location: claimedSession.locationId || DEFAULT_LOCATION_ID,
       targetDate: date, mutualSessionId: claimedSession.sessionId
     };
     const inviteeEvent = {
       ...hostEvent,
-      title: `${subject} — ${host.displayName || host.email}`
+      title: `${subject} — ${safeDisplayName(host)}`
     };
 
     const hostPersisted = await pushToSchedule(host, dayOfWeek, hostEvent, timeZone);
@@ -511,7 +528,16 @@ router.post('/sessions/:id/confirm', mutualAbuseLimiter, requireAuth, async (req
     }
     if (claimed) await MutualBooking.updateOne({ sessionId: req.params.id, status: 'processing' }, { $set: { status: 'active' } }).catch(() => {});
 
-    res.status(err.status || 500).json({ error: err.message || 'Failed to confirm mutual session.' });
+    // err.message is only safe to forward when err.status was deliberately
+    // set above (or by isSlotMutuallyFree/the calendar-insert catch) — every
+    // one of those is a hand-written, already-sanitized message. An
+    // unexpected error from this try block (e.g. a dropped Mongo connection
+    // or a driver timeout, which carries no .status) has no such guarantee —
+    // its raw .message can include internal hostnames/ports
+    // (MongoNetworkError-style text) and must not reach the client, the same
+    // info-disclosure risk already closed for Google-specific errors above.
+    const safeMessage = err.status ? err.message : 'Failed to confirm mutual session.';
+    res.status(err.status || 500).json({ error: safeMessage || 'Failed to confirm mutual session.' });
   }
 });
 

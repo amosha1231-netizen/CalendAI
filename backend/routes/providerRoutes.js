@@ -671,7 +671,14 @@ router.get('/:id/availability', availabilityLimiter, async (req, res) => {
     });
   } catch (err) {
     console.error('Provider availability error:', err);
-    res.status(err.status || 500).json({ error: err.message || 'שגיאה בטעינת הזמינות.' });
+    // Only forward err.message when err.status was deliberately set (the
+    // Google-freebusy-failure throw in computeAvailableSlots above is the
+    // only one reachable here, and it's already hand-written/sanitized). An
+    // unexpected error (e.g. a dropped Mongo connection) carries no .status
+    // and its raw .message can leak internal driver/host details to the
+    // client — same info-disclosure shape already closed for Google errors.
+    const safeMessage = err.status ? err.message : null;
+    res.status(err.status || 500).json({ error: safeMessage || 'שגיאה בטעינת הזמינות.' });
   }
 });
 
@@ -962,7 +969,14 @@ router.post('/:id/book', bookLimiter, async (req, res) => {
     if (createdBooking) {
       await ProviderBooking.deleteOne({ _id: createdBooking._id }).catch(() => {});
     }
-    res.status(err.status || 500).json({ error: err.message || 'שגיאה ביצירת ההזמנה.' });
+    // Only forward err.message when err.status was deliberately set above —
+    // every one of those throws is a hand-written, already-sanitized
+    // message. This route is reachable by anonymous guests with no account,
+    // so an unexpected error (e.g. a dropped Mongo connection, no .status)
+    // must not leak its raw driver message, the same info-disclosure shape
+    // already closed above for the Google Calendar sync failure.
+    const safeMessage = err.status ? err.message : null;
+    res.status(err.status || 500).json({ error: safeMessage || 'שגיאה ביצירת ההזמנה.' });
   }
 });
 

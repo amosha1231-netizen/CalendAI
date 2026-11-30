@@ -558,6 +558,38 @@ test('GET /:id/availability: a serviceId that does not belong to this provider (
   }
 });
 
+// This route's outer catch already sanitizes the one failure it anticipates
+// (computeAvailableSlots' Google-freebusy-check throw, hand-written with its
+// own safe .message + .status — see the test for POST /:id/book's sync
+// failure above for the analogous case). An UNEXPECTED error with no
+// .status (e.g. a raw Mongo driver failure reading existing bookings) must
+// not have its raw .message forwarded verbatim to this unauthenticated route.
+test('GET /:id/availability: an unanticipated error with no .status (e.g. a raw Mongo driver failure) returns a generic message, not the raw error text', async (t) => {
+  const serviceId = new mongoose.Types.ObjectId();
+  t.mock.method(User, 'findOne', () => Promise.resolve({
+    _id: new mongoose.Types.ObjectId(),
+    googleAccessToken: null,
+    providerProfile: {
+      locationId: 'jerusalem',
+      services: [{ _id: serviceId, name: 'Haircut', duration: 30, active: true }],
+      availability: [{ day: 'Monday', startTime: '09:00 AM', endTime: '11:00 AM' }]
+    }
+  }));
+  t.mock.method(ProviderBooking, 'find', () => { throw new Error('MongoNetworkError: connection 3 to 10.0.0.2:27017 closed'); });
+  const { server, base } = startApp(freshProviderRoutes());
+  try {
+    // 2026-12-07 is a Monday.
+    const id = new mongoose.Types.ObjectId();
+    const res = await fetch(`${base}/api/providers/${id}/availability?date=2026-12-07&serviceId=${serviceId}`);
+    const data = await res.json();
+    assert.equal(res.status, 500);
+    assert.equal(data.error, 'שגיאה בטעינת הזמינות.');
+    assert.doesNotMatch(data.error, /MongoNetworkError|10\.0\.0\.2|27017/);
+  } finally {
+    server.close();
+  }
+});
+
 // ── POST /api/providers/:id/book ──
 test('POST /:id/book: a missing guestName is rejected before any DB lookup', async (t) => {
   t.mock.method(User, 'findOne', () => { throw new Error('must not be reached'); });
@@ -994,6 +1026,56 @@ test('POST /:id/book: a successful booking\'s "Today" push is decided by the pro
     const [, update] = updateOneMock.mock.calls[0].arguments;
     assert.ok(update.$push['schedule.Monday'], 'the booked day itself must always be pushed');
     assert.ok(update.$push['schedule.Today'], 'the provider\'s own location timezone (Asia/Jerusalem) says today is Monday, so schedule.Today must be pushed even though the getTodayDayName stub lies with a different day');
+  } finally {
+    server.close();
+    mock.timers.reset();
+  }
+});
+
+// This route is reachable by anonymous booking guests with no account of
+// their own. Its outer catch already sanitizes the specific failures it
+// anticipates (the Google Calendar sync failure above gets a hand-written
+// safe .message + .status; same for the schedule-push race and the
+// stale-slot/concurrent-cancel checks elsewhere in this file) — but an
+// UNEXPECTED error with no .status of its own (e.g. a raw Mongo driver
+// failure on the final confirm update) must not have its raw .message
+// forwarded verbatim, since that text can carry internal
+// hostnames/ports/driver details straight to an anonymous visitor.
+test('POST /:id/book: an unanticipated error with no .status (e.g. a raw Mongo driver failure) returns a generic message, not the raw error text', async (t) => {
+  const serviceId = new mongoose.Types.ObjectId();
+  const providerId = new mongoose.Types.ObjectId();
+  mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-07T08:00:00Z').getTime() });
+  t.mock.method(User, 'findOne', () => Promise.resolve({
+    _id: providerId,
+    googleAccessToken: null,
+    schedule: {},
+    scheduleRevision: 0,
+    providerProfile: {
+      locationId: 'jerusalem',
+      services: [{ _id: serviceId, name: 'Haircut', duration: 30, active: true }],
+      availability: [{ day: 'Monday', startTime: '09:00 AM', endTime: '11:00 AM' }]
+    }
+  }));
+  t.mock.method(ProviderBooking, 'find', () => ({ select: () => ({ lean: async () => [] }) }));
+  const createdBooking = { _id: new mongoose.Types.ObjectId(), day: 'Monday', createdAt: new Date('2026-12-07T08:00:01.000Z') };
+  t.mock.method(ProviderBooking, 'create', () => Promise.resolve(createdBooking));
+  t.mock.method(ProviderBooking, 'findOneAndUpdate', async () => {
+    throw new Error('MongoNetworkError: connection 7 to 10.0.0.9:27017 closed');
+  });
+  const deleteMock = t.mock.method(ProviderBooking, 'deleteOne', () => Promise.resolve({ deletedCount: 1 }));
+  t.mock.method(User, 'updateOne', () => Promise.resolve({ matchedCount: 1 }));
+
+  const { server, base } = startApp(freshProviderRoutes());
+  try {
+    const res = await fetch(`${base}/api/providers/${providerId}/book`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ serviceId: serviceId.toString(), date: '2026-12-07', startTime: '10:00 AM', guestName: 'Guest' })
+    });
+    const data = await res.json();
+    assert.equal(res.status, 500);
+    assert.equal(data.error, 'שגיאה ביצירת ההזמנה.');
+    assert.doesNotMatch(data.error, /MongoNetworkError|10\.0\.0\.9|27017/);
+    assert.equal(deleteMock.mock.callCount(), 1, 'the half-created booking document must still be rolled back');
   } finally {
     server.close();
     mock.timers.reset();
