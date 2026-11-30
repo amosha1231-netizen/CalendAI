@@ -590,6 +590,8 @@ const { classifyRequest } = require('./services/semanticRouter');
 const { detectExpenseSuggestion } = require('./services/expenseSuggestion');
 const { prepareParsedEvent, sanitizeConfirmedEvents } = require('./services/parsedEvents');
 const { placeUntimedEvents } = require('./services/autoPlace');
+// A retry of a preview the phone never received is answered from here, free.
+const parsePreviewCache = require('./services/previewCache').createPreviewCache();
 
 // ── Public Goals & Challenges Routes ──
 const goalRoutes = require('./routes/goalRoutes');
@@ -2595,6 +2597,7 @@ app.post('/api/parse-schedule/confirm', aiLimiter, async (req, res) => {
     return res.status(400).json({ error: 'Invalid events.' });
   }
   const text = typeof req.body?.text === 'string' ? req.body.text.slice(0, 2000) : '';
+  parsePreviewCache.clearUser(userId);
 
   try {
     const schedule = JSON.parse(JSON.stringify(getUserSchedule(userId)));
@@ -2627,6 +2630,17 @@ app.post('/api/parse-schedule', aiLimiter, async (req, res) => {
       return res.status(creditCheck.status || 402).json({ error: creditCheck.error });
     }
     
+    // The same text again within a few minutes (the "try again" button after
+    // the phone lost the answer): send the preview already paid for.
+    const cacheRequest = { text, recurrence, location, eventType, duration, timeZone: getCurrentRequestTimeZone() };
+    if (preview === true && mongoose.Types.ObjectId.isValid(userId)) {
+      const cached = parsePreviewCache.get(userId, cacheRequest);
+      if (cached) {
+        console.log(`[Parse] Preview for user ${userId} resent from cache (no AI call, no charge)`);
+        return res.json({ ...cached, aiCredits: creditCheck.credits ?? cached.aiCredits, fromCache: true });
+      }
+    }
+
     const schedule = JSON.parse(JSON.stringify(getUserSchedule(userId)));
     const todayName = getTodayDayName();
 
@@ -2690,7 +2704,10 @@ app.post('/api/parse-schedule', aiLimiter, async (req, res) => {
         todayName, recurrence, locationId, eventType, duration,
         remindersAsPings: mongoose.Types.ObjectId.isValid(userId)
       });
-      return res.json({ preview: true, events: previewEvents, replyMessage, aiCredits: remainingCredits });
+      const body = { preview: true, events: previewEvents, replyMessage, aiCredits: remainingCredits };
+      if (mongoose.Types.ObjectId.isValid(userId)) parsePreviewCache.set(userId, cacheRequest, body);
+      console.log(`[Parse] Preview sent: ${previewEvents.length} event(s) ${previewEvents.map(e => `${e.day || '?'} ${e.startTime || '?'}-${e.endTime || '?'}`).join(', ')}`);
+      return res.json(body);
     }
 
     const result = await commitParsedEvents(req, userId, schedule, parsedEvents, {
@@ -5091,6 +5108,19 @@ async function logActionHistory(userId, promptText, googleEventIds, addedEvents,
 // ──────────────────────────────────────────────
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, message: 'CalendAI backend is running.' });
+});
+
+// The app tells us why a request failed on the phone (an answer the phone
+// never got leaves no trace on the server otherwise). Logged only; no user text.
+const clientLogLimiter = rateLimit({ windowMs: 60 * 1000, max: 10, standardHeaders: true, legacyHeaders: false });
+app.post('/api/client-log', clientLogLimiter, (req, res) => {
+  const clean = (value, max) => String(value ?? '').replace(/[\r\n]+/g, ' ').slice(0, max);
+  const body = req.body || {};
+  const userId = getAuthenticatedUserId(req) || 'guest';
+  console.warn(`[ClientError] user ${userId} | where: ${clean(body.where, 40)} | stage: ${clean(body.stage, 20)} | `
+    + `status: ${clean(body.status, 5)} | ${clean(body.name, 40)}: ${clean(body.message, 300)} | `
+    + `after ${Number(body.elapsedMs) || 0}ms | app: ${clean(body.platform, 20)}`);
+  res.status(204).end();
 });
 
 // ── Shabbat Status Endpoint ──
