@@ -1588,7 +1588,8 @@ app.get('/api/auth/me', async (req, res) => {
         proExpiresAt: dbUser.proExpiresAt,
         lemonCustomerPortalUrl: dbUser.lemonCustomerPortalUrl,
         stripeCustomerId: dbUser.stripeCustomerId,
-        aiCredits: dbUser.aiCredits
+        aiCredits: dbUser.aiCredits,
+        createdAt: dbUser.createdAt
       };
     }
   } catch (err) {
