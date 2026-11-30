@@ -227,9 +227,21 @@ function AppRoutes() {
   // The home request box keeps an unsent request in storage, so it survives a
   // failed request, a login redirect (Google sign-in reloads the page) or the
   // app being closed. It is cleared only once the request is actually saved.
+  // A draft is kept for 2 hours at most, so an old request never shows up
+  // in the box days later. Old drafts saved as plain text are dropped.
   const [inputText, setInputText] = useState(() => {
-    try { return safeStorage.getItem(INPUT_DRAFT_KEY) || ""; } catch (e) { return ""; }
+    try {
+      const raw = safeStorage.getItem(INPUT_DRAFT_KEY);
+      if (!raw) return "";
+      const saved = JSON.parse(raw);
+      if (!saved || typeof saved.text !== 'string' || !saved.at) return "";
+      if (Date.now() - saved.at > 2 * 60 * 60 * 1000) return "";
+      return saved.text;
+    } catch (e) { return ""; }
   });
+  // Text the app filled in by itself (a tap on an empty hour). It is not
+  // saved as a draft, so it is gone the next time the app opens.
+  const autoFilledInputRef = useRef("");
   // Text sent to the AI and not yet saved (the box is emptied while it runs).
   const pendingInputRef = useRef("");
   // True when the last request failed for a reason a retry can fix.
@@ -1149,12 +1161,23 @@ function AppRoutes() {
 
   const handleSlotClick = (day, slot) => {
     const [hour, minute] = slot.split(':').map(Number);
-    const hour12 = hour % 12 || 12;
-    const ampm = hour >= 12 ? 'PM' : 'AM';
+    const pad = (n) => String(n).padStart(2, '0');
     const nextHour = (hour + 1) % 24;
-    const nextHour12 = nextHour % 12 || 12;
-    const nextAmpm = nextHour >= 12 ? 'PM' : 'AM';
-    setInputText(`${t.slotClickPrefix} ${day} ${t.slotClickFrom}${String(hour12).padStart(2,'0')}:${String(minute).padStart(2,'0')} ${ampm} ${t.slotClickUntil} ${String(nextHour12).padStart(2,'0')}:${String(minute).padStart(2,'0')} ${nextAmpm} `);
+    const DAY_KEYS = { Sunday: 'daySunday', Monday: 'dayMonday', Tuesday: 'dayTuesday', Wednesday: 'dayWednesday', Thursday: 'dayThursday', Friday: 'dayFriday', Saturday: 'daySaturday' };
+    const dayName = (DAY_KEYS[day] && t[DAY_KEYS[day]]) || day;
+    let text;
+    if (lang === 'he') {
+      // "ביום שני 20:00-21:00" (the day name already starts with "יום").
+      text = `ב${dayName} ${pad(hour)}:${pad(minute)}-${pad(nextHour)}:${pad(minute)} `;
+    } else {
+      const hour12 = hour % 12 || 12;
+      const ampm = hour >= 12 ? 'PM' : 'AM';
+      const nextHour12 = nextHour % 12 || 12;
+      const nextAmpm = nextHour >= 12 ? 'PM' : 'AM';
+      text = `${t.slotClickPrefix} ${dayName} ${t.slotClickFrom}${pad(hour12)}:${pad(minute)} ${ampm} ${t.slotClickUntil} ${pad(nextHour12)}:${pad(minute)} ${nextAmpm} `;
+    }
+    autoFilledInputRef.current = text;
+    setInputText(text);
     const ta = document.querySelector('textarea');
     if (ta) ta.focus();
   };
@@ -1259,7 +1282,7 @@ function AppRoutes() {
   useEffect(() => {
     try {
       const draft = inputText || pendingInputRef.current;
-      if (draft) safeStorage.setItem(INPUT_DRAFT_KEY, draft);
+      if (draft && draft !== autoFilledInputRef.current) safeStorage.setItem(INPUT_DRAFT_KEY, JSON.stringify({ text: draft, at: Date.now() }));
       else safeStorage.removeItem(INPUT_DRAFT_KEY);
     } catch (e) {}
   }, [inputText, loading, parsePreview]);
@@ -1289,7 +1312,7 @@ function AppRoutes() {
       setInputText(prev => prev || submittedText);
     };
     pendingInputRef.current = submittedText;
-    try { safeStorage.setItem(INPUT_DRAFT_KEY, submittedText); } catch (e) {}
+    try { safeStorage.setItem(INPUT_DRAFT_KEY, JSON.stringify({ text: submittedText, at: Date.now() })); } catch (e) {}
     setInputText("");
     setLoading(true);
     setParseRetryable(false);
