@@ -7664,3 +7664,62 @@ Open items, adding a new #5 to the unchanged 1-4 from round 117/120:
    leave it, or (c) something else. Also worth noting given item 1: if
    master's PR #80 rewrite of `ProviderProfileEditor.jsx` is what survives
    a rebase, this bug may become moot there instead of needing a fix here.
+
+## Round 122: re-verify baseline, no drift since round 121, fresh review on four new angles — all clean
+
+Checked out `wip/mutual-provider-booking` fresh per this run's instructions
+(already up to date with origin, nothing uncommitted). `npm install` +
+`npm run build` in `frontend/`: clean. `npm install` + `node --test` in
+`backend/`: 317 tests, 301 pass, 16 fail — confirmed by test number
+(5-8, 87-95, 152-154) to be exactly the documented sandbox-network
+baseline (`mongodb-memory-server` binary-download blocked by the outbound
+proxy), not a regression. Independently re-verified task_progress.md
+items 1-5 against current code rather than just trusting this file:
+`handleParse`/`handleParseImage` present in `frontend/src/App.jsx`;
+`multer`, `upload.single`, `POST /api/parse-image`, and
+`parseImageWithVision` all present and wired in `backend/server.js` +
+`backend/services/aiService.js`. All still `[x]`, nothing left to do
+there.
+
+Drift check: `git fetch origin master` — still `8a76139`, identical to
+round 121's recorded head, no new commits. The three real content
+conflicts first identified in round 117 (`backend/server.js`,
+`frontend/src/components/MutualScheduler.jsx`,
+`frontend/src/components/ProviderProfileEditor.jsx`) stand unchanged.
+`gh api repos/.../pulls?state=all` confirms no open PR against this
+branch (still only closed #17, #28) — item 1's human decision (rebase
+vs. close-out given master's PR #80) remains unanswered.
+
+Delegated a fresh adversarial review to a sub-agent, steered at four
+angles not yet covered by rounds 109-121: (1) `googleCalendar.js` partial-
+failure handling (event created but DB write fails or vice versa, token
+expiry mid-request), (2) `mutualAvailability.js` slot-computation edge
+cases (malformed/empty availability, overlapping windows, durations that
+don't evenly divide a window), (3) `ProviderDirectory.jsx` frontend
+search/filter/pagination race conditions and stale closures, (4) request-
+body validation gaps in `mutualRoutes.js`/`providerRoutes.js` that could
+500 or corrupt state instead of cleanly 400. **No new bugs found** — all
+four angles came back clean, each with prior rounds' defensive code
+(inline comments documenting the exact failure mode guarded against:
+`getFreeBusyForDay`'s fail-closed handling of Google's per-calendar
+errors, the booking-confirm route's three-part rollback chain, the
+monotonic request-id refs in `ProviderDirectory`/`ProviderBookingView`
+preventing stale-response overwrites, and server-side duration bounds
+enforced before `sliceIntoSlots` so a degenerate duration can't reach it).
+No code changes made this round.
+
+**Not sending a push notification this round.** Nothing material changed
+since round 121's escalation (last one sent, for the provider-profile
+concurrency bug): no new master activity, no new PR, no new bug, same
+five open items below. Re-notifying now would be the same noise rounds
+110-116, 118-120 already declined to make for quiet stretches.
+
+Open items unchanged from round 121 (see above, items 1-5) — most urgent
+still being the human decision on rebase-and-reconcile vs. close-out given
+master's PR #80 overlap (open since round 117), and the provider-profile
+concurrency-guard fix needing either a small schema-change approval or an
+explicit "accept as known limitation" (open since round 121). Separately
+worth flagging again: this file (`task_progress.md`) is now 7700+ lines /
+~450KB, almost entirely repeated no-drift reconfirmations across 122
+rounds against an unresolved item-1 decision — the cadence/pause question
+(item 4) is becoming more pressing the longer it goes unanswered.
