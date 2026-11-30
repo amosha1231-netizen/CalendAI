@@ -2264,41 +2264,7 @@ function AppRoutes() {
         )}
 
         <main className="px-4 sm:px-5 max-w-6xl mx-auto space-y-4 mt-2">
-          <NextUpCard
-            schedule={schedule}
-            lang={lang}
-            onOpen={(ev) => {
-              for (const key of ['Today', todayName]) {
-                const idx = (schedule[key] || []).indexOf(ev);
-                if (idx >= 0) { handleOpenEditModal(key, idx); return; }
-              }
-            }}
-          />
-          {/* Tips for today: weather, schedule and tasks (rule-based, no AI points) */}
-          {(() => {
-            const now = new Date();
-            const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-            const tomorrowName = dayNamesEn[tomorrow.getDay()];
-            return (
-              <DailyTipsCard
-                lang={lang}
-                user={user}
-                todayEvents={eventsOnDate([...(schedule.Today || []), ...(schedule[todayName] || [])], now)}
-                tomorrowEvents={eventsOnDate(schedule[tomorrowName] || [], tomorrow)}
-                onOpenForecast={() => setShowWeather(true)}
-                onOpenAlarm={() => setShowAlarmSettings(true)}
-                onOpenTasks={() => setShowTasks(true)}
-              />
-            );
-          })()}
-          {/* Today's tasks as circles (in place of the routines card): tap one to swipe it done / not done / later */}
-          <TasksTodayCard lang={lang} user={user} todayEvents={eventsOnDate(schedule.Today || [], new Date())} onManage={() => setShowTasks(true)} onOpenChallenge={openChallengePage} />
-          {/* Homework from the lecturers' courses I joined (shows only once there is a course) */}
-          <HomeworkCard lang={lang} homework={homework} onOpenCourses={openCourses} onOpenItem={setHomeworkDetail} />
-          {user && (
-            <RemindersPinger lang={lang} user={user} refreshKey={remindersRefresh} onReminders={setReminderList} onOpenReminders={() => setShowReminders(true)} />
-          )}
-          {/* ── AI Prompt Floating Card ── */}
+          {/* ── AI Prompt Floating Card (top of home: chat first, then tips, next event, tasks) ── */}
           <div id="home-composer" className="scroll-mt-4 bg-white p-3.5 sm:p-5 rounded-[24px] shadow-soft">
             {/* Suggestion Chips */}
             <div className="flex items-center gap-1.5 overflow-x-auto whitespace-nowrap py-1 mb-3" style={{ scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch' }}>
@@ -2492,6 +2458,40 @@ function AppRoutes() {
               </div>
             )}
           </div>
+          {/* Tips for today: weather, schedule and tasks (rule-based, no AI points) */}
+          {(() => {
+            const now = new Date();
+            const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+            const tomorrowName = dayNamesEn[tomorrow.getDay()];
+            return (
+              <DailyTipsCard
+                lang={lang}
+                user={user}
+                todayEvents={eventsOnDate([...(schedule.Today || []), ...(schedule[todayName] || [])], now)}
+                tomorrowEvents={eventsOnDate(schedule[tomorrowName] || [], tomorrow)}
+                onOpenForecast={() => setShowWeather(true)}
+                onOpenAlarm={() => setShowAlarmSettings(true)}
+                onOpenTasks={() => setShowTasks(true)}
+              />
+            );
+          })()}
+          <NextUpCard
+            schedule={schedule}
+            lang={lang}
+            onOpen={(ev) => {
+              for (const key of ['Today', todayName]) {
+                const idx = (schedule[key] || []).indexOf(ev);
+                if (idx >= 0) { handleOpenEditModal(key, idx); return; }
+              }
+            }}
+          />
+          {/* Today's tasks as circles (in place of the routines card): tap one to swipe it done / not done / later */}
+          <TasksTodayCard lang={lang} user={user} todayEvents={eventsOnDate(schedule.Today || [], new Date())} onManage={() => setShowTasks(true)} onOpenChallenge={openChallengePage} />
+          {/* Homework from the lecturers' courses I joined (shows only once there is a course) */}
+          <HomeworkCard lang={lang} homework={homework} onOpenCourses={openCourses} onOpenItem={setHomeworkDetail} />
+          {user && (
+            <RemindersPinger lang={lang} user={user} refreshKey={remindersRefresh} onReminders={setReminderList} onOpenReminders={() => setShowReminders(true)} />
+          )}
 
           {/* ── Schedule View with Navigation ── */}
           <div id="home-schedule" className="scroll-mt-4 bg-white p-3.5 sm:p-5 rounded-[24px] shadow-soft">
