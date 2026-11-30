@@ -52,7 +52,7 @@ import TermsPage from "./pages/Terms";
 import translations from "./i18n";
 import safeStorage from "./utils/safeStorage";
 import { isNativeApp, startOAuth } from './utils/nativeApp';
-import { reportClientError } from './utils/clientLog';
+import { reportClientError, waitUntilVisible } from './utils/clientLog';
 import { isAppleSignInAvailable, signInWithApple } from './utils/appleSignIn';
 import AppleLogo from './components/AppleLogo';
 import { isIapAvailable } from './utils/inAppPurchase';
@@ -1311,9 +1311,12 @@ function AppRoutes() {
       try {
         res = await sendParse();
       } catch (networkErr) {
-        // The phone dropped the answer (e.g. "Load failed" on iOS). Ask once
-        // more: if the server already answered, it resends that preview free.
+        // The phone dropped the answer (e.g. "Load failed" on iOS, or the
+        // phone was locked while the AI was working). Ask once more, after the
+        // app is back on screen: if the server already answered, it resends
+        // that preview free.
         reportClientError({ where: 'parse', stage: 'send-retry', error: networkErr, elapsedMs: Date.now() - startedAt });
+        await waitUntilVisible();
         await new Promise(resolve => setTimeout(resolve, 1200));
         res = await sendParse();
       }

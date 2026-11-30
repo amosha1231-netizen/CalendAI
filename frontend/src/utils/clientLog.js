@@ -39,3 +39,33 @@ export function reportClientError({ where, stage, status, error, elapsedMs }) {
     }).catch(() => {});
   } catch (e) {}
 }
+
+/**
+ * Resolves once the app is on screen. A request cut off while the phone was
+ * locked fails again if retried before the app is back. Gives up after 10
+ * minutes so a forgotten tab never hangs.
+ */
+export function waitUntilVisible() {
+  return new Promise(resolve => {
+    try {
+      if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+        resolve();
+        return;
+      }
+      let timer = null;
+      const done = () => {
+        if (document.visibilityState === 'hidden') return;
+        document.removeEventListener('visibilitychange', done);
+        if (timer) clearTimeout(timer);
+        resolve();
+      };
+      document.addEventListener('visibilitychange', done);
+      timer = setTimeout(() => {
+        document.removeEventListener('visibilitychange', done);
+        resolve();
+      }, 10 * 60 * 1000);
+    } catch (e) {
+      resolve();
+    }
+  });
+}
