@@ -7810,3 +7810,134 @@ Open items unchanged from rounds 121-122 (see above for full text):
    schema addition, (b) accept as a known low-frequency limitation, or
    (c) other. Moot if master's PR #80 rewrite of this component survives
    a rebase instead.
+
+## Round 124: two real bugs found and fixed (no schema change needed), no drift
+
+Fresh clone this run (no persisted `node_modules`). `npm install` in both
+`frontend/` and `backend/`. `npm run build` (frontend): clean. `node --test`
+(backend), before any change: 317 tests, 301 pass, 16 fail — confirmed by
+exact test number (5-8, 87-95, 152-154) to be the same documented
+`mongodb-memory-server` sandbox-network baseline as every prior round, not
+a regression.
+
+Drift check: `git fetch origin master` — still `8a76139`, identical to
+rounds 121-123's recorded head, no new commits. `gh api repos/.../pulls?
+state=open` lists 10 open PRs, none against this branch and none touching
+its files (all are `claude/project-thread-*` branches targeting `master`
+for unrelated features). Still no open PR against `wip/mutual-provider-
+booking` (only closed #17, #28) — item 1's human decision (rebase vs.
+close-out given master's merged PR #80 overlap) remains unanswered, open
+since round 117.
+
+Delegated a fresh adversarial review to a sub-agent, steered at angles not
+yet covered by rounds 109-123: error-message/stack-trace leakage beyond
+the already-covered Google-specific cases, string length/Unicode edge
+cases reaching Google Calendar, interaction with credit/AI-usage code (if
+any), frontend caching/memoization, and Mongo-connection-drop mid-request.
+Two of its four angles came back clean (no AI-credit interaction at all —
+mutualRoutes.js/providerRoutes.js never touch `aiLimiter`/credit
+deduction; date-range/pagination params are clamped and validated). The
+other two surfaced real, **independently verified by reading the actual
+code** (not just trusting the sub-agent) bugs — both pre-existing, not
+introduced by this branch, but both exploitable specifically through this
+feature's Google Calendar integration:
+
+**Bug A — unbounded `User.displayName` could permanently break a user's
+mutual meetings.** `models/User.js`'s `displayName` is a plain, uncapped
+`String`; its only non-OAuth write path, `POST /api/auth/register`
+(`server.js:1556-1578`), does zero length validation on the submitted
+`name` (`displayName: name || email.split('@')[0]`). Every OTHER
+user-supplied string this feature touches is explicitly length-capped
+before use (`subject`.slice(0,200), `guestName`/`guestPhone`/`guestNotes`
+checks) specifically because Google's `events.insert` rejects an
+oversized title/description — but `displayName` was trusted as
+already-safe. `mutualRoutes.js`'s `/sessions/:id/confirm` builds both
+parties' Google Calendar event title/description directly from
+`invitee.displayName || invitee.email` / `host.displayName || host.email`
+with no cap. A user with a huge stored `displayName` (nothing stops
+registering with e.g. a 20,000-character name) would permanently 502 on
+`events.insert` every time they're a party to a mutual meeting — not
+transient, since the cause is a stored property of their account, so
+retrying never helps.
+
+**Fix:** added `safeDisplayName(user)` in `mutualRoutes.js` — truncates to
+100 chars, falls back to email, used at all 4 sites this file builds a
+calendar title/description or an API-facing display string from a user's
+`displayName` (2 event descriptions, 2 event titles, the
+`/sessions` response's `inviteeDisplayName`). No schema change (the field
+is already a plain `String`); the cap lives at the point this feature
+consumes the value, matching this feature's existing pattern for every
+other user-supplied string. `providerRoutes.js` doesn't build any calendar
+field from `displayName` (only `providerName`/`businessName`, never sent
+to Google), so it wasn't affected and wasn't touched.
+
+**Bug B — unexpected (non-Google) errors leaked raw driver text to
+clients.** Both `mutualRoutes.js`'s `/sessions/:id/confirm` and
+`providerRoutes.js`'s `/:id/book` + `/:id/availability` very deliberately
+sanitize Google-specific errors before they reach the client (hand-written
+safe messages, with comments explicitly explaining the info-disclosure
+risk being avoided). But each route's outer `catch` forwarded *any other*
+error's raw `.message` verbatim as a fallback
+(`err.message || '<fallback>'`) — an unexpected MongoDB/driver failure
+(dropped connection, replica-set failover, query timeout) is not one of
+the already-sanitized cases, so its raw text (which can include internal
+hostnames/ports, e.g. `MongoNetworkError: connection N to <host>:<port>
+closed`) would go straight to the response. `providerRoutes.js`'s two
+routes are fully anonymous/unauthenticated, so any site visitor could
+trigger and see this.
+
+**Fix:** every deliberate throw in both files' request-handling code
+already sets `.status` on the `Error` object (verified by grepping all
+`throw Object.assign(new Error(...), { status })` call sites in both
+files — every one does). Changed both outer catches (`mutualRoutes.js`'s
+`/confirm`, `providerRoutes.js`'s `/:id/book` and `/:id/availability`) to
+only forward `err.message` when `err.status` is set; an error with no
+`.status` (by construction, one this code never anticipated) now gets the
+existing fixed fallback message instead. The raw error is still logged
+server-side via the existing `console.error` call directly above each
+fix — nothing lost for debugging, nothing leaked to the client.
+
+Added 4 regression tests (`backend/test/mutualRoutesValidation.test.js`:
+oversized-displayName truncation + unanticipated-error sanitization on
+`/confirm`; `backend/test/providerRoutesValidation.test.js`: same
+unanticipated-error sanitization on `/:id/book` and `/:id/availability`),
+all passing. Full suite after the fix: 321 tests, 305 pass, 16 fail — same
+documented baseline by test number, confirming no regression; the 4 new
+tests are all in the 305 passing. `node --check` on both edited route
+files and both edited test files: all OK. `npm run build` (frontend)
+re-run after the backend changes: still clean (no frontend files touched
+this round).
+
+**Sending a push notification this round** — two new, concrete,
+independently-verified correctness/security bugs with fixes landed, the
+first new bugs found since round 121's provider-profile concurrency
+finding (which itself remains unfixed, pending the human decision in open
+item 5 below).
+
+Open items unchanged from rounds 121-123 (renumbering none — items 1-5
+below are identical in substance to before; this round fixed two bugs
+that were never on that numbered list because they were found and fixed
+within the same round, not left open):
+1. Human decision needed: rebase-and-reconcile vs. close-out given
+   master's merged PR #80 textual/product overlap with this branch.
+   Open since round 117.
+2. Should mutual/provider booking gain motzei-Shabbat support to match
+   master's PR #78? Open since round 109, entangled with #1.
+3. Should a provider booking's synced Google Calendar event description
+   include the guest's phone/notes (currently name only)? Open since
+   round 109/114.
+4. Whether to keep this scheduled sweep running at all — now 124 rounds,
+   item 1 unresolved across 7 rounds. This round did find and fix two new
+   bugs, which argues the sweep still has value when it runs a fresh
+   adversarial angle; but the recurring "no drift, no new bugs" rounds
+   (118-120, 122-123) are the large majority, and this file's size is
+   itself a cost. Still worth a cadence/pause decision independent of
+   today's result.
+5. `PUT /api/providers/me` has no concurrency guard on `providerProfile`
+   (two tabs/devices racing can silently drop one side's edit). Fix needs
+   a small schema addition to `backend/models/User.js`'s
+   `providerProfile` sub-schema, which this branch's hard rules require
+   asking about first. Open since round 121; still needs (a) approve the
+   schema addition, (b) accept as a known low-frequency limitation, or
+   (c) other. Moot if master's PR #80 rewrite of this component survives
+   a rebase instead.
