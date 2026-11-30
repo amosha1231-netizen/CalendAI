@@ -13,6 +13,7 @@ import LocationSelector from "./components/LocationSelector";
 import Privacy from "./components/Privacy";
 import ErrorBoundary from "./components/ErrorBoundary";
 import SidebarDrawer from "./components/SidebarDrawer";
+import FirstRunGuide, { shouldAutoShowGuide, markGuideDone } from "./components/FirstRunGuide";
 import { installOverlayScrollLock } from "./utils/overlayScrollLock";
 import BottomNav, { NavSheet, getNavLabels } from "./components/BottomNav";
 import MeetingWizard from "./components/MeetingWizard";
@@ -437,6 +438,24 @@ function AppRoutes() {
   const notifiedRemindersRef = useRef(new Set());
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+
+  // ── First-run guide: opens once for a new account, and again from the account menu ──
+  const [showGuide, setShowGuide] = useState(false);
+  const guideCheckedRef = useRef(null);
+  useEffect(() => {
+    if (!isAuthenticated || !user) return;
+    const id = String(user._id || user.id || user.email || '');
+    if (guideCheckedRef.current === id) return;
+    guideCheckedRef.current = id;
+    if (!shouldAutoShowGuide(user)) return;
+    // Let the home screen settle first.
+    const timer = setTimeout(() => setShowGuide(true), 900);
+    return () => clearTimeout(timer);
+  }, [isAuthenticated, user]);
+  const closeGuide = () => {
+    setShowGuide(false);
+    markGuideDone(user);
+  };
 
   const [guestUsageCount, setGuestUsageCount] = useState(() => {
     try {
@@ -3186,6 +3205,7 @@ function AppRoutes() {
         onOpenNativePaywall={() => setIapSheet('menu')}
         onOpenPlans={() => { setIsSidebarOpen(false); setShowPlans(true); }}
         onOpenBusiness={() => { setIsSidebarOpen(false); setShowProviderProfileEditor(true); }}
+        onOpenGuide={() => { setIsSidebarOpen(false); setShowGuide(true); }}
         onLogout={handleLogoutToLanding}
         onLogin={openSignIn}
         initialTab={drawerTab}
@@ -3201,6 +3221,8 @@ function AppRoutes() {
         onTimezoneChange={handleTimezoneChange}
         timezoneOptions={timezoneOptions}
       />
+
+      {showGuide && <FirstRunGuide lang={lang} onClose={closeGuide} />}
 
       {/* Smart alarm: always mounted so it can ring from any screen */}
       <SmartAlarm
