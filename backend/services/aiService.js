@@ -14,6 +14,34 @@ function motzashClockFor(options = {}) {
  * Build the system instruction prompt for the AI.
  * The AI returns JSON with a clean summary (no time/day phrases) and separate dateTime fields.
  */
+/**
+ * "Now" as the user sees it. The server runs in UTC, so Date#getDay,
+ * toLocaleTimeString and toISOString would hand the AI the UTC clock
+ * (two hours early in Israel) and "in 5 minutes" would land in the past.
+ */
+function userNowContext(timeZone) {
+  let tz = timeZone || 'Asia/Jerusalem';
+  try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); } catch (e) { tz = 'Asia/Jerusalem'; }
+  const now = new Date();
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'long',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  }).formatToParts(now);
+  const get = type => parts.find(p => p.type === type)?.value;
+  const localDate = `${get('year')}-${get('month')}-${get('day')}`;
+  const time = `${get('hour')}:${get('minute')}`;
+  return {
+    now,
+    timeZone: tz,
+    todayEnglish: get('weekday'),
+    localDate,
+    isoDate: `${localDate}T${time} (${tz})`,
+    todayString: now.toLocaleDateString('he-IL', { timeZone: tz, weekday: 'long', day: 'numeric', month: 'numeric', year: 'numeric' }),
+    todayFullString: now.toLocaleString('he-IL', { timeZone: tz, dateStyle: 'full', timeStyle: 'short' }),
+    currentTimeString: time,
+  };
+}
+
 function buildSystemInstruction(motzashClock = '20:00') {
   return `You are an intelligent calendar assistant for the "CalendAI" app.
 Your job is to parse free-text requests in Hebrew and return a JSON array of events to be scheduled.
@@ -180,12 +208,7 @@ async function parseWithGemini(text, options = {}) {
     return fallbackParseAdvice(text);
   }
 
-  const now = new Date();
-  const isoDate = now.toISOString();
-  const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-  const todayEnglish = dayNames[now.getDay()];
-  const todayString = now.toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'numeric', year: 'numeric' });
-  const currentTimeString = now.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+  const { isoDate, todayEnglish, todayString, currentTimeString, localDate, timeZone: userTimeZone } = userNowContext(options.timeZone);
   const isEnglish = /^[a-zA-Z0-9\s.,!?;:'"()-]+$/.test(text.trim()) && /[a-zA-Z]/.test(text.trim());
 
   // ── Build busy slots summary from existing schedule ──
@@ -231,10 +254,10 @@ async function parseWithGemini(text, options = {}) {
     התאריך והשעה הנוכחיים הם: ${todayString}, ${currentTimeString}.
     Current date in ISO format: ${isoDate}
     Today's English day name: ${todayEnglish}
-    Today's day-of-month: ${now.getDate()}
-    Today's month (numeric): ${now.getMonth() + 1}
-    Today's year: ${now.getFullYear()}
-    Current day-of-week (0=Sunday): ${now.getDay()}
+    Today's day-of-month: ${Number(localDate.slice(8, 10))}
+    Today's month (numeric): ${Number(localDate.slice(5, 7))}
+    Today's year: ${Number(localDate.slice(0, 4))}
+    Current day-of-week (0=Sunday): ${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].indexOf(todayEnglish)}
 
     ═════════════════════════════════════════════════════
     EXISTING BUSY SLOTS — ABSOLUTELY MUST NOT OVERLAP
@@ -396,9 +419,9 @@ async function parseWithGemini(text, options = {}) {
     ─────────────────────────────────────────────
     - Current date and time: ${todayString}, ${currentTimeString}
     - Today's English day name: ${todayEnglish}
-    - Today's date (ISO): ${now.toISOString().split('T')[0]}
+    - Today's date (ISO): ${localDate}
     - Use this information to resolve relative terms like "היום" / "today", "מחר" / "tomorrow", "מחרתיים" / "day after tomorrow", "השבוע" / "this week", "בשבוע הבא" / "next week", "בראשון" / "on Sunday", "בשני" / "on Monday", etc.
-    - Assume the user is in Israel (Asia/Jerusalem timezone) unless otherwise specified.
+    - The user's time zone is ${userTimeZone}. All times above and in your answer are local times there.
     - Understand both Hebrew terms (e.g., "שני", "שלישי") and English terms (e.g., "Monday", "Tuesday") for days.
     - **CRITICAL DAY RESOLUTION FOR ENGLISH**: When the user specifies a day name in English (e.g., "Monday", "Tuesday"), you MUST calculate the exact date of that day in the CURRENT or NEXT week (whichever comes first, starting from today). For example, if today is Tuesday and the user says "Monday", that means NEXT Monday (today + 6 days). If today is Monday and the user says "Monday", that means TODAY. Use the current date information above to compute the exact date. Do NOT guess or shift days incorrectly.
     - **CRITICAL DAY RESOLUTION FOR HEBREW**: When the user specifies a day in Hebrew (e.g., "שני", "שלישי"), resolve it the same way: find the next occurrence of that day from today.
@@ -1039,10 +1062,7 @@ async function parseImageWithVision(base64Image,mimeType = 'image/jpeg') {
     return fallbackParseAdvice('[תמונה] התמונה לא עובדה עקב חוסר ב-AI.'); 
   }
 
-  const now = new Date();
-  const todayString = now.toLocaleDateString('he-IL',{ weekday: 'long', day: 'numeric', month: 'numeric', year: 'numeric' });  
-  const dayNames = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday']; 
-  const todayEnglish = dayNames[now.getDay()];
+  const { todayString, todayEnglish } = userNowContext();
 
   const systemInstruction = `You are an intelligent calendar assistant for the "CalendAI" app. Your job is to analyze an image (such as a screenshot of a class schedule, a calendar image, or a photo of written schedule notes) and extract all the events/schedule items visible in the image.
 
@@ -1142,12 +1162,7 @@ async function parseWithGeminiSmart(text, options = {}) {
     return fallbackParseAdvice(text);
   }
 
-  const now = new Date();
-  const isoDate = now.toISOString();
-  const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-  const todayEnglish = dayNames[now.getDay()];
-  const todayString = now.toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'numeric', year: 'numeric' });
-  const currentTimeString = now.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+  const { isoDate, todayEnglish, todayString, currentTimeString, localDate, timeZone: userTimeZone } = userNowContext(options.timeZone);
   const isEnglish = /^[a-zA-Z0-9\s.,!?;:'"()-]+$/.test(text.trim()) && /[a-zA-Z]/.test(text.trim());
 
   // ── Build busy slots summary from existing schedule ──
@@ -1193,10 +1208,10 @@ async function parseWithGeminiSmart(text, options = {}) {
     התאריך והשעה הנוכחיים הם: ${todayString}, ${currentTimeString}.
     Current date in ISO format: ${isoDate}
     Today's English day name: ${todayEnglish}
-    Today's day-of-month: ${now.getDate()}
-    Today's month (numeric): ${now.getMonth() + 1}
-    Today's year: ${now.getFullYear()}
-    Current day-of-week (0=Sunday): ${now.getDay()}
+    Today's day-of-month: ${Number(localDate.slice(8, 10))}
+    Today's month (numeric): ${Number(localDate.slice(5, 7))}
+    Today's year: ${Number(localDate.slice(0, 4))}
+    Current day-of-week (0=Sunday): ${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].indexOf(todayEnglish)}
 
     ═════════════════════════════════════════════════════
     EXISTING BUSY SLOTS — ABSOLUTELY MUST NOT OVERLAP
@@ -1371,9 +1386,9 @@ async function parseWithGeminiSmart(text, options = {}) {
     ─────────────────────────────────────────────
     - Current date and time: ${todayString}, ${currentTimeString}
     - Today's English day name: ${todayEnglish}
-    - Today's date (ISO): ${now.toISOString().split('T')[0]}
+    - Today's date (ISO): ${localDate}
     - Use this information to resolve relative terms like "היום" / "today", "מחר" / "tomorrow", "מחרתיים" / "day after tomorrow", "השבוע" / "this week", "בשבוע הבא" / "next week", "בראשון" / "on Sunday", "בשני" / "on Monday", etc.
-    - Assume the user is in Israel (Asia/Jerusalem timezone) unless otherwise specified.
+    - The user's time zone is ${userTimeZone}. All times above and in your answer are local times there.
     - Understand both Hebrew terms (e.g., "שני", "שלישי") and English terms (e.g., "Monday", "Tuesday") for days.
     - **CRITICAL DAY RESOLUTION FOR ENGLISH**: When the user specifies a day name in English (e.g., "Monday", "Tuesday"), you MUST calculate the exact date of that day in the CURRENT or NEXT week (whichever comes first, starting from today). For example, if today is Tuesday and the user says "Monday", that means NEXT Monday (today + 6 days). If today is Monday and the user says "Monday", that means TODAY. Use the current date information above to compute the exact date. Do NOT guess or shift days incorrectly.
     - **CRITICAL DAY RESOLUTION FOR HEBREW**: When the user specifies a day in Hebrew (e.g., "שני", "שלישי"), resolve it the same way: find the next occurrence of that day from today.
@@ -1717,9 +1732,7 @@ async function rescheduleWithGemini(currentSchedule, reason) {
     throw new Error("AI model is not initialized.");
   }
 
-  const now = new Date();
-  const todayString = now.toLocaleString('he-IL', { dateStyle: 'full', timeStyle: 'short' });
-  const isoDate = now.toISOString();
+  const { todayFullString: todayString, isoDate } = userNowContext();
 
   const systemInstruction = `You are a world-class AI assistant specializing in calendar management and rescheduling. Your task is to intelligently reorganize a user's schedule based on a given reason, in Hebrew. Always respond with valid JSON.`;
 

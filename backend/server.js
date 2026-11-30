@@ -600,6 +600,7 @@ const reminderRoutes = require('./routes/reminderRoutes');
 const { createReminders } = reminderRoutes;
 const { reminderSpecsFromEvents } = require('./services/reminderSchedule');
 const { applyTaskIntent, taskPingEvents, scheduleHasTask } = require('./services/taskPings');
+const { applyRelativeTime } = require('./services/relativeTime');
 const { createDispatcher } = require('./services/reminderDispatcher');
 
 // Expose schedule helper functions for goal routes to auto-add challenge events to user schedules
@@ -2689,7 +2690,7 @@ app.post('/api/parse-schedule', aiLimiter, async (req, res) => {
     // when the AI answered with a plain event or a bare reminder.
     // Events said without a time go to a real free window (see services/autoPlace).
     const parsedEvents = placeUntimedEvents(
-      applyTaskIntent(Array.isArray(parsedResult.events) ? parsedResult.events : [], text),
+      applyRelativeTime(applyTaskIntent(Array.isArray(parsedResult.events) ? parsedResult.events : [], text), text, { todayName, todayIso: getTodayIso(), nowMinutes: getCurrentMinutes() }),
       schedule, { todayName, todayIso: getTodayIso(), nowMinutes: getCurrentMinutes(), location: currentShabbatLocation() });
     const { replyMessage } = parsedResult;
     const locationId = location || DEFAULT_LOCATION_ID;
@@ -2935,7 +2936,7 @@ async function runQuickAdd(userId, userData, text, source = 'quick-add') {
   const { replyMessage } = parsedResult;
   // "תזכיר לי" / "משימה" must ping here too, as in /api/parse-schedule.
   const parsedEvents = Array.isArray(parsedResult.events)
-    ? placeUntimedEvents(applyTaskIntent(parsedResult.events, text), schedule, { todayName, todayIso: getTodayIso(), nowMinutes: getCurrentMinutes(), location: currentShabbatLocation() })
+    ? placeUntimedEvents(applyRelativeTime(applyTaskIntent(parsedResult.events, text), text, { todayName, todayIso: getTodayIso(), nowMinutes: getCurrentMinutes() }), schedule, { todayName, todayIso: getTodayIso(), nowMinutes: getCurrentMinutes(), location: currentShabbatLocation() })
     : parsedResult.events;
 
   if (!parsedEvents || parsedEvents.length === 0) {
