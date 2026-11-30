@@ -52,6 +52,7 @@ import TermsPage from "./pages/Terms";
 import translations from "./i18n";
 import safeStorage from "./utils/safeStorage";
 import { isNativeApp, startOAuth } from './utils/nativeApp';
+import { reportClientError, waitUntilVisible } from './utils/clientLog';
 import { isAppleSignInAvailable, signInWithApple } from './utils/appleSignIn';
 import AppleLogo from './components/AppleLogo';
 import { isIapAvailable } from './utils/inAppPurchase';
@@ -1296,13 +1297,31 @@ function AppRoutes() {
     setError("");
     setSuccess("");
     setParsePreview(null);
+    const startedAt = Date.now();
+    let stage = 'send';
+    let httpStatus = '';
     try {
-      const res = await fetch(`${API_BASE}/api/parse-schedule`, {
+      const sendParse = () => fetch(`${API_BASE}/api/parse-schedule`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...getAuthHeaders() },
         body: JSON.stringify({ text: submittedText, location: selectedLocation, eventType: DEFAULT_EVENT_TYPE, duration: DEFAULT_DURATION, preview: true }),
         credentials: "include"
       });
+      let res;
+      try {
+        res = await sendParse();
+      } catch (networkErr) {
+        // The phone dropped the answer (e.g. "Load failed" on iOS, or the
+        // phone was locked while the AI was working). Ask once more, after the
+        // app is back on screen: if the server already answered, it resends
+        // that preview free.
+        reportClientError({ where: 'parse', stage: 'send-retry', error: networkErr, elapsedMs: Date.now() - startedAt });
+        await waitUntilVisible();
+        await new Promise(resolve => setTimeout(resolve, 1200));
+        res = await sendParse();
+      }
+      httpStatus = res.status;
+      stage = 'read';
       if (!res.ok) {
         restoreInput();
         const errorData = await res.json().catch(() => ({}));
@@ -1326,15 +1345,18 @@ function AppRoutes() {
         // Busy AI, server waking up or a gateway error: the text is back in
         // the box and the same request can simply be sent again.
         if (errorData.retryable === true || res.status === 429 || res.status >= 500) {
+          reportClientError({ where: 'parse', stage: 'status', status: res.status, error: errorData.error || '', elapsedMs: Date.now() - startedAt });
           setParseRetryable(true);
           setError(errorData.retryable === true && errorData.error
             ? errorData.error
             : (t.requestFailedRetry || `${t.failedRequest} ${res.status}`));
           return;
         }
+        stage = 'server';
         throw new Error(errorData.error || `${t.failedRequest} ${res.status}`);
       }
       const data = await res.json();
+      stage = 'show';
       applyCreditsFromResponse(data);
       if (!data.preview) {
         // Server without preview support saved directly.
@@ -1353,8 +1375,14 @@ function AppRoutes() {
       setParsePreview({ items, text: submittedText, replyMessage: data.replyMessage, edited: false });
     } catch (err) {
       restoreInput();
-      if (err instanceof TypeError) {
-        // fetch() itself failed: no connection, or the server is unreachable.
+      if (stage !== 'server') reportClientError({ where: 'parse', stage, status: httpStatus, error: err, elapsedMs: Date.now() - startedAt });
+      if (stage === 'send' && err instanceof TypeError) {
+        // fetch() itself failed twice: no connection, or the server is unreachable.
+        setParseRetryable(true);
+        setError(t.requestFailedRetry || err.message);
+      } else if (stage === 'read' || stage === 'show') {
+        // The answer arrived but could not be read or shown. Trying again
+        // gets the same preview back from the server, free.
         setParseRetryable(true);
         setError(t.requestFailedRetry || err.message);
       } else {
