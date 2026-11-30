@@ -2013,7 +2013,7 @@ function AppRoutes() {
   const renderBottomNav = () => {
     const nl = getNavLabels(lang);
     const credits = user ? normalizeCredits(user.aiCredits) : undefined;
-    const meetOpen = currentView === 'mutual' || showWizard || showSendInvite || showProviderDirectory || showProviderProfileEditor;
+    const meetOpen = currentView === 'mutual' || showWizard || showSendInvite;
     const toolsOpen = showTasks || showReminders || showAlarmSettings || showExpenses || showJournal || showPublicGoals || showChallengeDetail || showHistoryModal || !!coursesSheet;
     // The account drawer opens from the header avatar; routines live under Tools.
     const activeNav = navSheet || ((routinesView || toolsOpen) ? 'tools' : meetOpen ? 'meet' : 'home');

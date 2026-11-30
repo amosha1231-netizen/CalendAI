@@ -165,6 +165,7 @@ async function computeAvailableSlots(req, provider, service, dateStr) {
   const dayName = dayNameFromDateStr(dateStr);
 
   if (dayName === 'Saturday') return { dayName, slots: [] }; // Shabbat — no bookable availability
+  if (business.isClosedOn(provider.providerProfile, dateStr)) return { dayName, slots: [] }; // day off
 
   const rows = (provider.providerProfile?.availability || []).filter(r => r.day === dayName);
   if (!rows.length) return { dayName, slots: [] };
@@ -299,7 +300,7 @@ router.put('/me', async (req, res) => {
     if (!userId) return res.status(401).json({ error: 'עליך להתחבר.' });
 
     const { enabled, businessName, bio, category, locationId, services, availability,
-      slug, phone, address, minNoticeMinutes, maxDaysAhead, payment } = req.body;
+      slug, phone, address, minNoticeMinutes, maxDaysAhead, payment, closedDates } = req.body;
 
     let paymentSettings;
     if (payment !== undefined) {
@@ -375,6 +376,13 @@ router.put('/me', async (req, res) => {
       update['providerProfile.maxDaysAhead'] = business.clampInt(maxDaysAhead, 1, business.MAX_DAYS_AHEAD, business.DEFAULT_MAX_DAYS_AHEAD);
     }
     if (paymentSettings) update['providerProfile.payment'] = paymentSettings;
+    if (closedDates !== undefined) {
+      const current = await User.findById(userId).select('providerProfile.locationId').lean();
+      const today = todayIsoInTimeZone(getLocationTimeZone(locationId || current?.providerProfile?.locationId));
+      const cleaned = business.normalizeClosedDates(closedDates, today);
+      if (!cleaned) return res.status(400).json({ error: 'רשימת ימי חופש לא תקינה.' });
+      update['providerProfile.closedDates'] = cleaned;
+    }
     if (requestedSlug) {
       const taken = await User.exists({ _id: { $ne: userId }, 'providerProfile.slug': requestedSlug });
       if (taken) return res.status(409).json({ error: 'הכתובת הזו כבר תפוסה. נסה אחרת.', code: 'slug_taken' });

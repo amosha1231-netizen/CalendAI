@@ -164,7 +164,36 @@ function publicPaymentView(payment) {
   };
 }
 
+// Days the business is closed (holiday, vacation, sick day), as YYYY-MM-DD.
+const MAX_CLOSED_DATES = 120;
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+/**
+ * Clean a closed-dates list from the client: real calendar dates only, no
+ * duplicates, past dates (before todayIso) dropped, sorted, capped.
+ * Returns null when the input is not an array.
+ */
+function normalizeClosedDates(input, todayIso) {
+  if (!Array.isArray(input)) return null;
+  const out = new Set();
+  for (const d of input) {
+    if (typeof d !== 'string' || !ISO_DATE_RE.test(d)) continue;
+    const [y, m, day] = d.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, day));
+    if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== day) continue;
+    if (todayIso && d < todayIso) continue;
+    out.add(d);
+  }
+  return [...out].sort().slice(0, MAX_CLOSED_DATES);
+}
+
+function isClosedOn(profile, dateStr) {
+  return Array.isArray(profile?.closedDates) && profile.closedDates.includes(dateStr);
+}
+
 module.exports = {
+  MAX_CLOSED_DATES,
+  normalizeClosedDates,
+  isClosedOn,
   PAYMENT_MODES,
   normalizePaymentLink,
   normalizePaymentSettings,

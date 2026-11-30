@@ -2,6 +2,16 @@ import React, { useState, useEffect, useCallback } from "react";
 import { X, Loader2, Check, Plus, Trash2, Briefcase, CalendarClock, Ban, Link2, Copy, ExternalLink, Phone, MessageCircle, Pencil, Wand2, CreditCard, CircleCheck } from "lucide-react";
 import safeStorage from "../utils/safeStorage";
 import { formatDateShort, businessPageUrl } from "../utils/businessTime";
+import BusinessHoursGrid, { ClosedDatesEditor } from "./BusinessHoursGrid";
+
+// The sections of "My business", one tab each.
+const TABS = [
+  { id: "store", he: "החנות", en: "Store" },
+  { id: "hours", he: "שעות לתורים", en: "Booking hours" },
+  { id: "bookings", he: "תורים", en: "Appointments" },
+  { id: "services", he: "שירותים", en: "Services" },
+  { id: "payment", he: "תשלום", en: "Payment" },
+];
 
 const NOTICE_OPTIONS = [0, 30, 60, 120, 180, 720, 1440];
 const DAYS_AHEAD_OPTIONS = [7, 14, 30, 60, 90, 180];
@@ -29,7 +39,7 @@ const CATEGORY_OPTIONS = ['general', 'barber', 'trainer', 'consultant', 'therapi
 const CATEGORY_LABELS_HE = { general: "⭐ כללי", barber: "💇 מספרה", trainer: "🏋️ מאמן", consultant: "💼 יועץ", therapist: "🧘 מטפל" };
 const CATEGORY_LABELS_EN = { general: "⭐ General", barber: "💇 Barber", trainer: "🏋️ Trainer", consultant: "💼 Consultant", therapist: "🧘 Therapist" };
 
-export default function ProviderProfileEditor({ lang, user, onClose, onBookingCancelled }) {
+export default function ProviderProfileEditor({ lang, user, onClose, onBookingCancelled, initialTab }) {
   const isRtl = lang === "he";
   const dayLabels = lang === "he" ? DAY_LABELS_HE : DAY_LABELS_EN;
   const categoryLabels = lang === "he" ? CATEGORY_LABELS_HE : CATEGORY_LABELS_EN;
@@ -47,6 +57,8 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
   const [locations, setLocations] = useState([]);
   const [services, setServices] = useState([]);
   const [availability, setAvailability] = useState([]);
+  const [closedDates, setClosedDates] = useState([]);
+  const [tab, setTab] = useState(initialTab || "store");
   const [slug, setSlug] = useState("");
   const [slugDraft, setSlugDraft] = useState("");
   const [editingSlug, setEditingSlug] = useState(false);
@@ -95,6 +107,7 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
         setLocationId(p.locationId || "jerusalem");
         setServices(p.services || []);
         setAvailability(p.availability || []);
+        setClosedDates(Array.isArray(p.closedDates) ? p.closedDates : []);
         setSlug(p.slug || "");
         setSlugDraft(p.slug || "");
         setPhone(p.phone || "");
@@ -247,6 +260,7 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
           locationId,
           services: services.map(s => ({ ...s, name: s.name.trim(), duration: Number(s.duration), price: Number(s.price) || 0 })),
           availability,
+          closedDates,
           phone,
           address,
           minNoticeMinutes,
@@ -264,6 +278,7 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
       if (!res.ok) throw new Error(data.error || "Failed to save");
       setServices(data.providerProfile.services || []);
       setAvailability(data.providerProfile.availability || []);
+      setClosedDates(data.providerProfile.closedDates || []);
       setSlug(data.providerProfile.slug || "");
       setSlugDraft(data.providerProfile.slug || "");
       setEditingSlug(false);
@@ -302,6 +317,18 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
           </div>
         ) : (
           <div className="flex-1 overflow-y-auto p-4 space-y-5">
+            {/* Sections: one place for everything the business needs */}
+            <div className="flex flex-wrap gap-1.5" role="tablist">
+              {TABS.map(tb => (
+                <button key={tb.id} type="button" role="tab" aria-selected={tab === tb.id} onClick={() => setTab(tb.id)}
+                  className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold border transition ${tab === tb.id ? "bg-indigo-600 text-white border-indigo-600" : "bg-white dark:bg-gray-700 text-gray-600 dark:text-gray-200 border-gray-200 dark:border-gray-600"}`}>
+                  {lang === "he" ? tb.he : tb.en}
+                </button>
+              ))}
+            </div>
+
+            {tab === "store" && (
+              <>
             {/* Enable toggle */}
             <label className="flex items-center justify-between gap-3 p-3 bg-indigo-50 dark:bg-indigo-900/20 rounded-xl border border-indigo-200 dark:border-indigo-800 cursor-pointer">
               <span className="text-sm font-medium text-gray-900 dark:text-white">
@@ -360,6 +387,169 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
               </div>
             )}
 
+            {/* Business info */}
+            <div className="space-y-3">
+              <input
+                type="text"
+                value={businessName}
+                onChange={(e) => setBusinessName(e.target.value)}
+                placeholder={lang === "he" ? "שם העסק / שלך" : "Business / your name"}
+                className="w-full px-3 py-2.5 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              <textarea
+                value={bio}
+                onChange={(e) => setBio(e.target.value)}
+                placeholder={lang === "he" ? "ספר קצת על השירות שלך..." : "Tell clients about your service..."}
+                rows={2}
+                className="w-full px-3 py-2.5 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
+              />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <input
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value.slice(0, 30))}
+                  placeholder={lang === "he" ? "טלפון העסק" : "Business phone"}
+                  dir="ltr"
+                  className="w-full px-3 py-2.5 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                <input
+                  type="text"
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value.slice(0, 200))}
+                  placeholder={lang === "he" ? "כתובת (רחוב ועיר)" : "Address (street and city)"}
+                  className="w-full px-3 py-2.5 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="w-full px-3 py-2.5 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                {CATEGORY_OPTIONS.map(c => <option key={c} value={c}>{categoryLabels[c]}</option>)}
+              </select>
+              <select
+                value={locationId}
+                onChange={(e) => setLocationId(e.target.value)}
+                className="w-full px-3 py-2.5 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                {locations.length === 0 && (
+                  <option value={locationId || 'jerusalem'}>{locationId || 'jerusalem'}</option>
+                )}
+                {locations.map(loc => (
+                  <option key={loc.id} value={loc.id}>{loc.label} ({loc.timezone})</option>
+                ))}
+              </select>
+              <p className="text-xs text-gray-400">
+                {lang === "he"
+                  ? "אזור הזמן של בית העסק — קובע את שעות הפעילות והזמינות."
+                  : "Your business's timezone — used for your availability and booking hours."}
+              </p>
+            </div>
+
+            {/* Booking rules */}
+            <div>
+              <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
+                {lang === "he" ? "כללי הזמנה" : "Booking rules"}
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="text-xs text-gray-500 dark:text-gray-400 space-y-1">
+                  <span>{lang === "he" ? "הכי מאוחר לקבוע" : "Latest booking"}</span>
+                  <select value={minNoticeMinutes} onChange={(e) => setMinNoticeMinutes(Number(e.target.value))} disabled={saving}
+                    className="w-full px-3 py-2.5 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white">
+                    {(NOTICE_OPTIONS.includes(minNoticeMinutes) ? NOTICE_OPTIONS : [...NOTICE_OPTIONS, minNoticeMinutes].sort((a, b) => a - b))
+                      .map(m => <option key={m} value={m}>{noticeLabel(m, lang)}</option>)}
+                  </select>
+                </label>
+                <label className="text-xs text-gray-500 dark:text-gray-400 space-y-1">
+                  <span>{lang === "he" ? "כמה זמן מראש אפשר לקבוע" : "How far ahead"}</span>
+                  <select value={maxDaysAhead} onChange={(e) => setMaxDaysAhead(Number(e.target.value))} disabled={saving}
+                    className="w-full px-3 py-2.5 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white">
+                    {(DAYS_AHEAD_OPTIONS.includes(maxDaysAhead) ? DAYS_AHEAD_OPTIONS : [...DAYS_AHEAD_OPTIONS, maxDaysAhead].sort((a, b) => a - b))
+                      .map(d => <option key={d} value={d}>{lang === "he" ? `עד ${d} ימים קדימה` : `Up to ${d} days`}</option>)}
+                  </select>
+                </label>
+              </div>
+            </div>
+
+              </>
+            )}
+
+            {tab === "hours" && (
+              <>
+            {/* Hours open for booking */}
+            <BusinessHoursGrid lang={lang} availability={availability} onChange={setAvailability} disabled={saving} />
+            <ClosedDatesEditor lang={lang} dates={closedDates} onChange={setClosedDates} disabled={saving} />
+            <details className="rounded-xl border border-gray-200 dark:border-gray-700 p-3">
+              <summary className="text-xs font-semibold text-gray-500 cursor-pointer">{lang === "he" ? "עריכה מדויקת בשורות (דקות לא עגולות)" : "Exact editing in rows (odd minutes)"}</summary>
+              <div className="mt-3">
+            {/* Availability */}
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">
+                  {lang === "he" ? "זמינות שבועית" : "Weekly availability"}
+                </h3>
+                <button
+                  onClick={addAvailabilityRow}
+                  disabled={saving || availability.length >= MAX_AVAILABILITY_ROWS}
+                  className="text-xs font-medium text-indigo-600 hover:text-indigo-700 flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <Plus className="w-3.5 h-3.5" /> {lang === "he" ? "הוסף יום" : "Add day"}
+                </button>
+              </div>
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <p className="text-xs text-gray-400">
+                  {lang === "he" ? "שבת אינה נתמכת. להפסקה, הוסף שתי שורות לאותו יום." : "Saturday is not supported. For a break, add two rows for the same day."}
+                </p>
+                <button onClick={fillSundayToThursday} disabled={saving} className="shrink-0 text-xs font-medium text-violet-600 hover:text-violet-700 inline-flex items-center gap-1 disabled:opacity-50">
+                  <Wand2 className="w-3.5 h-3.5" />{lang === "he" ? "א׳–ה׳ באותן שעות" : "Sun–Thu, same hours"}
+                </button>
+              </div>
+              <div className="space-y-2">
+                {availability.map((row, i) => (
+                  <div key={i} className="flex gap-2 items-center bg-gray-50 dark:bg-gray-700/50 p-2 rounded-lg">
+                    <select
+                      value={row.day}
+                      onChange={(e) => updateAvailabilityRow(i, "day", e.target.value)}
+                      disabled={saving}
+                      className="px-2 py-1.5 border border-gray-300 dark:border-gray-600 rounded-lg text-xs bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                    >
+                      {DAYS.map(d => <option key={d} value={d}>{dayLabels[d]}</option>)}
+                    </select>
+                    <input
+                      type="time"
+                      value={to24h(row.startTime)}
+                      onChange={(e) => updateAvailabilityRow(i, "startTime", to12h(e.target.value))}
+                      disabled={saving}
+                      className="px-2 py-1.5 border border-gray-300 dark:border-gray-600 rounded-lg text-xs bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                    />
+                    <span className="text-xs text-gray-400">–</span>
+                    <input
+                      type="time"
+                      value={to24h(row.endTime)}
+                      onChange={(e) => updateAvailabilityRow(i, "endTime", to12h(e.target.value))}
+                      disabled={saving}
+                      className="px-2 py-1.5 border border-gray-300 dark:border-gray-600 rounded-lg text-xs bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                    />
+                    <button onClick={() => removeAvailabilityRow(i)} disabled={saving} className="p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-lg shrink-0 disabled:opacity-50">
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+                {availability.length === 0 && (
+                  <p className="text-xs text-gray-400 text-center py-3">
+                    {lang === "he" ? "הוסף לפחות שורת זמינות אחת." : "Add at least one availability row."}
+                  </p>
+                )}
+              </div>
+            </div>
+
+              </div>
+            </details>
+              </>
+            )}
+
+            {tab === "bookings" && (
+              <>
             {/* Upcoming bookings */}
             <div>
               <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2 flex items-center gap-1.5">
@@ -424,65 +614,11 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
               )}
             </div>
 
-            {/* Business info */}
-            <div className="space-y-3">
-              <input
-                type="text"
-                value={businessName}
-                onChange={(e) => setBusinessName(e.target.value)}
-                placeholder={lang === "he" ? "שם העסק / שלך" : "Business / your name"}
-                className="w-full px-3 py-2.5 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-              <textarea
-                value={bio}
-                onChange={(e) => setBio(e.target.value)}
-                placeholder={lang === "he" ? "ספר קצת על השירות שלך..." : "Tell clients about your service..."}
-                rows={2}
-                className="w-full px-3 py-2.5 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
-              />
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <input
-                  type="tel"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value.slice(0, 30))}
-                  placeholder={lang === "he" ? "טלפון העסק" : "Business phone"}
-                  dir="ltr"
-                  className="w-full px-3 py-2.5 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-                <input
-                  type="text"
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value.slice(0, 200))}
-                  placeholder={lang === "he" ? "כתובת (רחוב ועיר)" : "Address (street and city)"}
-                  className="w-full px-3 py-2.5 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="w-full px-3 py-2.5 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              >
-                {CATEGORY_OPTIONS.map(c => <option key={c} value={c}>{categoryLabels[c]}</option>)}
-              </select>
-              <select
-                value={locationId}
-                onChange={(e) => setLocationId(e.target.value)}
-                className="w-full px-3 py-2.5 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              >
-                {locations.length === 0 && (
-                  <option value={locationId || 'jerusalem'}>{locationId || 'jerusalem'}</option>
-                )}
-                {locations.map(loc => (
-                  <option key={loc.id} value={loc.id}>{loc.label} ({loc.timezone})</option>
-                ))}
-              </select>
-              <p className="text-xs text-gray-400">
-                {lang === "he"
-                  ? "אזור הזמן של בית העסק — קובע את שעות הפעילות והזמינות."
-                  : "Your business's timezone — used for your availability and booking hours."}
-              </p>
-            </div>
+              </>
+            )}
 
+            {tab === "services" && (
+              <>
             {/* Services */}
             <div>
               <div className="flex items-center justify-between mb-2">
@@ -548,92 +684,11 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
               </div>
             </div>
 
-            {/* Availability */}
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">
-                  {lang === "he" ? "זמינות שבועית" : "Weekly availability"}
-                </h3>
-                <button
-                  onClick={addAvailabilityRow}
-                  disabled={saving || availability.length >= MAX_AVAILABILITY_ROWS}
-                  className="text-xs font-medium text-indigo-600 hover:text-indigo-700 flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  <Plus className="w-3.5 h-3.5" /> {lang === "he" ? "הוסף יום" : "Add day"}
-                </button>
-              </div>
-              <div className="flex items-center justify-between gap-2 mb-2">
-                <p className="text-xs text-gray-400">
-                  {lang === "he" ? "שבת אינה נתמכת. להפסקה, הוסף שתי שורות לאותו יום." : "Saturday is not supported. For a break, add two rows for the same day."}
-                </p>
-                <button onClick={fillSundayToThursday} disabled={saving} className="shrink-0 text-xs font-medium text-violet-600 hover:text-violet-700 inline-flex items-center gap-1 disabled:opacity-50">
-                  <Wand2 className="w-3.5 h-3.5" />{lang === "he" ? "א׳–ה׳ באותן שעות" : "Sun–Thu, same hours"}
-                </button>
-              </div>
-              <div className="space-y-2">
-                {availability.map((row, i) => (
-                  <div key={i} className="flex gap-2 items-center bg-gray-50 dark:bg-gray-700/50 p-2 rounded-lg">
-                    <select
-                      value={row.day}
-                      onChange={(e) => updateAvailabilityRow(i, "day", e.target.value)}
-                      disabled={saving}
-                      className="px-2 py-1.5 border border-gray-300 dark:border-gray-600 rounded-lg text-xs bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
-                    >
-                      {DAYS.map(d => <option key={d} value={d}>{dayLabels[d]}</option>)}
-                    </select>
-                    <input
-                      type="time"
-                      value={to24h(row.startTime)}
-                      onChange={(e) => updateAvailabilityRow(i, "startTime", to12h(e.target.value))}
-                      disabled={saving}
-                      className="px-2 py-1.5 border border-gray-300 dark:border-gray-600 rounded-lg text-xs bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
-                    />
-                    <span className="text-xs text-gray-400">–</span>
-                    <input
-                      type="time"
-                      value={to24h(row.endTime)}
-                      onChange={(e) => updateAvailabilityRow(i, "endTime", to12h(e.target.value))}
-                      disabled={saving}
-                      className="px-2 py-1.5 border border-gray-300 dark:border-gray-600 rounded-lg text-xs bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
-                    />
-                    <button onClick={() => removeAvailabilityRow(i)} disabled={saving} className="p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-lg shrink-0 disabled:opacity-50">
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                ))}
-                {availability.length === 0 && (
-                  <p className="text-xs text-gray-400 text-center py-3">
-                    {lang === "he" ? "הוסף לפחות שורת זמינות אחת." : "Add at least one availability row."}
-                  </p>
-                )}
-              </div>
-            </div>
+              </>
+            )}
 
-            {/* Booking rules */}
-            <div>
-              <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
-                {lang === "he" ? "כללי הזמנה" : "Booking rules"}
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="text-xs text-gray-500 dark:text-gray-400 space-y-1">
-                  <span>{lang === "he" ? "הכי מאוחר לקבוע" : "Latest booking"}</span>
-                  <select value={minNoticeMinutes} onChange={(e) => setMinNoticeMinutes(Number(e.target.value))} disabled={saving}
-                    className="w-full px-3 py-2.5 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white">
-                    {(NOTICE_OPTIONS.includes(minNoticeMinutes) ? NOTICE_OPTIONS : [...NOTICE_OPTIONS, minNoticeMinutes].sort((a, b) => a - b))
-                      .map(m => <option key={m} value={m}>{noticeLabel(m, lang)}</option>)}
-                  </select>
-                </label>
-                <label className="text-xs text-gray-500 dark:text-gray-400 space-y-1">
-                  <span>{lang === "he" ? "כמה זמן מראש אפשר לקבוע" : "How far ahead"}</span>
-                  <select value={maxDaysAhead} onChange={(e) => setMaxDaysAhead(Number(e.target.value))} disabled={saving}
-                    className="w-full px-3 py-2.5 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white">
-                    {(DAYS_AHEAD_OPTIONS.includes(maxDaysAhead) ? DAYS_AHEAD_OPTIONS : [...DAYS_AHEAD_OPTIONS, maxDaysAhead].sort((a, b) => a - b))
-                      .map(d => <option key={d} value={d}>{lang === "he" ? `עד ${d} ימים קדימה` : `Up to ${d} days`}</option>)}
-                  </select>
-                </label>
-              </div>
-            </div>
-
+            {tab === "payment" && (
+              <>
             {/* Payment */}
             <div>
               <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1 flex items-center gap-1.5">
@@ -704,18 +759,21 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
               )}
             </div>
 
+              </>
+            )}
+
             {error && (
               <div className="text-sm text-red-600 bg-red-50 dark:bg-red-900/30 rounded-lg p-3">{error}</div>
             )}
 
-            <button
+            {tab !== "bookings" && <button
               onClick={handleSave}
               disabled={saving}
               className="w-full flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-3 rounded-xl font-semibold text-sm transition disabled:opacity-50"
             >
               {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
               {saved ? (lang === "he" ? "נשמר!" : "Saved!") : (lang === "he" ? "שמור" : "Save")}
-            </button>
+            </button>}
           </div>
         )}
       </div>
