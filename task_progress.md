@@ -7723,3 +7723,90 @@ worth flagging again: this file (`task_progress.md`) is now 7700+ lines /
 ~450KB, almost entirely repeated no-drift reconfirmations across 122
 rounds against an unresolved item-1 decision — the cadence/pause question
 (item 4) is becoming more pressing the longer it goes unanswered.
+
+## Round 123: re-verify baseline, no drift since round 122, fresh review on four more new angles — all clean
+
+Fresh checkout of `wip/mutual-provider-booking` per this run's instructions
+(already up to date with origin, clean tree). `npm install` in both
+`frontend/` and `backend/` (fresh clone, no persisted `node_modules`).
+`npm run build` (frontend): clean. `node --test` (backend): 317 tests,
+301 pass, 16 fail — confirmed by exact test number (5-8, 87-95, 152-154)
+to be the same documented `mongodb-memory-server` network-policy baseline
+as every prior round, not a regression.
+
+Re-verified task_progress.md's own checklist against current code rather
+than trusting the file: no `- [ ]` (unchecked) items remain anywhere in
+this file — items 1-5 (input clearing/button reset in `handleParse`,
+image-upload backend `multer`+`parseImageWithVision`+`/api/parse-image`,
+image-upload frontend wiring) are all still `[x]` and still present in
+`frontend/src/App.jsx` / `backend/server.js` / `backend/services/
+aiService.js`. Nothing left to do in that part of scope.
+
+Drift check: `git fetch origin master` — still `8a76139`, identical to
+rounds 121-122's recorded head, no new commits. `gh api repos/.../
+pulls?state=all` — still no open PR against this branch (only closed #17,
+#28); item 1's human decision (rebase-and-reconcile vs. close-out given
+master's merged PR #80 overlap in `server.js`/`MutualScheduler.jsx`/
+`ProviderProfileEditor.jsx`) remains unanswered, unchanged since round
+117.
+
+Delegated a fresh adversarial review to a sub-agent, steered at four
+angles not yet covered by rounds 109-122: (1) in-memory Map/Set
+rate-limit or dedup structures in `mutualRoutes.js`/`providerRoutes.js`
+that might grow unboundedly instead of being cleaned up, (2) unguarded
+`req.user`/session-shape access that could crash a request on
+missing/unexpected input (distinct from the request-*body* validation
+angle round 122 already covered), (3) pagination/sort-tie-break
+correctness in provider-directory or booking-history listings, (4) DST
+transition-day handling in `mutualAvailability.js`/`googleCalendar.js`
+(pure clock-change edge, distinct from the already-covered Shabbat/
+timezone angles). **No new bugs found.** Angle 1: `providerDateLocks` in
+`providerRoutes.js` explicitly self-deletes once nothing is queued behind
+it, and both route files' rate limiting goes through `express-rate-limit`
+'s own bounded store — no custom unbounded cache exists. Angle 2: both
+files funnel auth through null-safe helpers (`mutualRoutes.js`'s
+`requireAuth` 401s before touching `req.userId` on a missing/invalid id;
+`providerRoutes.js`'s `getUserId` returns `null` rather than throwing,
+and call sites check for it) — no unguarded `.map()`/`.toLowerCase()`/
+date-parse on a possibly-missing user field found. Angle 3: not
+applicable — the provider-directory browse and a provider's own-bookings
+list are both single unpaginated `.find().limit()` queries with no
+`.skip()`/cursor, so there is no multi-page logic to have an off-by-one
+or duplicate/skip bug in. Angle 4: clean — `zonedDateTime()` (shared by
+both files via `googleCalendar.js`) does a real 3-iteration
+fixed-point convergence against `Intl.DateTimeFormat` with the actual
+IANA zone (not a cached/manual UTC offset), correctly tracking the true
+offset on any given date including DST-transition days, and is covered
+by an explicit BST-vs-non-DST test; the one theoretical caveat (behavior
+inside the nonexistent spring-forward hour or ambiguous fall-back hour
+isn't proven to converge cleanly) is unreachable in practice since
+provider/mutual availability windows are business hours, never 1-3am.
+
+**Not sending a push notification this round.** Nothing material changed
+since round 121's escalation (last one sent, for the provider-profile
+concurrency bug): no new master activity, no new PR, no new bug this
+round either. Same pattern as round 122's quiet-stretch non-notification.
+
+Open items unchanged from rounds 121-122 (see above for full text):
+1. Human decision needed: rebase-and-reconcile vs. close-out given
+   master's merged PR #80 textual/product overlap with this branch.
+   Open since round 117.
+2. Should mutual/provider booking gain motzei-Shabbat support to match
+   master's PR #78? Open since round 109, entangled with #1.
+3. Should a provider booking's synced Google Calendar event description
+   include the guest's phone/notes (currently name only)? Open since
+   round 109/114.
+4. Whether to keep this scheduled sweep running at all, now 123 rounds
+   with no new bug since round 121 and no resolution on item 1 across 6
+   rounds. Worth deciding on cadence or pausing until item 1 lands — this
+   file is now ~460KB of almost entirely repeated no-drift
+   reconfirmations, which is itself a growing cost of leaving this
+   unanswered.
+5. `PUT /api/providers/me` has no concurrency guard on `providerProfile`
+   (two tabs/devices racing can silently drop one side's edit). Fix needs
+   a small schema addition to `backend/models/User.js`'s
+   `providerProfile` sub-schema, which this branch's hard rules require
+   asking about first. Open since round 121; still needs (a) approve the
+   schema addition, (b) accept as a known low-frequency limitation, or
+   (c) other. Moot if master's PR #80 rewrite of this component survives
+   a rebase instead.
