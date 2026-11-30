@@ -138,7 +138,7 @@ function busyWindowsFor(schedule, date) {
  * Comparing both calendars is optional and only happens after the friend
  * approves it in their own CalendAI app (inviteeConsent on the session).
  */
-export default function MutualScheduler({ lang, t, locationId, schedule, onClose, onMeetingConfirmed }) {
+export default function MutualScheduler({ lang, t, locationId, schedule, onClose, onMeetingConfirmed, onOpenInvite }) {
   const isRTL = lang === 'he';
   const L = (he, en) => (lang === 'he' ? he : en);
 
@@ -797,6 +797,17 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
             )}
             {lookupError && <p className="text-xs text-red-600 mt-2">{lookupError}</p>}
           </div>
+        )}
+
+        {onOpenInvite && (
+          <button type="button" onClick={onOpenInvite}
+            className="mx-4 mb-6 w-[calc(100%-2rem)] rounded-xl border border-slate-200 bg-white p-3 flex items-center gap-3 text-start hover:bg-slate-50">
+            <span className="w-9 h-9 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0"><Calendar className="w-5 h-5" /></span>
+            <span className="flex-1 min-w-0">
+              <span className="block text-sm font-semibold text-slate-800">{L('הזמנה ליומן Google עם Meet', 'Google Calendar invite with Meet')}</span>
+              <span className="block text-xs text-slate-500">{L('כשכבר יודעים מתי, לכמה משתתפים', 'When the time is already set, for several guests')}</span>
+            </span>
+          </button>
         )}
       </>,
       { backDisabled: lookupLoading, sub: L('בחר כמה זמנים שנוחים לך ושלח לחבר', 'Pick a few times that suit you and send them') }
