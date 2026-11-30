@@ -7555,3 +7555,112 @@ Open items unchanged from round 117/119:
    the large majority re-confirming a no-drift baseline against an
    unresolved human decision from item 1. Worth deciding on cadence or
    pausing the schedule until that decision lands.
+
+## Round 121: new bug found — provider-profile save has no concurrency guard (lost-update)
+
+Checked out `wip/mutual-provider-booking` fresh per this run's instructions
+(already up to date with origin, nothing uncommitted). `npm install` +
+`npm run build` in `frontend/`: clean. `npm install` + `node --test` in
+`backend/`: 317 tests, 301 pass, 16 fail — same documented sandbox-network
+baseline by test number (5-8, 87-95, 152-154, all `mongodb-memory-server`
+binary-download-blocked), not a regression. `node --check` on all seven
+backend scope files under direct edit this feature: all OK. Independently
+re-verified (not just re-read from this file) that items 1-5 are genuinely
+implemented: grepped `frontend/src/App.jsx` for `handleParse`/
+`handleParseImage` (present), and confirmed `multer`, `upload.single`,
+`POST /api/parse-image`, and `parseImageWithVision` all exist and are
+wired in `backend/server.js` + `backend/services/aiService.js`.
+
+Drift check: `git fetch origin master` moved from `728efe8` (round 120's
+recorded head) to `8a76139`, one new commit (#89 "Courses and homework").
+`git diff --stat` against this branch's scope files: only
+`backend/server.js` (+9) and `frontend/src/App.jsx` (+73/-4) touched, both
+unrelated additions. Re-ran `git merge-tree --write-tree HEAD
+origin/master`: still exactly the same three real content conflicts first
+identified in round 117 (`backend/server.js`,
+`frontend/src/components/MutualScheduler.jsx`,
+`frontend/src/components/ProviderProfileEditor.jsx`) — no new conflict
+surface from #89. No open PR against this branch (still only closed #17,
+#28).
+
+Delegated a fresh adversarial review to a sub-agent, steered at angles not
+yet covered by rounds 115-120: XSS/unescaped-render of free-text fields,
+authorization/IDOR on session/booking access by ID-guessing, and
+concurrent-edit correctness outside the already-covered
+booking-scheduleRevision CAS paths. Angles 1-2 came back clean (every
+free-text field renders through plain JSX interpolation, no
+`dangerouslySetInnerHTML`; `loadAuthorizedSession` and the
+`/bookings/:id/cancel` ownership check both correctly scope every
+session/booking read or mutation to a party who actually owns it). **Angle
+3 surfaced a real, reproducible bug**, independently confirmed by reading
+the actual code (not just trusting the sub-agent): `PUT /api/providers/me`
+(`backend/routes/providerRoutes.js` lines 354-424) does an unconditional
+`$set` of `providerProfile.services`/`providerProfile.availability` with
+**no optimistic-concurrency guard** — unlike every `schedule` write
+elsewhere in this codebase, which uses the `scheduleRevision` CAS pattern
+(`mutualRoutes.js:179-190`, `providerRoutes.js:833-851`,
+`server.js:4079-4120`). `ProviderProfileEditor.jsx`'s `handleSave` (lines
+159-192) always POSTs the component's full in-memory `services`/
+`availability` arrays on every save. Repro: a provider has the editor
+open in two tabs/devices. Tab A adds a service and saves (DB now has
+A+B). Tab B, still holding its stale pre-A state, edits something
+unrelated (e.g. availability hours) and saves — its request body still
+carries only the old services list, so the `$set` silently overwrites the
+array back to pre-A, erasing Tab A's added service with no conflict error
+and no warning; Tab B's save even reports "Saved!" success. This is a
+genuine data-loss correctness bug, not a security hole (ownership is
+correctly checked — a provider can only do this to their own profile).
+
+**Did not implement a fix this round.** The clean fix mirrors the
+existing `scheduleRevision` pattern exactly — add a parallel
+`providerProfileRevision` counter to `providerProfile` and have the PUT
+route reject (409) when the client's last-seen revision doesn't match —
+but that is a schema change to `backend/models/User.js`, which this
+branch's hard rules explicitly forbid ("No DB migrations, no schema
+changes to the shared User model") regardless of the fact that
+`providerProfile` itself is a sub-schema this same feature already added
+and no other feature reads. A schema-free workaround (an optimistic lock
+keyed on an exact-match filter against the previously-loaded
+services/availability arrays, instead of a dedicated revision field) was
+considered but rejected as too fragile to land unreviewed: Mongoose
+auto-assigns subdocument `_id`s, so an array-equality filter risks
+spurious 409s on ordinary single-tab saves whenever a service/row's
+`_id` round-trips differently than expected, which would be a worse
+regression than the bug it fixes. Given this is genuinely a "two
+reasonable options, ambiguous without a schema-change answer" situation
+(and the hard rule says to stop and ask rather than guess on exactly that
+class of decision), leaving this as a documented, reproducible finding
+rather than guessing at a fix.
+
+**Sending a push notification this round** — a new, concrete correctness
+bug, the first one found since round 115, clears the bar that rounds
+110-120's repeated "nothing new" quiet stretch did not.
+
+Open items, adding a new #5 to the unchanged 1-4 from round 117/120:
+1. Human decision needed: master's merged PR #80 ("Businesses v1")
+   textually conflicts with this branch in `server.js`,
+   `MutualScheduler.jsx`, and `ProviderProfileEditor.jsx`, and duplicates
+   much of this branch's provider-booking product surface under a
+   different design. Rebase-and-reconcile vs. close-out, still pending
+   since round 117.
+2. Should mutual/provider booking gain motzei-Shabbat support to match
+   master's PR #78? Still open (since round 109), entangled with #1.
+3. Should a provider booking's synced Google Calendar event description
+   include the guest's phone/notes (currently name only)? Still open
+   (since round 109/114).
+4. Whether to keep this scheduled sweep running at all, now 121 rounds.
+   Worth deciding on cadence or pausing until item 1 lands.
+5. **New this round:** `PUT /api/providers/me` has no concurrency guard
+   on `providerProfile`, so two concurrent saves from the same provider
+   (e.g. two open tabs/devices) can silently lose one side's edits
+   (services/availability overwritten back to stale state, no error).
+   The matching fix (a `providerProfileRevision` counter mirroring the
+   existing `scheduleRevision` CAS pattern) is a schema change to
+   `backend/models/User.js`, which this branch's hard rules forbid
+   without asking first. Needs a decision: (a) approve the small schema
+   addition so this can be fixed the same way every other write in this
+   feature already is, (b) accept this as a known, low-frequency
+   limitation (single-provider-owns-both-tabs, not a cross-user issue) and
+   leave it, or (c) something else. Also worth noting given item 1: if
+   master's PR #80 rewrite of `ProviderProfileEditor.jsx` is what survives
+   a rebase, this bug may become moot there instead of needing a fix here.
