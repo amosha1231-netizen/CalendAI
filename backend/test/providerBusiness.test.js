@@ -107,3 +107,18 @@ test('amount due and the public view follow the payment mode', () => {
   assert.equal(b.publicPaymentView({ mode: 'deposit', link: 'javascript:x', depositAmount: 5 }), null);
   assert.deepEqual(b.publicPaymentView({ mode: 'deposit', link, depositAmount: 30, policy: 'p' }), { mode: 'deposit', link, depositAmount: 30, policy: 'p' });
 });
+
+test('normalizeClosedDates keeps real future dates, sorted and unique', () => {
+  assert.deepEqual(
+    b.normalizeClosedDates(['2026-12-25', '2026-12-03', '2026-12-03', '2026-11-01', '2026-02-30', 'tomorrow', 5, null], '2026-11-30'),
+    ['2026-12-03', '2026-12-25']
+  );
+  assert.equal(b.normalizeClosedDates('2026-12-03', '2026-11-30'), null);
+  assert.equal(b.normalizeClosedDates(Array.from({ length: 300 }, (_, i) => b.addDaysIso('2027-01-01', i)), '2026-11-30').length, b.MAX_CLOSED_DATES);
+});
+
+test('isClosedOn matches only listed days', () => {
+  assert.equal(b.isClosedOn({ closedDates: ['2026-12-03'] }, '2026-12-03'), true);
+  assert.equal(b.isClosedOn({ closedDates: ['2026-12-03'] }, '2026-12-04'), false);
+  assert.equal(b.isClosedOn({}, '2026-12-03'), false);
+});

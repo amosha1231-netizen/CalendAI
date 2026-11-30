@@ -65,6 +65,7 @@ const userSchema = new mongoose.Schema({
     maxDaysAhead: { type: Number, default: 60 }, // how far ahead customers can book
     services: { type: [providerServiceSchema], default: [] },
     availability: { type: [providerAvailabilitySchema], default: [] },
+    closedDates: { type: [String], default: [] }, // YYYY-MM-DD days off (holiday, vacation)
     // Phase 1 online payment: the business's own payment link (services/providerBusiness.js).
     payment: {
       mode: { type: String, enum: ['onsite', 'deposit', 'full'], default: 'onsite' },
