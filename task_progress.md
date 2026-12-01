@@ -102,6 +102,32 @@ round is one `git log`/`git show` away if it's ever needed.
 
 ## Latest run notes
 
+### Round 128 (2026-12-01): fast verify-only check, no drift
+
+Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
+(frontend): clean. `node --test` (backend): 321 tests, 305 pass, 16 fail —
+same exact set of failing test names as round 127 (credit concurrency,
+mutual/provider booking-claim races, cancel/rollback races, owner-refill
+tests, all from `mongodb-memory-server`-dependent files per the documented
+sandbox network gap, plus `test/accountRoutes.test.js` at the whole-file
+level) — re-ran that file standalone and confirmed 4/4 pass, i.e. the
+documented test-runner IPC flake, not a regression. `node --check` on all
+10 in-scope backend files: clean.
+
+Drift check: `git fetch origin master` — still `28f1406`, identical to
+rounds 125-127. `gh api .../pulls?base=wip/mutual-provider-booking` — still
+no PR open against this branch. Nothing material changed since round 125's
+escalation.
+
+Per item 4, continued the reduced verify-only cadence rather than a full
+adversarial review, for the same reason as rounds 126-127: further hardening
+of the 10 in-scope files is low-value while item 1 (rebase vs. close-out) is
+still an open, higher-stakes decision than anything a review would find.
+
+No push notification this round — same reasoning as round 127: nothing new
+beyond round 125's already-sent escalation. Items 1-4 are unchanged and
+still the only open questions blocking further productive work.
+
 ### Round 127 (2026-12-01): fast verify-only check, no drift, file compacted
 
 Fresh `npm install` in both `frontend/` and `backend/` (no persisted
