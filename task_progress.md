@@ -8034,3 +8034,39 @@ Open items, renumbered to reflect this round's finding:
 (first real master drift in 8 rounds, directly overlapping this branch's
 core files including a shared-schema change) that raises the urgency of
 the already-open rebase-vs-close-out decision.
+
+## Round 126: no change since round 125 — decision still pending
+
+Fresh clone, so `npm install` in both `frontend/` and `backend/` first.
+`npm run build` (frontend) clean. `node --test` (backend): 321 tests, 305
+pass, 16 fail — same counts as round 125's baseline, consistent with the
+documented `mongodb-memory-server` sandbox-network gap (not a regression).
+
+Re-checked `origin/master`: still at `28f1406`, identical to what round
+125 saw. No new drift, no new PRs merged since the last round's
+escalation.
+
+Did not re-run a fresh full adversarial review of the 10 mutual/provider
+files this round. Round 125 already made the case for why that: master
+has shipped a schema change (`providerProfile.closedDates`,
+`providerProfile.payment`) and two full features
+(payment-via-business-link, business hours/closed-days) directly into
+the same files this WIP branch has been hardening in isolation for 125+
+rounds, making this branch's copies schema-incompatible with master's.
+Spending another round polishing code that's heading for a rebase or a
+close-out, before that call is made, is exactly the low-value churn item
+4 (round 125) flagged. Nothing about that reasoning has changed in the
+~hours since round 125, and the human has not yet responded to the open
+decision.
+
+**Open item 1 (rebase `wip/mutual-provider-booking` onto current master,
+vs. close this branch out and let master's line continue) is still
+unanswered and still blocks all further productive hardening work on
+the provider-booking files.** Items 2, 3, and 5 remain entangled with it
+as before. No code changes this round beyond this file.
+
+No push notification this round — nothing new to report beyond round
+125's already-sent escalation; repeating the same finding would just be
+noise. Recommend the next scheduled run either skip straight to a status
+check (fast, like this one) until item 1 is answered, or be paused
+entirely per round 125's item 4.
