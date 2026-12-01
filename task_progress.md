@@ -7941,3 +7941,96 @@ within the same round, not left open):
    schema addition, (b) accept as a known low-frequency limitation, or
    (c) other. Moot if master's PR #80 rewrite of this component survives
    a rebase instead.
+
+
+## Round 125: master has now shipped directly overlapping provider-booking work — escalating item 1
+
+Fresh checkout this run. Baseline re-verified unchanged from round 124:
+`npm run build` (frontend) clean; `node --test` (backend) 321 tests, 305
+pass, 16 fail, same 16 by test number (5-8, 87-95, 152-154 range) as every
+prior round — the documented `mongodb-memory-server` sandbox-network gap,
+not a regression.
+
+**Drift check found real, substantial drift for the first time since round
+117.** `git fetch origin master`: `8a76139` → `28f1406`, 7 new merged PRs
+(#90-#96). Of these, **#91** ("Business page: optional up-front payment
+through the business's own link") and **#96** ("My business: tabs, a
+weekly grid for booking hours, and closed days") land directly inside the
+exact files this sweep has been hardening for 125 rounds:
+
+- `backend/models/User.js` — new `providerProfile.closedDates` (string
+  array) and `providerProfile.payment` (mode/link/depositAmount/policy)
+  fields on the **shared User schema**. This is precisely the kind of
+  schema change this branch's own hard rules forbid it from making
+  unilaterally — master just made it anyway, independently, on the same
+  sub-schema this branch's open item 5 (`providerProfile` concurrency)
+  is about.
+- `backend/models/ProviderBooking.js` — new `paymentStatus`/`amountDue`/
+  `paidAt` fields.
+- `backend/routes/providerRoutes.js` — `isClosedOn` day-off check in slot
+  computation, a new `POST /:id/payment` owner-marks-paid route, payment
+  fields threaded through `/me`, `/:id/book`, and the public provider
+  view.
+- `backend/services/providerBusiness.js` (new on master) —
+  `normalizePaymentSettings`, `normalizeClosedDates`,
+  `publicPaymentView`, `amountDueFor`.
+- `frontend/src/components/ProviderProfileEditor.jsx` (+447/-~190 lines),
+  `ProviderBookingView.jsx` (+37), `MutualScheduler.jsx` (+13, an optional
+  `onOpenInvite` prop/button) — all directly edited on master.
+- New on master: `frontend/src/components/BusinessHoursGrid.jsx`,
+  `FirstRunGuide.jsx`, `backend/services/previewCache.js`,
+  `relativeTime.js`.
+
+This is not cosmetic overlap — master has independently shipped a working
+payment feature and closed-days feature on top of the *same* provider-
+booking model this WIP branch has been polishing in isolation since
+~round 100. The two have now diverged on live schema shape, not just on
+code style. Did not attempt to reconcile, rebase, or touch any of the
+master-only files from this branch — that is exactly the item-1 decision
+already flagged as needing a human call, now with materially higher
+stakes and switching cost than when it was first raised at round 117 (8
+rounds ago): every further round either branch spends hardening its own
+version of these files increases the eventual rebase cost.
+
+No independent hardening work done to the WIP branch's own copies of
+these files this round — spending more effort hardening code that master
+has already supersede-or-conflicted with (same model, incompatible
+schema) did not seem like a good use of this run given the above. Did not
+touch item 5's `providerProfile` concurrency question either, since
+master's `payment`/`closedDates` additions to that same sub-schema change
+what the "right" concurrency fix would even look like.
+
+Open items, renumbered to reflect this round's finding:
+1. **Needs a human decision now, not later**: rebase wip/mutual-provider-
+   booking onto current master (reconciling this branch's mutual-session
+   hardening with master's now-shipped payment/closed-days provider
+   work), or close this branch out and let master's line be the only one
+   that continues. Open since round 117; this round found master has
+   since shipped a real schema change and two full features into the
+   exact files in question — the two implementations are no longer just
+   stylistically different, they're schema-incompatible. Recommend
+   deciding this before the next scheduled round, since every round of
+   delay compounds the eventual merge cost in both directions.
+2. Should mutual/provider booking gain motzei-Shabbat support to match
+   master's PR #78? Open since round 109, entangled with #1.
+3. Should a provider booking's synced Google Calendar event description
+   include the guest's phone/notes (currently name only)? Open since
+   round 109/114. Possibly moot — master's payment-view addition to the
+   booking-confirmation response (`#91`) touches the same response shape.
+4. Whether to keep this scheduled sweep running at all. Now 125 rounds;
+   this round's finding is the strongest argument yet for pausing until
+   item 1 is decided — continuing to run the sweep against an
+   increasingly-stale branch spends effort (and file size: now ~465KB)
+   without the schema-level reconciliation that's actually needed.
+   **Recommend pausing this sweep until item 1 is answered.**
+5. `PUT /api/providers/me` has no concurrency guard on `providerProfile`
+   (two tabs/devices racing can silently drop one side's edit). Open
+   since round 121. Now entangled with item 1: master's `payment`/
+   `closedDates` fields on the same sub-schema change the shape of
+   whatever fix would apply here, so this is best decided together with
+   the rebase/close-out call, not separately.
+
+**Sending a push notification this round** — material new development
+(first real master drift in 8 rounds, directly overlapping this branch's
+core files including a shared-schema change) that raises the urgency of
+the already-open rebase-vs-close-out decision.
