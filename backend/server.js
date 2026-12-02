@@ -269,7 +269,7 @@ app.use(cors({
 // body-parser sets req._body = true after raw parsing, so express.json()
 // will skip requests already consumed by express.raw().
 app.use('/api/payments/webhook', express.raw({ type: 'application/json' }));
-app.use('/api/payments/polar-webhook', express.raw({ type: 'application/json' }));
+app.use('/api/payments/paddle', express.raw({ type: '*/*', limit: '256kb' }));
 
 app.use(express.json());
 
@@ -1591,7 +1591,7 @@ app.get('/api/auth/me', async (req, res) => {
         proSource: dbUser.proSource,
         proExpiresAt: dbUser.proExpiresAt,
         lemonCustomerPortalUrl: dbUser.lemonCustomerPortalUrl,
-        customerPortalUrl: dbUser.proSource === 'polar' ? require('./services/polar').polarPortalUrl() : (dbUser.lemonCustomerPortalUrl || null),
+        customerPortalUrl: dbUser.proSource === 'paddle' ? require('./services/paddle').paddleManageLink() : (dbUser.lemonCustomerPortalUrl || null),
         stripeCustomerId: dbUser.stripeCustomerId,
         aiCredits: dbUser.aiCredits,
         createdAt: dbUser.createdAt
@@ -4864,38 +4864,43 @@ app.post('/api/payments/webhook',
 );
 
 /**
- * POST /api/payments/polar-webhook
- * Receives Polar webhooks (Standard Webhooks signature, POLAR_WEBHOOK_SECRET).
- * - order.paid → credit pack, or Pro allowance top-up for subscription orders.
+ * POST /api/payments/paddle
+ * Receives Paddle notifications (Paddle-Signature, PADDLE_WEBHOOK_SECRET).
+ * - transaction.completed → credit pack, or Pro allowance for a subscription payment.
  * - subscription.* → keeps Pro on/off (proExpiresAt).
- * See services/polar.js. Not behind auth: Polar's servers call it.
+ * Events for other sites' products on the same Paddle account are ignored.
+ * See services/paddle.js. Not behind auth: Paddle's servers call it.
  */
-app.post('/api/payments/polar-webhook',
-  express.raw({ type: 'application/json' }),
+app.post('/api/payments/paddle',
+  express.raw({ type: '*/*', limit: '256kb' }),
   async (req, res) => {
-    const secret = process.env.POLAR_WEBHOOK_SECRET?.trim();
-    if (!secret) {
-      console.error('Polar webhook: POLAR_WEBHOOK_SECRET is not configured.');
-      return res.status(500).json({ error: 'Webhook secret not configured' });
+    const secret = process.env.PADDLE_WEBHOOK_SECRET?.trim();
+    if (!secret) return res.status(404).json({ error: 'off' });
+    const paddle = require('./services/paddle');
+    const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    if (!paddle.validSignature(secret, raw, req.get('Paddle-Signature'))) {
+      console.error('Paddle webhook: invalid signature.');
+      return res.status(401).json({ error: 'bad-signature' });
     }
-    const polar = require('./services/polar');
-    if (!polar.verifyPolarWebhook(req.body, req.headers, secret)) {
-      console.error('Polar webhook: invalid signature.');
-      return res.status(403).json({ error: 'Invalid signature' });
+    let body;
+    try {
+      body = JSON.parse(raw.toString('utf8'));
+    } catch (e) {
+      return res.status(400).json({ error: 'bad-json' });
     }
     try {
-      const payload = JSON.parse(Buffer.isBuffer(req.body) ? req.body.toString('utf-8') : String(req.body));
-      const effect = polar.polarEventEffect(payload);
-      if (effect.kind === 'ignore') return res.status(202).json({ received: true });
+      const effect = paddle.paddleEventEffect(body);
+      if (effect.kind === 'ignore') return res.json({ ok: true, result: 'ignored' });
 
-      const userId = polar.polarUserId(payload.data);
+      const { userId, email } = paddle.paddleCustomer(body.data);
       let user = null;
       if (userId && mongoose.Types.ObjectId.isValid(userId)) user = await User.findById(userId);
-      if (!user && effect.subscriptionId) user = await User.findOne({ polarSubscriptionId: effect.subscriptionId });
+      if (!user && effect.subscriptionId) user = await User.findOne({ paddleSubscriptionId: effect.subscriptionId });
+      if (!user && email) user = await User.findOne({ email });
       if (!user) {
-        console.warn(`Polar webhook: user ${userId || '(none)'} not found for ${payload?.type}.`);
-        // 2xx so Polar does not retry forever and disable the endpoint.
-        return res.status(202).json({ received: true, user: 'not found' });
+        console.warn(`Paddle webhook: no user for ${body.event_type} (${userId || email || 'no custom data'}).`);
+        // 200 so Paddle does not keep retrying an event we cannot use.
+        return res.json({ ok: true, result: 'no-user' });
       }
 
       const result = await applyEntitlement({
@@ -4903,15 +4908,15 @@ app.post('/api/payments/polar-webhook',
         ProcessedPaymentEvent,
         user,
         effect,
-        source: effect.kind === 'credits' ? undefined : 'polar',
-        polarSubscriptionId: effect.subscriptionId
+        source: effect.kind === 'credits' ? undefined : 'paddle',
+        paddleSubscriptionId: effect.subscriptionId
       });
-      if (!result.duplicate) console.log(`✅ Polar: ${payload?.type} applied to user ${user._id}.`);
-      return res.status(202).json({ received: true });
+      if (!result.duplicate) console.log(`✅ Paddle: ${body.event_type} applied to user ${user._id}.`);
+      return res.json({ ok: true, result: result.duplicate ? 'duplicate' : effect.kind });
     } catch (err) {
-      console.error('Polar webhook processing failed:', err.message);
-      // 5xx: Polar retries the delivery later.
-      return res.status(500).json({ error: 'Webhook processing failed' });
+      console.error('Paddle webhook processing failed:', err.message);
+      // 5xx: Paddle retries the delivery later.
+      return res.status(500).json({ error: 'processing-failed' });
     }
   }
 );

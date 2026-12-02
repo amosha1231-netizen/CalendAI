@@ -530,9 +530,9 @@ function AppRoutes() {
       if (!res.ok) {
         throw new Error(data.error || (lang === 'he' ? 'שגיאה ביצירת דף התשלום.' : 'Failed to create checkout session.'));
       }
-      if (data.url) {
+      if (data.url || data.paddle) {
         setShowPlans(false);
-        await openCheckout(data.url, { onSuccess: notifyCreditsPurchased, provider: data.provider });
+        await openCheckout(data.url, { onSuccess: notifyCreditsPurchased, provider: data.provider, paddle: data.paddle });
         setCheckoutLoading(false);
       } else {
         throw new Error('Invalid response from server.');

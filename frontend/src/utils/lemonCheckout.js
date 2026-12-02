@@ -1,5 +1,6 @@
 /**
- * Web checkout helper (Polar, or Lemon Squeezy until it is switched off).
+ * Web checkout helper: Paddle (Paddle.js overlay), or Lemon Squeezy until
+ * Paddle is configured on the server.
  *
  * Opens the checkout as an overlay inside CalendAI (Lemon.js), so the user
  * never leaves the app and keeps their login. If Lemon.js cannot load, falls
@@ -79,18 +80,86 @@ export async function readCheckoutResponse(res, lang) {
   };
 }
 
-/**
- * @param {string} url - checkout URL from /api/payments/create-checkout
- * @param {{ onSuccess?: () => void, provider?: string }} [options]
- *   provider: 'polar' opens Polar's hosted checkout as a full page; it sends
- *   the buyer back with ?payment=success. 'lemonsqueezy' (or missing) uses
- *   the Lemon.js overlay.
- */
-export async function openCheckout(url, { onSuccess, provider } = {}) {
-  if (provider && provider !== 'lemonsqueezy') {
+// ── Paddle (Paddle.js overlay) ──────────────────
+
+const PADDLE_JS_URL = 'https://cdn.paddle.com/paddle/v2/paddle.js';
+let paddleLoadPromise = null;
+let paddleSuccessHandler = null;
+
+function loadPaddleJs(config) {
+  if (paddleLoadPromise) return paddleLoadPromise;
+  paddleLoadPromise = new Promise((resolve, reject) => {
     try {
-      if (typeof window !== 'undefined') window.location.href = url;
-    } catch (e) {}
+      if (typeof window === 'undefined' || typeof document === 'undefined') {
+        reject(new Error('No browser environment'));
+        return;
+      }
+      const script = document.createElement('script');
+      script.src = PADDLE_JS_URL;
+      script.async = true;
+      const timer = setTimeout(() => reject(new Error('Paddle.js load timeout')), 10000);
+      script.onload = () => {
+        clearTimeout(timer);
+        try {
+          if (config.sandbox) window.Paddle.Environment.set('sandbox');
+          window.Paddle.Initialize({
+            token: config.token,
+            eventCallback: (event) => {
+              try {
+                if (event && event.name === 'checkout.completed' && paddleSuccessHandler) paddleSuccessHandler();
+              } catch (e) {}
+            }
+          });
+          resolve(window.Paddle);
+        } catch (err) {
+          reject(err);
+        }
+      };
+      script.onerror = () => {
+        clearTimeout(timer);
+        reject(new Error('Paddle.js failed to load'));
+      };
+      document.head.appendChild(script);
+    } catch (e) {
+      reject(e);
+    }
+  }).catch((err) => {
+    paddleLoadPromise = null; // allow a retry next time
+    throw err;
+  });
+  return paddleLoadPromise;
+}
+
+/**
+ * Opens Paddle's overlay checkout. `paddle` comes from
+ * /api/payments/create-checkout: { token, sandbox, priceId, email, customData, successUrl }.
+ * The CalendAI user id travels in customData so the webhook credits this account.
+ */
+export async function openPaddleCheckout(paddle, { onSuccess } = {}) {
+  const Paddle = await loadPaddleJs(paddle);
+  paddleSuccessHandler = onSuccess || null;
+  Paddle.Checkout.open({
+    items: [{ priceId: paddle.priceId, quantity: 1 }],
+    customer: paddle.email ? { email: paddle.email } : undefined,
+    customData: paddle.customData,
+    settings: {
+      displayMode: 'overlay',
+      successUrl: paddle.successUrl || undefined
+    }
+  });
+}
+
+// ── Lemon Squeezy (Lemon.js overlay) ─────────────
+
+/**
+ * @param {string} url - Lemon Squeezy checkout URL from /api/payments/create-checkout
+ * @param {{ onSuccess?: () => void, provider?: string, paddle?: object }} [options]
+ *   provider 'paddle' opens the Paddle.js overlay with `paddle`;
+ *   'lemonsqueezy' (or missing) opens `url` with the Lemon.js overlay.
+ */
+export async function openCheckout(url, { onSuccess, provider, paddle } = {}) {
+  if (provider === 'paddle' && paddle) {
+    await openPaddleCheckout(paddle, { onSuccess });
     return;
   }
   try {

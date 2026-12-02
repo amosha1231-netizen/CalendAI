@@ -31,8 +31,8 @@ const userSchema = new mongoose.Schema({
   microsoftRefreshToken: { type: String },
   isPro: { type: Boolean, default: false }, // mirror of proExpiresAt > now; read through isProActive()
   proExpiresAt: { type: Date }, // Pro is active until this time (see services/subscriptions.js)
-  proSource: { type: String }, // 'polar' | 'lemonsqueezy' | 'app_store' | 'play_store'
-  polarSubscriptionId: { type: String, index: true, sparse: true },
+  proSource: { type: String }, // 'paddle' | 'lemonsqueezy' | 'app_store' | 'play_store'
+  paddleSubscriptionId: { type: String, index: true, sparse: true },
   lemonSubscriptionId: { type: String, index: true, sparse: true },
   lemonCustomerPortalUrl: { type: String },
   stripeCustomerId: { type: String },

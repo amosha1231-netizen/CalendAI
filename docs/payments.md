@@ -31,8 +31,8 @@ Accounts created before the pricing change got a 100-point gift instead of 300.
 
 | Where | How | Backend entry point |
 |---|---|---|
-| Website | Polar checkout (`product: 'pro'` or `'credits'`) | `POST /api/payments/polar-webhook` |
-| Website (until Polar is set) | Lemon Squeezy checkout | `POST /api/payments/webhook` |
+| Website | Paddle overlay checkout (`product: 'pro'` or `'credits'`) | `POST /api/payments/paddle` |
+| Website (until Paddle is set) | Lemon Squeezy checkout | `POST /api/payments/webhook` |
 | iOS app | Apple in-app purchase through RevenueCat | `POST /api/payments/revenuecat-webhook` |
 | Android app | Google Play Billing through RevenueCat | `POST /api/payments/revenuecat-webhook` |
 
@@ -44,27 +44,43 @@ webhook event (`ProcessedPaymentEvent`).
 Store rules: inside the native apps never show the web price, the web
 checkout, or a link to it. A user who paid on the web is simply Pro in the app.
 
-## Polar (website)
+## Paddle (website)
 
-Lemon Squeezy stops processing payments on 2027-03-31, so the website moves to
-Polar (polar.sh), also a merchant of record: it issues receipts and pays VAT /
-sales tax in every country, and pays out to the bank in one transfer.
-Code: `backend/services/polar.js`. Each product switches to Polar as soon as
-its env vars are set; until then it is still sold through Lemon Squeezy.
+Lemon Squeezy stops processing payments on 2027-03-31. Stripe does not support
+Israeli businesses, so the website moves to Paddle Billing, a merchant of
+record (receipts, VAT / sales tax, payout to an Israeli bank). It is the same
+Paddle account PausePlay uses; code follows PausePlay's `server/src/paddle.js`.
+Code: `backend/services/paddle.js`, `frontend/src/utils/lemonCheckout.js`
+(`openPaddleCheckout`). Each product switches to Paddle as soon as its price
+id and the client token are set; until then it is still sold through Lemon.
 
-1. In Polar create two products in ILS: **Pro** (monthly subscription, ₪29)
-   and **credit pack** (one-time, e.g. ₪19.90).
-2. Settings → Developers: create an organization access token.
-3. Settings → Webhooks: add `https://calendai-backend-dfmi.onrender.com/api/payments/polar-webhook`,
-   format Raw, events `order.paid`, `subscription.created`, `subscription.active`,
-   `subscription.updated`, `subscription.canceled`, `subscription.uncanceled`,
-   `subscription.revoked`.
-4. Render env: `POLAR_ACCESS_TOKEN`, `POLAR_PRO_PRODUCT_ID`,
-   `POLAR_CREDITS_PRODUCT_ID`, `POLAR_WEBHOOK_SECRET`, `POLAR_ORG_SLUG`
-   (for the "manage subscription" link), and `POLAR_SERVER=sandbox` while
-   testing with sandbox.polar.sh (sandbox tokens and products are separate).
+In Paddle (Catalog):
+1. Product **CalendAI Pro** with a monthly price (₪29, billing cycle 1 month).
+2. Product **CalendAI credit pack** with a one-time price (no billing cycle).
+3. Checkout → Website approval: add `www.calendai.org` (and the Render URL
+   if the site is also opened there).
+4. Developer tools → Notifications: a new destination for CalendAI,
+   URL `https://calendai-backend-dfmi.onrender.com/api/payments/paddle`, events
+   `transaction.completed`, `subscription.created`, `subscription.activated`,
+   `subscription.updated`, `subscription.resumed`, `subscription.past_due`,
+   `subscription.paused`, `subscription.canceled`.
+   Events for PausePlay's products reach it too and are ignored by price id.
 
-Test card in the sandbox: 4242 4242 4242 4242, any future date and CVC.
+Render env (backend `calendai-backend`):
+
+| Variable | Value | Secret |
+|---|---|---|
+| `PADDLE_CLIENT_TOKEN` | client-side token (`test_…` sandbox, `live_…` live) | public, but paste it yourself |
+| `PADDLE_PRICE_PRO` | `pri_…` of the monthly Pro price | no |
+| `PADDLE_PRICE_CREDITS` | `pri_…` of the credit pack price | no |
+| `PADDLE_WEBHOOK_SECRET` | secret key of the CalendAI notification destination | yes |
+| `PADDLE_API_KEY` | optional, API key with read access to prices, so the packages screen shows the price | yes |
+| `PAYMENT_MANAGE_LINK` | optional, Paddle customer portal link for "manage subscription" | no |
+
+The sandbox (sandbox-vendors.paddle.com) has its own token, prices and
+destination secret; switch all of them together when going live.
+Refunds are made in Paddle (Transactions → refund); credits already granted
+are not taken back automatically.
 
 ## Lemon Squeezy (website, until 2027-03-31)
 

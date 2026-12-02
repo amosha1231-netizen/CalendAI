@@ -10,7 +10,7 @@ const {
   isProActive,
   lemonProVariantId
 } = require('../services/subscriptions');
-const polar = require('../services/polar');
+const paddle = require('../services/paddle');
 
 /** CalendAI user id from the Bearer JWT, or null. */
 function userIdFromBearer(req) {
@@ -42,8 +42,9 @@ router.get('/plans', async (req, res) => {
 
 /**
  * POST /api/payments/create-checkout
- * Creates a checkout session: Polar when configured (services/polar.js),
- * otherwise Lemon Squeezy. Responds { url, provider }.
+ * Starts a checkout: Paddle when configured (services/paddle.js) →
+ * { provider: 'paddle', paddle: {...} } for the Paddle.js overlay;
+ * otherwise Lemon Squeezy → { provider: 'lemonsqueezy', url }.
  * Body: { lang, product: 'pro' | 'credits' }. 'pro' is the monthly
  * subscription (LEMON_SQUEEZY_PRO_VARIANT_ID); 'credits' is the one-time
  * 100-credit pack (LEMON_SQUEEZY_VARIANT_ID).
@@ -86,21 +87,28 @@ router.post('/create-checkout', async (req, res) => {
     const product = req.body?.product === 'pro' ? 'pro' : 'credits';
     const successUrl = `${req.app.get('frontendUrl') || ''}/?payment=success`;
 
-    // ── Polar (replaces Lemon Squeezy, which stops on 2027-03-31) ──
+    // ── Paddle (replaces Lemon Squeezy, which stops on 2027-03-31) ──
     // Used as soon as its env vars are set; until then Lemon keeps selling.
-    if (polar.isPolarEnabled(product)) {
+    // Paddle's checkout opens in the browser (Paddle.js overlay), so the
+    // server only hands over the public token, the price and the custom data.
+    const paddleCfg = paddle.paddleConfig();
+    const paddlePrice = paddle.paddlePriceFor(product);
+    if (paddleCfg && paddlePrice) {
+      let email = null;
       try {
-        let email = null;
-        try {
-          if (mongoose.Types.ObjectId.isValid(userId)) email = (await User.findById(userId).select('email').lean())?.email || null;
-        } catch (e) {}
-        const checkout = await polar.createPolarCheckout({ product, userId, email, successUrl, lang: req.body?.lang || 'he' });
-        console.log(`✅ Polar checkout created for user ${userId} (${product})`);
-        return res.json({ url: checkout.url, provider: 'polar' });
-      } catch (err) {
-        console.error('Polar checkout error:', err.message);
-        return res.status(502).json({ error: msg('לא הצלחנו לפתוח את דף התשלום. נסה שוב בעוד רגע.', 'Could not open the payment page. Please try again in a moment.') + ` (${err.message})` });
-      }
+        if (mongoose.Types.ObjectId.isValid(userId)) email = (await User.findById(userId).select('email').lean())?.email || null;
+      } catch (e) {}
+      return res.json({
+        provider: 'paddle',
+        paddle: {
+          token: paddleCfg.token,
+          sandbox: paddleCfg.sandbox,
+          priceId: paddlePrice,
+          email,
+          customData: { userId: String(userId), ...(email ? { email } : {}), product },
+          successUrl
+        }
+      });
     }
 
     // ── Lemon Squeezy API Key check ──

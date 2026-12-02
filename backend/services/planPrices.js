@@ -3,7 +3,7 @@
 // so the screen can never show a different price from the payment page.
 const pricing = require('../config/pricing');
 const { lemonProVariantId } = require('./subscriptions');
-const polar = require('./polar');
+const paddle = require('./paddle');
 
 const CACHE_MS = 60 * 60 * 1000;
 const cache = new Map(); // variantId -> { at, value }
@@ -39,11 +39,11 @@ async function fetchVariantPrice(variantId, { fetchImpl = fetch, apiKey = proces
 // About how many points one AI request uses (real cost × 3, measured Nov 2026).
 const POINTS_PER_ACTION = 12;
 
-async function cachedPolarPrice(productId, { fetchImpl = fetch, now = Date.now() } = {}) {
-  const key = `polar:${productId}`;
+async function cachedPaddlePrice(priceId, { fetchImpl = fetch, now = Date.now() } = {}) {
+  const key = `paddle:${priceId}`;
   const hit = cache.get(key);
   if (hit && now - hit.at < CACHE_MS) return hit.value;
-  const value = await polar.fetchPolarProductPrice(productId, { fetchImpl });
+  const value = await paddle.fetchPaddlePrice(priceId, { fetchImpl });
   cache.set(key, { at: now, value });
   return value;
 }
@@ -51,13 +51,13 @@ async function cachedPolarPrice(productId, { fetchImpl = fetch, now = Date.now()
 async function getPlans(opts = {}) {
   const currency = (process.env.LEMON_SQUEEZY_CURRENCY || 'ILS').trim().toUpperCase();
   const proVariant = lemonProVariantId();
-  // Each product is sold by Polar once it is configured there, else by Lemon.
-  const polarPro = polar.isPolarEnabled('pro');
-  const polarPack = polar.isPolarEnabled('credits');
+  // Each product is sold by Paddle once it is configured there, else by Lemon.
+  const paddlePro = paddle.paddlePriceFor('pro');
+  const paddlePack = paddle.paddlePriceFor('credits');
   const [pro, pack] = await Promise.all([
-    polarPro ? cachedPolarPrice(polar.polarProductId('pro'), opts)
+    paddlePro ? cachedPaddlePrice(paddlePro, opts)
       : proVariant ? fetchVariantPrice(proVariant, opts) : Promise.resolve(null),
-    polarPack ? cachedPolarPrice(polar.polarProductId('credits'), opts) : fetchVariantPrice(creditsVariantId(), opts)
+    paddlePack ? cachedPaddlePrice(paddlePack, opts) : fetchVariantPrice(creditsVariantId(), opts)
   ]);
   const actions = points => Math.floor(points / POINTS_PER_ACTION);
   return {
@@ -67,7 +67,7 @@ async function getPlans(opts = {}) {
     plans: [
       {
         id: 'pro',
-        available: polarPro || !!proVariant,
+        available: !!paddlePro || !!proVariant,
         points: pricing.proMonthlyPoints,
         actions: actions(pricing.proMonthlyPoints),
         price: pro ? pro.amount : null,

@@ -13,7 +13,7 @@ const en = {
   back: 'Back to CalendAI',
   rights: 'All rights reserved.',
   title: 'Terms of Service',
-  updated: 'Last updated: November 29, 2026',
+  updated: 'Last updated: December 2, 2026',
   intro: [
     'Welcome to **CalendAI** ("the App", "the Service", "we", "our", or "us"), an AI scheduling assistant operated from Israel. These Terms of Service ("Terms") apply to the website www.calendai.org, the CalendAI apps for Android and iOS, and every feature they offer.',
     'By creating an account, signing in, or otherwise using the Service, you agree to these Terms and to our [Privacy Policy](/privacy). If you do not agree, please do not use the Service.'
@@ -96,7 +96,7 @@ const en = {
         { p: 'Basic use of CalendAI is free. Some features and higher AI usage require a paid **Pro** subscription or AI credits. The price, the billing period, and what is included are shown to you before you pay. Prices shown in Israeli shekels include VAT where it applies.' },
         { ul: [
           '**Automatic renewal:** a Pro subscription renews automatically at the end of each billing period, and you are charged for the next period, until you cancel.',
-          '**On the website,** payments are processed by Lemon Squeezy, which acts as the seller of record and issues the receipt or invoice. Its terms also apply to the purchase.',
+          '**On the website,** payments are processed by Paddle.com, which acts as the merchant of record (the seller of record) and issues the receipt or invoice. Paddle\'s buyer terms also apply to the purchase. Some earlier website purchases were processed by Lemon Squeezy on the same basis.',
           '**In the Android or iOS app,** purchases are made through Google Play or the Apple App Store and are subject to their terms. On iOS, the [Apple Standard EULA](https://www.apple.com/legal/internet-services/itunes/dev/stdeula/) also applies.',
           '**AI credits** are a usage allowance inside the App. They have no cash value, cannot be transferred or exchanged for money, and expire when your account is deleted. The monthly Pro allowance does not roll over.',
           '**Price changes:** we may change prices. A new price will apply to an existing subscription only from the next renewal after we notify you in advance, and you may cancel before it takes effect.'
@@ -160,7 +160,7 @@ const en = {
     {
       id: 'third-parties', icon: ExternalLink, color: 'text-indigo-500', title: 'Third-Party Services',
       blocks: [
-        { p: 'CalendAI works with services run by other companies, including Google, Microsoft, Anthropic, Lemon Squeezy, RevenueCat, Apple, and Google Play. Your use of those services is also subject to their own terms and privacy policies. We are not responsible for services we do not control, including their availability.' }
+        { p: 'CalendAI works with services run by other companies, including Google, Microsoft, Anthropic, Paddle, Lemon Squeezy, RevenueCat, Apple, and Google Play. Your use of those services is also subject to their own terms and privacy policies. We are not responsible for services we do not control, including their availability.' }
       ]
     },
     {
@@ -225,7 +225,7 @@ const he = {
   back: 'חזרה ל-CalendAI',
   rights: 'כל הזכויות שמורות.',
   title: 'תנאי שימוש',
-  updated: 'עודכן לאחרונה: 29 בנובמבר 2026',
+  updated: 'עודכן לאחרונה: 2 בדצמבר 2026',
   intro: [
     'ברוכים הבאים ל-**CalendAI** ("האפליקציה", "השירות", "אנחנו"), עוזר תזמון מבוסס בינה מלאכותית המופעל מישראל. תנאי שימוש אלה ("התנאים") חלים על האתר www.calendai.org, על אפליקציות CalendAI ל-Android ול-iOS ועל כל השירותים הניתנים בהם.',
     'ביצירת חשבון, בהתחברות או בכל שימוש אחר בשירות, אתם מסכימים לתנאים אלה ול[מדיניות הפרטיות](/privacy). אם אינכם מסכימים, אנא אל תשתמשו בשירות. התנאים מנוסחים בלשון רבים מטעמי נוחות, ומתייחסים לכל המגדרים.'
@@ -308,7 +308,7 @@ const he = {
         { p: 'השימוש הבסיסי ב-CalendAI הוא בחינם. חלק מהפיצ\'רים ושימוש מוגבר ב-AI דורשים מנוי **Pro** בתשלום או קרדיטים ל-AI. המחיר, תקופת החיוב ומה שכלול בהם מוצגים לכם לפני התשלום. מחירים בשקלים כוללים מע"מ, כשהוא חל.' },
         { ul: [
           '**חידוש אוטומטי:** מנוי Pro מתחדש אוטומטית בסוף כל תקופת חיוב, ואתם מחויבים על התקופה הבאה, עד שתבטלו.',
-          '**באתר,** התשלומים מעובדים על ידי Lemon Squeezy, שפועלת כמוכרת הרשומה (Merchant of Record) ומנפיקה את הקבלה או החשבונית. גם התנאים שלה חלים על הרכישה.',
+          '**באתר,** התשלומים מעובדים על ידי Paddle.com, שפועלת כמוכרת הרשומה (Merchant of Record) ומנפיקה את הקבלה או החשבונית. גם תנאי הקונה של Paddle חלים על הרכישה. חלק מהרכישות הקודמות באתר עובדו על ידי Lemon Squeezy באותו אופן.',
           '**באפליקציה ל-Android או ל-iOS,** הרכישה נעשית דרך Google Play או Apple App Store ובכפוף לתנאים שלהן. ב-iOS חל גם [הסכם הרישיון הסטנדרטי של Apple (EULA)](https://www.apple.com/legal/internet-services/itunes/dev/stdeula/).',
           '**קרדיטים ל-AI** הם מכסת שימוש בתוך האפליקציה. אין להם ערך כספי, אי אפשר להעביר אותם או להמיר אותם לכסף, והם פוקעים כשהחשבון נמחק. המכסה החודשית של Pro אינה נצברת לחודש הבא.',
           '**שינוי מחיר:** אנחנו רשאים לשנות מחירים. מחיר חדש יחול על מנוי קיים רק מהחידוש הבא אחרי שהודענו לכם מראש, ותוכלו לבטל לפני שהוא נכנס לתוקף.'
@@ -372,7 +372,7 @@ const he = {
     {
       id: 'third-parties', icon: ExternalLink, color: 'text-indigo-500', title: 'שירותי צד שלישי',
       blocks: [
-        { p: 'CalendAI עובדת עם שירותים של חברות אחרות, כולל Google, Microsoft, Anthropic, Lemon Squeezy, RevenueCat, Apple ו-Google Play. השימוש בשירותים אלה כפוף גם לתנאים ולמדיניות הפרטיות שלהם. איננו אחראים לשירותים שאינם בשליטתנו, כולל לזמינותם.' }
+        { p: 'CalendAI עובדת עם שירותים של חברות אחרות, כולל Google, Microsoft, Anthropic, Paddle, Lemon Squeezy, RevenueCat, Apple ו-Google Play. השימוש בשירותים אלה כפוף גם לתנאים ולמדיניות הפרטיות שלהם. איננו אחראים לשירותים שאינם בשליטתנו, כולל לזמינותם.' }
       ]
     },
     {
