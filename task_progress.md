@@ -102,6 +102,30 @@ round is one `git log`/`git show` away if it's ever needed.
 
 ## Latest run notes
 
+### Round 131 (2026-12-02): fast verify-only check, no drift
+
+Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
+(frontend): clean. `node --test` (backend): 321 tests, 305 pass, 16 fail —
+confirmed by exact test name to be the same documented `mongodb-memory-server`
+set as every round since round 129 (credit concurrency, mutual/provider
+booking-claim races, cancel/rollback races, owner-refill tests).
+`test/accountRoutes.test.js` was not among this run's failures. `node --check`
+on all 9 in-scope backend non-JSX files plus `server.js`: clean. Confirmed
+the 5 original scope items are still present in the code (`multer` +
+`parseImageWithVision` + `/api/parse-image` in `backend/server.js`/
+`aiService.js`, `setInputText("")` in `frontend/src/App.jsx`).
+
+Drift check: `git fetch origin master` — still `28f1406`, unchanged since
+round 125 (6 rounds now). `gh api .../pulls?state=all` — 100 PRs total, none
+with `base.ref == wip/mutual-provider-booking`. Items 1-4 are unchanged and
+still open, still blocked on the same human decision (rebase vs. close-out).
+
+Per item 4, continued the reduced verify-only cadence — same reasoning as
+rounds 126-130.
+
+No push notification this round: pure re-confirmation, no new finding, no
+drift, no regression since round 125's already-sent escalation.
+
 ### Round 130 (2026-12-02): fast verify-only check, no drift
 
 Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
