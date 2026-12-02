@@ -25,6 +25,7 @@ const {
 } = mutualAvailability;
 const { google } = require('googleapis');
 const business = require('../services/providerBusiness');
+const hoursCommand = require('../services/businessHoursCommand');
 const { notifyUser } = require('../services/userNotify');
 
 const VALID_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -165,9 +166,15 @@ async function computeAvailableSlots(req, provider, service, dateStr) {
   const dayName = dayNameFromDateStr(dateStr);
 
   if (dayName === 'Saturday') return { dayName, slots: [] }; // Shabbat — no bookable availability
-  if (business.isClosedOn(provider.providerProfile, dateStr)) return { dayName, slots: [] }; // day off
 
-  const rows = (provider.providerProfile?.availability || []).filter(r => r.day === dayName);
+  // The weekly hours for this weekday (none on a day the business marked
+  // closed) plus any one-off hours the owner opened on this exact date. A
+  // closed day can still have one-off hours: "close Thursday", then "open
+  // Thursday 16-19" means only 16-19.
+  const weeklyRows = business.isClosedOn(provider.providerProfile, dateStr)
+    ? []
+    : (provider.providerProfile?.availability || []).filter(r => r.day === dayName);
+  const rows = [...weeklyRows, ...hoursCommand.extraHoursOn(provider.providerProfile, dateStr)];
   if (!rows.length) return { dayName, slots: [] };
 
   // Merge overlapping/adjacent availability rows for this day first (a
@@ -300,7 +307,7 @@ router.put('/me', async (req, res) => {
     if (!userId) return res.status(401).json({ error: 'עליך להתחבר.' });
 
     const { enabled, businessName, bio, category, locationId, services, availability,
-      slug, phone, address, minNoticeMinutes, maxDaysAhead, payment, closedDates } = req.body;
+      slug, phone, address, minNoticeMinutes, maxDaysAhead, payment, closedDates, extraHours } = req.body;
 
     let paymentSettings;
     if (payment !== undefined) {
@@ -383,6 +390,13 @@ router.put('/me', async (req, res) => {
       if (!cleaned) return res.status(400).json({ error: 'רשימת ימי חופש לא תקינה.' });
       update['providerProfile.closedDates'] = cleaned;
     }
+    if (extraHours !== undefined) {
+      const current = await User.findById(userId).select('providerProfile.locationId').lean();
+      const today = todayIsoInTimeZone(getLocationTimeZone(locationId || current?.providerProfile?.locationId));
+      const cleanedExtra = hoursCommand.normalizeExtraHours(extraHours, today, req.app.get('timeToMinutes'));
+      if (!cleanedExtra) return res.status(400).json({ error: 'רשימת השעות המיוחדות לא תקינה.' });
+      update['providerProfile.extraHours'] = cleanedExtra;
+    }
     if (requestedSlug) {
       const taken = await User.exists({ _id: { $ne: userId }, 'providerProfile.slug': requestedSlug });
       if (taken) return res.status(409).json({ error: 'הכתובת הזו כבר תפוסה. נסה אחרת.', code: 'slug_taken' });
@@ -426,6 +440,51 @@ router.put('/me', async (req, res) => {
   } catch (err) {
     console.error('Update provider profile error:', err);
     res.status(500).json({ error: 'שגיאה בשמירת פרופיל הנותן שירות.' });
+  }
+});
+
+// ──────────────────────────────────────────────
+// POST /api/providers/me/hours-change — save a booking-hours change the owner
+// confirmed in the AI chat ("פתח לי את מחר 16-19").
+// Body: { action: 'open'|'openWeekly'|'close', date?, day?, start?, end? } (24h "HH:mm")
+// ──────────────────────────────────────────────
+router.post('/me/hours-change', async (req, res) => {
+  try {
+    const userId = getUserId(req);
+    if (!userId) return res.status(401).json({ error: 'עליך להתחבר.' });
+    const user = await User.findById(userId).select('providerProfile').lean();
+    if (!user) return res.status(404).json({ error: 'משתמש לא נמצא.' });
+    const profile = user.providerProfile || {};
+    if (!hoursCommand.hasBusiness(profile)) {
+      return res.status(400).json({ error: 'עוד אין לך עסק. אפשר לפתוח אחד ב"העסק שלי".' });
+    }
+    const body = req.body || {};
+    const change = {
+      action: body.action,
+      date: typeof body.date === 'string' ? body.date : undefined,
+      day: typeof body.day === 'string' ? body.day : undefined,
+      start: typeof body.start === 'string' ? body.start : undefined,
+      end: typeof body.end === 'string' ? body.end : undefined
+    };
+    const todayIso = todayIsoInTimeZone(getLocationTimeZone(profile.locationId));
+    const result = hoursCommand.applyHoursChange(profile, change, {
+      todayIso,
+      timeToMinutes: req.app.get('timeToMinutes'),
+      toTime12: minutesToTime12
+    });
+    if (result.error) return res.status(400).json({ error: result.error });
+    const update = {};
+    for (const [field, value] of Object.entries(result.set)) update[`providerProfile.${field}`] = value;
+    const saved = await User.findByIdAndUpdate(userId, { $set: update }, { new: true }).select('providerProfile').lean();
+    res.json({
+      ok: true,
+      message: hoursCommand.doneMessageHe(change),
+      slug: saved?.providerProfile?.slug || null,
+      providerProfile: saved?.providerProfile || null
+    });
+  } catch (err) {
+    console.error('Provider hours change error:', err);
+    res.status(500).json({ error: 'שגיאה בשמירת השעות.' });
   }
 });
 
@@ -782,7 +841,7 @@ router.get('/:id/first-available', availabilityLimiter, async (req, res) => {
       const date = business.addDaysIso(from, i);
       if (business.daysBetweenIso(today, date) > lastOffset) break;
       // Skip days the business never works without asking Google about them.
-      if (!workDays.has(dayNameFromDateStr(date))) continue;
+      if (!workDays.has(dayNameFromDateStr(date)) && !hoursCommand.extraHoursOn(provider.providerProfile, date).length) continue;
       const { dayName, slots } = await computeAvailableSlots(req, provider, service, date);
       if (slots.length) return res.json({ ok: true, date, day: dayName, slots });
     }

@@ -22,6 +22,7 @@ import ManualEventForm from "./components/ManualEventForm";
 import SendInvite from "./components/SendInvite";
 import HistoryModal from "./components/HistoryModal";
 import ParsePreviewCard, { toPreviewItem } from "./components/ParsePreviewCard";
+import BusinessHoursChatCard from "./components/BusinessHoursChatCard";
 import PublicGoals from "./components/PublicGoals";
 import ChallengeCommunity from "./components/ChallengeCommunity";
 import DailyJournal from "./components/DailyJournal";
@@ -258,6 +259,8 @@ function AppRoutes() {
   const [conflicts, setConflicts] = useState([]);
   // What the AI understood from the last chat request, awaiting the user's OK.
   const [parsePreview, setParsePreview] = useState(null);
+  // A business owner's "פתח לי את מחר 16-19": the confirm card (BusinessHoursChatCard).
+  const [hoursCard, setHoursCard] = useState(null);
   const [previewSaving, setPreviewSaving] = useState(false);
 
   // Voice-to-Text State
@@ -592,6 +595,7 @@ function AppRoutes() {
   const [showProviderBooking, setShowProviderBooking] = useState(false);
   const [selectedProviderId, setSelectedProviderId] = useState(null);
   const [showProviderProfileEditor, setShowProviderProfileEditor] = useState(false);
+  const [providerEditorTab, setProviderEditorTab] = useState(null);
   const [showExpenses, setShowExpenses] = useState(false);
   const [expensePrefill, setExpensePrefill] = useState(null);
   const [expenseSuggestions, setExpenseSuggestions] = useState([]);
@@ -1320,6 +1324,7 @@ function AppRoutes() {
     setError("");
     setSuccess("");
     setParsePreview(null);
+    setHoursCard(null);
     const startedAt = Date.now();
     let stage = 'send';
     let httpStatus = '';
@@ -1381,6 +1386,14 @@ function AppRoutes() {
       const data = await res.json();
       stage = 'show';
       applyCreditsFromResponse(data);
+      if (data.businessHours) {
+        // Opening/closing the business's booking hours: confirm on a card.
+        if (data.businessHours.action === 'ask') restoreInput();
+        else clearInputDraft();
+        setConflicts([]);
+        setHoursCard({ change: data.businessHours, text: submittedText, slug: data.slug || null });
+        return;
+      }
       if (!data.preview) {
         // Server without preview support saved directly.
         clearInputDraft();
@@ -2483,6 +2496,18 @@ function AppRoutes() {
               />
             )}
 
+            {hoursCard && (
+              <BusinessHoursChatCard
+                card={hoursCard}
+                onChange={setHoursCard}
+                onClose={() => setHoursCard(null)}
+                onOpenBusiness={() => { setProviderEditorTab('hours'); setShowProviderProfileEditor(true); }}
+                apiBase={API_BASE}
+                getAuthHeaders={getAuthHeaders}
+                lang={lang}
+              />
+            )}
+
             {conflicts.length > 0 && (
               <div className="mt-3 space-y-3">
                 {conflicts.map((c, idx) => (
@@ -3311,8 +3336,9 @@ function AppRoutes() {
           <ProviderProfileEditor
             lang={lang}
             user={user}
-            onClose={() => setShowProviderProfileEditor(false)}
+            onClose={() => { setShowProviderProfileEditor(false); setProviderEditorTab(null); }}
             onBookingCancelled={fetchSchedule}
+            initialTab={providerEditorTab || undefined}
           />
         </Suspense>
       )}

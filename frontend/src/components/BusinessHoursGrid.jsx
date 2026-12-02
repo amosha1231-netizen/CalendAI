@@ -250,3 +250,65 @@ export function ClosedDatesEditor({ lang, dates, onChange, disabled }) {
     </div>
   );
 }
+
+// One-off hours on a date, on top of the weekly hours (also what the AI chat
+// adds for "פתח לי את מחר 16-19"). Rows are { date, startTime, endTime } with
+// the server's "04:00 PM" times.
+export function ExtraHoursEditor({ lang, rows, onChange, disabled }) {
+  const he = lang === "he";
+  const today = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; })();
+  const [date, setDate] = useState("");
+  const [from, setFrom] = useState("16:00");
+  const [to, setTo] = useState("19:00");
+  const toMin24 = (s) => { const m = String(s || "").match(/^(\d{1,2}):(\d{2})$/); return m ? +m[1] * 60 + +m[2] : null; };
+  const isShabbat = (iso) => { const [y, m, d] = iso.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d)).getUTCDay() === 6; };
+  const add = () => {
+    const s = toMin24(from);
+    const e = toMin24(to);
+    if (!date || date < today || isShabbat(date) || s === null || e === null || e <= s) return;
+    const next = [...rows, { date, startTime: toTime12(s), endTime: toTime12(e) }]
+      .sort((a, b) => (a.date === b.date ? (toMinutes(a.startTime) ?? 0) - (toMinutes(b.startTime) ?? 0) : a.date < b.date ? -1 : 1));
+    onChange(next);
+    setDate("");
+  };
+  const label = (iso) => {
+    const [y, m, d] = iso.split("-").map(Number);
+    try {
+      return new Date(y, m - 1, d).toLocaleDateString(he ? "he-IL" : "en-US", { weekday: "short", day: "numeric", month: "numeric" });
+    } catch (e) { return iso; }
+  };
+  const upcoming = rows.filter(r => r.date >= today);
+  const inputClass = "min-w-0 px-2 py-2 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white";
+  return (
+    <div className="rounded-xl border border-gray-200 dark:border-gray-700 p-3 space-y-2">
+      <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100 flex items-center gap-1.5">
+        <Plus className="w-4 h-4 text-emerald-600" />{he ? "שעות מיוחדות בתאריך" : "Extra hours on a date"}
+      </h3>
+      <p className="text-xs text-gray-500 dark:text-gray-400">
+        {he ? "פתיחה חד-פעמית, בנוסף לשעות הקבועות. אפשר גם לכתוב לעוזר: \"פתח לי את מחר 16-19\"." : "One-off opening on top of the weekly hours. You can also tell the assistant: \"open tomorrow 4-7pm\"."}
+      </p>
+      <input type="date" min={today} value={date} onChange={(e) => setDate(e.target.value)} disabled={disabled} className={`${inputClass} w-full`} aria-label={he ? "תאריך" : "Date"} />
+      <div className="flex gap-2">
+        <input type="time" step="1800" value={from} onChange={(e) => setFrom(e.target.value)} disabled={disabled} className={`${inputClass} flex-1`} aria-label={he ? "משעה" : "From"} />
+        <input type="time" step="1800" value={to} onChange={(e) => setTo(e.target.value)} disabled={disabled} className={`${inputClass} flex-1`} aria-label={he ? "עד שעה" : "To"} />
+        <button type="button" onClick={add} disabled={disabled || !date}
+          className="shrink-0 px-3 py-2 rounded-xl bg-emerald-50 text-emerald-700 text-sm font-semibold inline-flex items-center gap-1 disabled:opacity-50">
+          <Plus className="w-4 h-4" />{he ? "פתח" : "Open"}
+        </button>
+      </div>
+      {upcoming.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {upcoming.map((r, i) => (
+            <span key={`${r.date}-${r.startTime}-${i}`} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-900/30 text-emerald-800 dark:text-emerald-200 text-xs font-medium">
+              <span>{label(r.date)}</span>
+              <span dir="ltr">{clock(toMinutes(r.startTime))}–{clock(toMinutes(r.endTime))}</span>
+              <button type="button" onClick={() => onChange(rows.filter(x => x !== r))} disabled={disabled} aria-label={he ? "להסיר" : "Remove"}>
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
