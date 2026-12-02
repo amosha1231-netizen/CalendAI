@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from 
 import { motion } from "framer-motion";
 import { BrowserRouter } from "react-router-dom";
 import { AuthProvider, useAuth } from "./context/AuthContext";
-import { Calendar, Send, Clock, AlertCircle, LogIn, LogOut, User, Trash2, CalendarDays, Sparkles, Loader2, AlertTriangle, Wand2, X, MapPin, Shield, Filter, Moon, Edit3, Check, ChevronLeft, ChevronRight, Sun, Bell, BellRing, CalendarCheck, RotateCcw, Share2, Download, Eye, EyeOff, ExternalLink, Copy, Mail, Mic, MicOff, Home, Zap, ChevronDown, ChevronUp, FileText, Layout, Trophy, Image, Upload, Search, CalendarPlus, BookOpen, Users, ListChecks, LayoutGrid, AlarmClock, Wallet, BarChart3, CheckSquare, GraduationCap } from "lucide-react";
+import { Calendar, Send, Clock, AlertCircle, LogIn, LogOut, User, Trash2, CalendarDays, Sparkles, Loader2, AlertTriangle, Wand2, X, MapPin, Shield, Filter, Moon, Edit3, Check, ChevronLeft, ChevronRight, Sun, Bell, BellRing, CalendarCheck, RotateCcw, Share2, Download, Eye, EyeOff, ExternalLink, Copy, Mail, Mic, MicOff, Home, Zap, ChevronDown, ChevronUp, FileText, Layout, Trophy, Image, Upload, Search, CalendarPlus, BookOpen, Users, ListChecks, LayoutGrid, AlarmClock, Wallet, BarChart3, CheckSquare, GraduationCap, Link2, Briefcase, Settings } from "lucide-react";
 import { staggerContainerVariants, staggerItemVariants } from "./hooks/useStaggeredAnimation";
 import GlobalSearch from "./components/GlobalSearch";
 import MonthlyCalendar from "./components/MonthlyCalendar";
@@ -53,6 +53,7 @@ import AdminCostsPage from "./pages/AdminCosts";
 import TermsPage from "./pages/Terms";
 import translations from "./i18n";
 import safeStorage from "./utils/safeStorage";
+import { prepareImageForUpload } from "./utils/imageResize";
 import { isNativeApp, startOAuth } from './utils/nativeApp';
 import { reportClientError, waitUntilVisible } from './utils/clientLog';
 import { isAppleSignInAvailable, signInWithApple } from './utils/appleSignIn';
@@ -1187,29 +1188,55 @@ function AppRoutes() {
     if (ta) ta.focus();
   };
 
-  const [selectedImage, setSelectedImage] = useState(null);
-  const [selectedImagePreview, setSelectedImagePreview] = useState(null);
+  // Images attached to the composer (up to MAX_COMPOSER_IMAGES). They are sent
+  // together with the typed text as one AI request when the user presses send.
+  const MAX_COMPOSER_IMAGES = 10;
+  const [selectedImages, setSelectedImages] = useState([]); // [{ id, file, preview }]
   const [imageParsing, setImageParsing] = useState(false);
 
-  const handleImageSelect = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setSelectedImage(file);
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      setSelectedImagePreview(ev.target.result);
-    };
-    reader.readAsDataURL(file);
+  const handleImageSelect = async (e) => {
+    const picked = Array.from(e.target.files || []).filter(f => !f.type || f.type.startsWith('image/') || /\.(heic|heif)$/i.test(f.name || ''));
+    // Reset so picking the same photo again still fires onChange.
+    if (e.target) e.target.value = '';
+    if (picked.length === 0) return;
+    const room = MAX_COMPOSER_IMAGES - selectedImages.length;
+    if (room <= 0) {
+      setError(t.tooManyImages || `אפשר לצרף עד ${MAX_COMPOSER_IMAGES} תמונות.`);
+      return;
+    }
+    if (picked.length > room) {
+      setError(t.tooManyImages || `אפשר לצרף עד ${MAX_COMPOSER_IMAGES} תמונות.`);
+    } else {
+      setError("");
+    }
+    const prepared = await Promise.all(picked.slice(0, room).map(prepareImageForUpload));
+    const items = prepared.map((file, i) => ({
+      id: `${Date.now()}-${i}-${Math.random().toString(36).slice(2, 7)}`,
+      file,
+      preview: (() => { try { return URL.createObjectURL(file); } catch (err) { return ''; } })(),
+    }));
+    setSelectedImages(prev => [...prev, ...items].slice(0, MAX_COMPOSER_IMAGES));
   };
 
-  const handleRemoveImage = () => {
-    setSelectedImage(null);
-    setSelectedImagePreview(null);
+  const revokePreviews = (list) => {
+    list.forEach(img => { try { if (img.preview) URL.revokeObjectURL(img.preview); } catch (err) {} });
+  };
+
+  const handleRemoveImage = (id) => {
+    setSelectedImages(prev => {
+      const gone = prev.filter(img => img.id === id);
+      revokePreviews(gone);
+      return prev.filter(img => img.id !== id);
+    });
+  };
+
+  const clearSelectedImages = () => {
+    setSelectedImages(prev => { revokePreviews(prev); return []; });
     if (imageInputRef.current) imageInputRef.current.value = '';
   };
 
   const handleParseImage = async () => {
-    if (!selectedImage) return;
+    if (selectedImages.length === 0 || imageParsing) return;
     if (showShabbatOverlay) {
       setError(t.shabbatBlockError || 'לא ניתן לתזמן פעילויות בשבת. נחזור לפעילות בצאת השבת.');
       return;
@@ -1220,9 +1247,12 @@ function AppRoutes() {
     setImageParsing(true);
     setError("");
     setSuccess("");
+    setParseRetryable(false);
     try {
       const formData = new FormData();
-      formData.append('image', selectedImage);
+      selectedImages.forEach(img => formData.append('images', img.file, img.file.name || 'image.jpg'));
+      const note = inputText.trim();
+      if (note) formData.append('note', note);
       const token = safeStorage.getItem('token') || safeStorage.getItem('calendai-jwt');
       const res = await fetch(`${API_BASE}/api/parse-image`, {
         method: "POST",
@@ -1230,24 +1260,29 @@ function AppRoutes() {
         body: formData,
         credentials: "include"
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.status === 402) {
         showOutOfCredits();
         return;
       }
       if (!res.ok) {
+        if (data.isBlocked && data.blockedMessage) throw new Error(data.blockedMessage);
         if (data.error) throw new Error(data.error);
         else throw new Error(t.failedRequest + " " + res.status);
       }
       setSuccess(data.replyMessage || `${t.successAdded} ${data.count || 0} ${t.successEvents}`);
-      setSelectedImage(null);
-      setSelectedImagePreview(null);
-      if (imageInputRef.current) imageInputRef.current.value = '';
+      // Sent: clear the images and the note that went with them.
+      clearSelectedImages();
+      if (note) {
+        setInputText("");
+        try { safeStorage.removeItem(INPUT_DRAFT_KEY); } catch (e) {}
+      }
       if (data.aiCredits !== undefined) {
         setUser(prev => prev ? { ...prev, aiCredits: data.aiCredits } : prev);
       }
       await fetchSchedule();
     } catch (err) {
+      // Images and text stay in the composer so the user can try again.
       setError(err.message);
     } finally {
       setImageParsing(false);
@@ -1302,6 +1337,7 @@ function AppRoutes() {
   };
 
   const handleParse = async () => {
+    if (selectedImages.length > 0) return handleParseImage();
     if (!inputText.trim()) return;
     if (showShabbatOverlay) {
       setError(t.shabbatBlockError || 'לא ניתן לתזמן פעילויות בשבת. נחזור לפעילות בצאת השבת.');
@@ -2354,7 +2390,7 @@ function AppRoutes() {
             <div className="relative" style={{ minHeight: '100px' }}>
               <textarea id="home-composer-input" value={inputText} onChange={e => setInputText(e.target.value)}
                 className={`w-full p-4 ${isRTL ? 'pl-16' : 'pr-16'} rounded-2xl bg-[#F6F5FB] text-[#0E1020] text-base placeholder-[#A3A6BB] focus:ring-2 focus:ring-brand/40 focus:bg-white border border-transparent focus:border-[#E3DEFF] outline-none transition-all duration-200 resize-none ${isRTL ? 'text-right' : 'text-left'}`}
-                rows="3" placeholder={t.composerPlaceholder}
+                rows="3" placeholder={selectedImages.length > 0 ? (t.imageNotePlaceholder || 'הוסיפו הערה לתמונות (לא חובה)...') : t.composerPlaceholder}
                 onKeyDown={e => { if (e.key === 'Enter' && e.ctrlKey) handleParse(); }}
               />
               {/* Voice Button */}
@@ -2375,13 +2411,58 @@ function AppRoutes() {
               )}
             </div>
 
+            {/* Attached images: removable thumbnails, sent together with the text */}
+            {selectedImages.length > 0 && (
+              <div className="mt-2" dir={isRTL ? 'rtl' : 'ltr'}>
+                <div className="flex items-center gap-2.5 overflow-x-auto pt-2.5 pb-1 px-1.5" style={{ scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch' }}>
+                  {selectedImages.map((img, i) => (
+                    <div key={img.id} className="relative shrink-0">
+                      {img.preview ? (
+                        <img src={img.preview} alt={`${t.imageAlt || 'תמונה'} ${i + 1}`} className="w-16 h-16 rounded-xl border border-[#ECEAF3] object-cover bg-[#F6F5FB]" />
+                      ) : (
+                        <div className="w-16 h-16 rounded-xl border border-[#ECEAF3] bg-[#F6F5FB] flex items-center justify-center text-[#A3A6BB]"><Image className="w-5 h-5" /></div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveImage(img.id)}
+                        disabled={imageParsing}
+                        aria-label={`${t.removeImage || 'הסר תמונה'} ${i + 1}`}
+                        title={t.removeImage || 'הסר תמונה'}
+                        className={`absolute -top-1.5 ${isRTL ? '-left-1.5' : '-right-1.5'} w-6 h-6 rounded-full bg-[#0E1020]/80 text-white flex items-center justify-center shadow hover:bg-[#FF5C7A] transition disabled:opacity-40`}
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                  {selectedImages.length < MAX_COMPOSER_IMAGES && (
+                    <label
+                      htmlFor="image-upload-input"
+                      className="shrink-0 w-16 h-16 rounded-xl border-2 border-dashed border-[#E3DEFF] text-brand flex flex-col items-center justify-center cursor-pointer hover:bg-brand-soft transition text-[11px] font-medium"
+                      aria-label={t.addMoreImages || 'הוספת תמונות'}
+                    >
+                      <Image className="w-4 h-4" />
+                      <span>+</span>
+                    </label>
+                  )}
+                </div>
+                <p className="text-xs text-[#A3A6BB] mt-1">
+                  {(t.imagesAttachedHint || '{n}/{max} תמונות · אפשר לכתוב הערה ואז ללחוץ שליחה')
+                    .replace('{n}', selectedImages.length).replace('{max}', MAX_COMPOSER_IMAGES)}
+                </p>
+              </div>
+            )}
+
             {/* Send Button */}
             <div className="mt-3 flex flex-wrap items-center gap-2">
               {/* Primary actions get their own full-width row on phones so labels never truncate */}
               <div className="grid grid-cols-2 gap-2 w-full sm:w-auto sm:flex">
-              <button onClick={handleParse} disabled={loading}
+              <button onClick={handleParse} disabled={loading || imageParsing}
                 className="flex items-center justify-center gap-2 bg-aurora text-white px-3 sm:px-5 h-12 rounded-2xl font-bold transition-all duration-200 shadow-glow hover:brightness-105 disabled:opacity-60 disabled:cursor-not-allowed disabled:shadow-none sm:w-44 min-w-0">
-                {loading ? <><Loader2 className="w-4 h-4 animate-spin" /> <span className="truncate">{t.parsing}</span></> : <><Sparkles className="w-5 h-5 shrink-0" /> <span className="text-sm sm:text-base leading-tight text-center">{t.parseButton}</span></>}
+                {(loading || imageParsing)
+                  ? <><Loader2 className="w-4 h-4 animate-spin" /> <span className="truncate">{imageParsing ? (t.readingImages || 'קורא תמונות...') : t.parsing}</span></>
+                  : selectedImages.length > 0
+                    ? <><Send className="w-5 h-5 shrink-0" /> <span className="text-sm sm:text-base leading-tight text-center">{(t.sendImages || 'שליחה ({n})').replace('{n}', selectedImages.length)}</span></>
+                    : <><Sparkles className="w-5 h-5 shrink-0" /> <span className="text-sm sm:text-base leading-tight text-center">{t.parseButton}</span></>}
               </button>
               {/* Prominent Schedule Event Button */}
               <button
@@ -2393,47 +2474,30 @@ function AppRoutes() {
                 <span className="text-sm sm:text-base leading-tight text-center">{t.manualEvent || 'אירוע ידני'}</span>
               </button>
               </div>
-              {/* Image Upload Button */}
+              {/* Image Upload Button: pick several photos (gallery or camera), they wait in the composer until send */}
               <div className="relative">
                 <input
                   ref={imageInputRef}
                   type="file"
                   accept="image/*"
+                  multiple
                   onChange={handleImageSelect}
                   className="hidden"
                   id="image-upload-input"
+                  disabled={imageParsing || selectedImages.length >= MAX_COMPOSER_IMAGES}
                 />
-                {selectedImagePreview ? (
-                  <div className="flex items-center gap-1">
-                    <button
-                      onClick={handleParseImage}
-                      disabled={imageParsing}
-                      className="flex items-center gap-1 px-3 py-2.5 rounded-full bg-emerald-500 text-white hover:bg-emerald-600 transition text-xs font-medium disabled:bg-emerald-300 disabled:cursor-not-allowed"
-                      title={t.parseImage || 'עבד תמונה'}
-                    >
-                      {imageParsing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-                      <span className="hidden sm:inline">{t.parseImage || 'עבד'}</span>
-                    </button>
-                    <button
-                      onClick={handleRemoveImage}
-                      aria-label={t.removeImage || 'הסר תמונה'}
-                      className="p-3 text-slate-400 hover:text-red-500 transition"
-                      title={t.removeImage || 'הסר תמונה'}
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                ) : (
-                  <label
-                    htmlFor="image-upload-input"
-                    className="flex items-center justify-center gap-1 w-11 h-11 sm:w-auto sm:px-3 sm:py-2.5 rounded-full text-slate-500 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer text-xs"
-                    title={t.uploadImage || 'העלה תמונה'}
-                    aria-label={t.uploadImage || 'העלה תמונה'}
-                  >
-                    <Image className="w-4 h-4 shrink-0" />
-                    <span className="hidden sm:inline">{t.uploadImage || 'תמונה'}</span>
-                  </label>
-                )}
+                <label
+                  htmlFor="image-upload-input"
+                  className={`relative flex items-center justify-center gap-1 w-11 h-11 sm:w-auto sm:px-3 sm:py-2.5 rounded-full transition text-xs ${selectedImages.length >= MAX_COMPOSER_IMAGES || imageParsing ? 'text-slate-300 cursor-not-allowed' : 'text-slate-500 hover:text-slate-700 hover:bg-slate-100 cursor-pointer'}`}
+                  title={t.uploadImage || 'העלה תמונה'}
+                  aria-label={t.uploadImage || 'העלה תמונה'}
+                >
+                  <Image className="w-4 h-4 shrink-0" />
+                  <span className="hidden sm:inline">{t.uploadImage || 'תמונה'}</span>
+                  {selectedImages.length > 0 && (
+                    <span className={`absolute -top-0.5 ${isRTL ? '-left-0.5' : '-right-0.5'} min-w-[18px] h-[18px] px-1 rounded-full bg-brand text-white text-[10px] font-bold flex items-center justify-center`}>{selectedImages.length}</span>
+                  )}
+                </label>
               </div>
               <button onClick={handleUndo} disabled={scheduleHistoryRef.current.length === 0} aria-label={t.undo} className="flex items-center justify-center gap-1 text-slate-500 hover:text-slate-700 w-11 h-11 sm:w-auto sm:h-auto sm:px-3 sm:py-2.5 rounded-full hover:bg-slate-100 transition text-sm disabled:opacity-30 disabled:cursor-not-allowed">
                 <RotateCcw className="w-4 h-4 shrink-0" />
@@ -2450,18 +2514,6 @@ function AppRoutes() {
                 <span className="hidden sm:inline">{t.advanced}</span>
               </button>
             </div>
-            {/* Image Preview */}
-            {selectedImagePreview && !selectedImage && (
-              <div className="mt-2 relative inline-block">
-                <img src={selectedImagePreview} alt="Preview" className="h-20 rounded-lg border border-slate-200 object-cover" />
-              </div>
-            )}
-            {selectedImagePreview && (
-              <div className="mt-2 relative inline-block">
-                <img src={selectedImagePreview} alt="Preview" className="h-20 rounded-lg border border-slate-200 object-cover" />
-              </div>
-            )}
-
             {/* ── Advanced Options have been removed ── */}
             {/* AI now parses recurrence and event type from natural language text intelligently */}
 
