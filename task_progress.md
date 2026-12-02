@@ -102,6 +102,42 @@ round is one `git log`/`git show` away if it's ever needed.
 
 ## Latest run notes
 
+### Round 130 (2026-12-02): fast verify-only check, no drift
+
+Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
+(frontend): clean. `node --test` (backend): 321 tests, 305 pass, 16 fail —
+same exact set of failing test names (by name, checked) as every round since
+the round-129 test-date-rot fix: credit concurrency, mutual/provider
+booking-claim races, cancel/rollback races, owner-refill tests, all from the
+documented `mongodb-memory-server` network-gap set. `test/accountRoutes.test.js`
+was not among this run's full-suite failures; re-ran it standalone anyway
+(4/4 pass) to be sure. `node --check` on all 7 in-scope backend non-JSX
+files: clean. Spot-checked that the 5 original scope items (input-clearing,
+frequency-selector removal, image-upload backend `multer`/
+`parseImageWithVision`/`/api/parse-image`, image-upload frontend wiring,
+build verification) are still actually present in the code
+(`backend/server.js`, `backend/services/aiService.js`,
+`frontend/src/App.jsx`), not just recorded as done in this file — confirmed.
+
+Drift check: `git fetch origin master` — still `28f1406`, unchanged since
+round 125 (5 rounds now). Checked all PRs via `gh api .../pulls` — none have
+`base.ref == wip/mutual-provider-booking`; 7 open PRs target `master` but
+none have merged, so no new drift reaches this branch. Items 1-4 are
+unchanged and still open, still blocked on the same human decision (rebase
+`wip/mutual-provider-booking` onto master's shipped payment/closed-days
+provider work vs. closing this branch out).
+
+Per item 4, continued the reduced verify-only cadence rather than a full
+adversarial review — same reasoning as rounds 126-128: further hardening of
+the 10 in-scope files is low-value while item 1 is still open, and nothing
+new has changed since round 125's escalation to justify resuming full
+reviews.
+
+No push notification this round: pure re-confirmation of round 125's
+already-sent escalation, no new finding, no drift, no regression. Item 1
+(now unresolved for 5 consecutive rounds) remains the only thing actually
+blocking further productive work on the 10 in-scope files.
+
 ### Round 129 (2026-12-02): found and fixed a real test-date-rot bug
 
 Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
