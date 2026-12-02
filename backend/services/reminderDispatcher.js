@@ -12,6 +12,7 @@
  * free instance spinning down) is skipped rather than delivered hours late.
  */
 const { computeNextFire } = require('./reminderSchedule');
+const { NAG_INTERVAL_MS, NAG_REPEATS, wantsNag, isAcked } = require('./reminderNag');
 
 const STALE_MS = 15 * 60 * 1000;
 const BATCH = 200;
@@ -26,7 +27,7 @@ function createDispatcher({ Reminder, PushSubscription, push, isShabbatAt, taskE
     return computeNextFire(reminder, after, { isBlocked });
   }
 
-  async function deliver(reminder, fireAt) {
+  async function deliver(reminder, fireAt, { repeat = 0 } = {}) {
     const subs = await PushSubscription.find({ userId: reminder.userId }).lean();
     if (!subs.length) return { sent: 0 };
     const payload = {
@@ -36,8 +37,10 @@ function createDispatcher({ Reminder, PushSubscription, push, isShabbatAt, taskE
       body: reminder.time,
       fireAt: fireAt.toISOString(),
       tag: `reminder-${reminder._id}-${fireAt.getTime()}`,
-      // A task's ping opens the app on today, where the task is marked done or not.
-      url: reminder.kind === 'task' ? '/' : '/?reminders=1'
+      repeat,
+      // Opening the ping confirms it (stops the repeats). A task's ping opens
+      // the app on today, where the task is marked done or not.
+      url: `${reminder.kind === 'task' ? '/?' : '/?reminders=1&'}ack=${reminder._id}&at=${encodeURIComponent(fireAt.toISOString())}`
     };
     let sent = 0;
     for (const sub of subs) {
@@ -88,8 +91,46 @@ function createDispatcher({ Reminder, PushSubscription, push, isShabbatAt, taskE
       } catch (err) {
         logger.error('[Reminders] delivery failed:', err.message);
       }
+      // A reminder repeats until the user confirms it; a notification pings once.
+      if (wantsNag(reminder)) {
+        await Reminder.updateOne({ _id: reminder._id }, {
+          $set: { nagFireAt: fireAt, nagCount: 0, nextNagAt: new Date(fireAt.getTime() + NAG_INTERVAL_MS) }
+        }).catch(() => {});
+      }
     }
-    return { due: due.length, fired, skipped };
+    const nags = await nagTick(current);
+    return { due: due.length, fired, skipped, nagged: nags };
+  }
+
+  /** Send the repeats of reminders the user has not confirmed yet. */
+  async function nagTick(current) {
+    const due = await Reminder.find({ nextNagAt: { $lte: current } }).limit(BATCH).lean();
+    let sent = 0;
+    for (const reminder of due) {
+      const count = (Number(reminder.nagCount) || 0) + 1;
+      const more = count < NAG_REPEATS && wantsNag(reminder) && !isAcked(reminder, reminder.nagFireAt);
+      const claimed = await Reminder.findOneAndUpdate(
+        { _id: reminder._id, nextNagAt: reminder.nextNagAt },
+        { $set: { nagCount: count, nextNagAt: more ? new Date(new Date(reminder.nextNagAt).getTime() + NAG_INTERVAL_MS) : null } },
+        { new: true }
+      );
+      if (!claimed) continue;
+      if (!wantsNag(reminder) || !reminder.nagFireAt || isAcked(reminder, reminder.nagFireAt)) continue;
+      if (current.getTime() - new Date(reminder.nextNagAt).getTime() > STALE_MS) continue;
+      if (typeof isShabbatAt === 'function' && isShabbatAt(current, reminder.timezone)) continue;
+      if (reminder.kind === 'task' && typeof taskExists === 'function') {
+        let exists = true;
+        try { exists = await taskExists(reminder); } catch (err) { exists = true; }
+        if (!exists) continue;
+      }
+      try {
+        await deliver(reminder, new Date(reminder.nagFireAt), { repeat: count });
+        sent++;
+      } catch (err) {
+        logger.error('[Reminders] repeat delivery failed:', err.message);
+      }
+    }
+    return sent;
   }
 
   function start(intervalMs = 30000, isReady = () => true) {
@@ -105,7 +146,7 @@ function createDispatcher({ Reminder, PushSubscription, push, isShabbatAt, taskE
     return () => clearInterval(timer);
   }
 
-  return { tick, start, nextFor, deliver };
+  return { tick, nagTick, start, nextFor, deliver };
 }
 
 module.exports = { createDispatcher, STALE_MS };

@@ -100,7 +100,7 @@ test('a task ping opens today, and stops once the task is deleted', async () => 
   const result = await d.tick();
   assert.equal(result.fired, 1);
   assert.equal(sent.length, 1);
-  assert.equal(sent[0].url, '/');
+  assert.match(sent[0].url, /^\/\?ack=/);
   assert.equal(Reminder.rows.find(r => r._id === 't2').active, false);
 });
 

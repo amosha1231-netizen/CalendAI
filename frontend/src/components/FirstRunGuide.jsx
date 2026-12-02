@@ -75,6 +75,17 @@ const TEXT = {
         body: 'אומרים "משימה" או "תזכיר לי" ומקבלים עיגול עם התראה בזמן. כשסיימתם, מחליקים על העיגול. אתגרים יומיים מחכים בלשונית "כלים".',
       },
       {
+        title: 'תזכורת או התראה',
+        body: 'תזכורת ("תזכיר לי") חוזרת כל 5 דקות, עד 3 פעמים, עד שלוחצים "בוצע". התראה ("שלח לי התראה") היא פינג אחד בלבד. כדי לבטל, כותבים בצ\'אט "בטל את התזכורת על…" וכל הסדרה מתבטלת בלחיצה. "דלג השבוע על…" מדלג רק על הפעם הקרובה.',
+        reminderLabel: 'תזכורת',
+        reminderTitle: 'לכבות אור במקרר',
+        reminderSub: 'שוב בעוד 5 דק׳ · עד "בוצע"',
+        done: 'בוצע',
+        notifLabel: 'התראה',
+        notifTitle: 'פינג אחד וזהו',
+        cancelSample: 'בטל את התזכורת על המקרר',
+      },
+      {
         title: 'קביעת פגישות בלי הלוך ושוב',
         body: 'בלשונית "תיאום" יוצרים קישור אישי ושולחים בוואטסאפ. הצד השני בוחר שעה פנויה, והפגישה נכנסת ליומן של שניכם.',
       },
@@ -119,6 +130,17 @@ const TEXT = {
       {
         title: 'Tasks and challenges',
         body: 'Say "task" or "remind me" and you get a circle with a ping on time. Done? Swipe the circle. Daily challenges are waiting under "Tools".',
+      },
+      {
+        title: 'Reminder or notification',
+        body: 'A reminder ("remind me") pings again every 5 minutes, up to 3 times, until you tap "Done". A notification ("notify me") is a single ping. To cancel, type "cancel the … reminder" and the whole series goes in one tap. "Skip … this week" skips just the next time.',
+        reminderLabel: 'Reminder',
+        reminderTitle: 'Turn off the fridge light',
+        reminderSub: 'Again in 5 min · until "Done"',
+        done: 'Done',
+        notifLabel: 'Notification',
+        notifTitle: 'One ping, that\'s it',
+        cancelSample: 'Cancel the fridge reminder',
       },
       {
         title: 'Meetings without the back-and-forth',
@@ -244,6 +266,35 @@ function IllustrationTasks() {
           )}
         </div>
       ))}
+    </div>
+  );
+}
+
+function IllustrationReminder({ s }) {
+  return (
+    <div className="mx-auto w-[250px] max-w-full flex flex-col gap-2 text-start">
+      <div className="rounded-2xl bg-white shadow-soft border border-amber-200 px-3 py-2 flex items-center gap-2">
+        <span className="relative shrink-0">
+          <BellRing className="w-6 h-6 text-amber-500" />
+          <span className="absolute -top-1 -end-1.5 text-[9px] font-bold text-white bg-amber-500 rounded-full px-1">×3</span>
+        </span>
+        <span className="flex-1 min-w-0">
+          <span className="block text-[10px] font-semibold text-amber-600">{s.reminderLabel} · <span dir="ltr">09:30</span></span>
+          <span className="block text-[13px] font-bold text-[#0E1020] truncate">{s.reminderTitle}</span>
+          <span className="block text-[10px] text-[#6B6E85] truncate">{s.reminderSub}</span>
+        </span>
+        <span className="shrink-0 text-[11px] font-bold text-white bg-amber-500 rounded-lg px-2 py-1">{s.done}</span>
+      </div>
+      <div className="rounded-2xl bg-white/90 border border-[#ECEAF3] px-3 py-2 flex items-center gap-2">
+        <Bell className="w-5 h-5 text-[#6D5DF6] shrink-0" />
+        <span className="min-w-0">
+          <span className="block text-[10px] font-semibold text-[#6D5DF6]">{s.notifLabel}</span>
+          <span className="block text-[12px] font-semibold text-[#0E1020] truncate">{s.notifTitle}</span>
+        </span>
+      </div>
+      <div className="self-end max-w-[90%] rounded-2xl rounded-ee-md bg-[#6D5DF6] text-white text-[12px] px-3 py-1.5">
+        {s.cancelSample}
+      </div>
     </div>
   );
 }
@@ -397,6 +448,7 @@ export default function FirstRunGuide({ lang = 'he', onClose }) {
     <IllustrationVoice key="v" />,
     <IllustrationWeek key="k" isRTL={isRTL} />,
     <IllustrationTasks key="c" />,
+    <IllustrationReminder key="r" s={step} />,
     <IllustrationMeet key="m" />,
     <IllustrationBell key="b" />,
   ][i];

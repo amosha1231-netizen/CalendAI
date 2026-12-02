@@ -116,10 +116,13 @@ function computeNextFire(reminder, after = new Date(), options = {}) {
   const [hour, minute] = time.split(':').map(Number);
   const tz = zoneOrDefault(reminder.timezone);
   const isBlocked = reminder.frequency !== 'once' && typeof options.isBlocked === 'function' ? options.isBlocked : null;
+  // Occurrences the user skipped once ("not this week").
+  const skip = Array.isArray(reminder.skipDates) && reminder.skipDates.length ? new Set(reminder.skipDates) : null;
 
   if (reminder.frequency === 'once') {
     const d = parseDateKey(reminder.date);
     if (!d) return null;
+    if (skip && skip.has(reminder.date)) return null;
     const instant = zonedTimeToInstant(d.year, d.month, d.day, hour, minute, tz);
     return instant > after ? instant : null;
   }
@@ -132,7 +135,7 @@ function computeNextFire(reminder, after = new Date(), options = {}) {
     const month = cursor.getUTCMonth() + 1;
     const day = cursor.getUTCDate();
     const weekday = cursor.getUTCDay();
-    if (matchesDay(reminder, year, month, day, weekday)) {
+    if (matchesDay(reminder, year, month, day, weekday) && !(skip && skip.has(dateKey(year, month, day)))) {
       const instant = zonedTimeToInstant(year, month, day, hour, minute, tz);
       if (instant > after && !(isBlocked && isBlocked(instant))) return instant;
     }
@@ -182,6 +185,8 @@ function sanitizeReminderInput(input = {}, { timeZone, now = new Date() } = {}) 
     timezone: zoneOrDefault(timeZone),
     emoji: typeof input.emoji === 'string' && input.emoji.trim() ? input.emoji.trim().slice(0, 8) : '🔔',
     skipShabbat: input.skipShabbat !== false,
+    // A reminder repeats until confirmed; nag: false makes it a one-ping notification.
+    nag: input.nag !== false,
     daysOfWeek: [],
     dayOfMonth: null,
     date: null
