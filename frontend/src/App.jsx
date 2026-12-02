@@ -532,7 +532,7 @@ function AppRoutes() {
       }
       if (data.url) {
         setShowPlans(false);
-        await openCheckout(data.url, { onSuccess: notifyCreditsPurchased });
+        await openCheckout(data.url, { onSuccess: notifyCreditsPurchased, provider: data.provider });
         setCheckoutLoading(false);
       } else {
         throw new Error('Invalid response from server.');

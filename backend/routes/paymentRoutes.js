@@ -10,6 +10,7 @@ const {
   isProActive,
   lemonProVariantId
 } = require('../services/subscriptions');
+const polar = require('../services/polar');
 
 /** CalendAI user id from the Bearer JWT, or null. */
 function userIdFromBearer(req) {
@@ -41,7 +42,8 @@ router.get('/plans', async (req, res) => {
 
 /**
  * POST /api/payments/create-checkout
- * Creates a Lemon Squeezy checkout session.
+ * Creates a checkout session: Polar when configured (services/polar.js),
+ * otherwise Lemon Squeezy. Responds { url, provider }.
  * Body: { lang, product: 'pro' | 'credits' }. 'pro' is the monthly
  * subscription (LEMON_SQUEEZY_PRO_VARIANT_ID); 'credits' is the one-time
  * 100-credit pack (LEMON_SQUEEZY_VARIANT_ID).
@@ -79,6 +81,26 @@ router.post('/create-checkout', async (req, res) => {
 
     if (!userId) {
       return res.status(401).json({ error: 'Not authenticated.' });
+    }
+
+    const product = req.body?.product === 'pro' ? 'pro' : 'credits';
+    const successUrl = `${req.app.get('frontendUrl') || ''}/?payment=success`;
+
+    // ── Polar (replaces Lemon Squeezy, which stops on 2027-03-31) ──
+    // Used as soon as its env vars are set; until then Lemon keeps selling.
+    if (polar.isPolarEnabled(product)) {
+      try {
+        let email = null;
+        try {
+          if (mongoose.Types.ObjectId.isValid(userId)) email = (await User.findById(userId).select('email').lean())?.email || null;
+        } catch (e) {}
+        const checkout = await polar.createPolarCheckout({ product, userId, email, successUrl, lang: req.body?.lang || 'he' });
+        console.log(`✅ Polar checkout created for user ${userId} (${product})`);
+        return res.json({ url: checkout.url, provider: 'polar' });
+      } catch (err) {
+        console.error('Polar checkout error:', err.message);
+        return res.status(502).json({ error: msg('לא הצלחנו לפתוח את דף התשלום. נסה שוב בעוד רגע.', 'Could not open the payment page. Please try again in a moment.') + ` (${err.message})` });
+      }
     }
 
     // ── Lemon Squeezy API Key check ──
@@ -178,7 +200,7 @@ router.post('/create-checkout', async (req, res) => {
     }
 
     console.log(`✅ Lemon Squeezy checkout created for user ${userId}`);
-    res.json({ url: checkoutUrl });
+    res.json({ url: checkoutUrl, provider: 'lemonsqueezy' });
   } catch (err) {
     console.error('Failed to create Lemon Squeezy checkout:', err.message);
     res.status(500).json({ error: msg('שגיאה ביצירת דף התשלום. נסה שוב מאוחר יותר.', 'Failed to create checkout session. Please try again later.') });

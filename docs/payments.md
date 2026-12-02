@@ -31,7 +31,8 @@ Accounts created before the pricing change got a 100-point gift instead of 300.
 
 | Where | How | Backend entry point |
 |---|---|---|
-| Website | Lemon Squeezy checkout (`product: 'pro'` or `'credits'`) | `POST /api/payments/webhook` |
+| Website | Polar checkout (`product: 'pro'` or `'credits'`) | `POST /api/payments/polar-webhook` |
+| Website (until Polar is set) | Lemon Squeezy checkout | `POST /api/payments/webhook` |
 | iOS app | Apple in-app purchase through RevenueCat | `POST /api/payments/revenuecat-webhook` |
 | Android app | Google Play Billing through RevenueCat | `POST /api/payments/revenuecat-webhook` |
 
@@ -43,7 +44,29 @@ webhook event (`ProcessedPaymentEvent`).
 Store rules: inside the native apps never show the web price, the web
 checkout, or a link to it. A user who paid on the web is simply Pro in the app.
 
-## Lemon Squeezy (website)
+## Polar (website)
+
+Lemon Squeezy stops processing payments on 2027-03-31, so the website moves to
+Polar (polar.sh), also a merchant of record: it issues receipts and pays VAT /
+sales tax in every country, and pays out to the bank in one transfer.
+Code: `backend/services/polar.js`. Each product switches to Polar as soon as
+its env vars are set; until then it is still sold through Lemon Squeezy.
+
+1. In Polar create two products in ILS: **Pro** (monthly subscription, ₪29)
+   and **credit pack** (one-time, e.g. ₪19.90).
+2. Settings → Developers: create an organization access token.
+3. Settings → Webhooks: add `https://calendai-backend-dfmi.onrender.com/api/payments/polar-webhook`,
+   format Raw, events `order.paid`, `subscription.created`, `subscription.active`,
+   `subscription.updated`, `subscription.canceled`, `subscription.uncanceled`,
+   `subscription.revoked`.
+4. Render env: `POLAR_ACCESS_TOKEN`, `POLAR_PRO_PRODUCT_ID`,
+   `POLAR_CREDITS_PRODUCT_ID`, `POLAR_WEBHOOK_SECRET`, `POLAR_ORG_SLUG`
+   (for the "manage subscription" link), and `POLAR_SERVER=sandbox` while
+   testing with sandbox.polar.sh (sandbox tokens and products are separate).
+
+Test card in the sandbox: 4242 4242 4242 4242, any future date and CVC.
+
+## Lemon Squeezy (website, until 2027-03-31)
 
 1. Create a product with a **monthly subscription** variant (e.g. ₪29).
 2. Set `LEMON_SQUEEZY_PRO_VARIANT_ID` on Render to that variant id.

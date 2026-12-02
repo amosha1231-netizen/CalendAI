@@ -639,9 +639,9 @@ export default function SidebarDrawer({ isOpen, onClose, schedule, lang, onLangC
                 </div>
               ) : null}
               {isPro && (() => {
-                // Store subscriptions are managed in the store; web ones in the Lemon Squeezy portal.
+                // Store subscriptions are managed in the store; web ones in the Polar / Lemon Squeezy portal.
                 // The web portal link is never shown inside the native app.
-                const url = manageSubscriptionUrl(user?.proSource) || (!isNativeApp() ? user?.lemonCustomerPortalUrl : null);
+                const url = manageSubscriptionUrl(user?.proSource) || (!isNativeApp() ? (user?.customerPortalUrl || user?.lemonCustomerPortalUrl) : null);
                 return url ? (
                   <a href={url} target="_blank" rel="noreferrer" className="block mt-3 text-xs text-slate-500 underline">
                     {lang === 'he' ? 'ניהול או ביטול המנוי' : 'Manage or cancel subscription'}
@@ -694,7 +694,7 @@ export default function SidebarDrawer({ isOpen, onClose, schedule, lang, onLangC
                         const data = await readCheckoutResponse(res, lang);
                         if (!res.ok) throw new Error(data.error || (lang === 'he' ? 'שגיאה ביצירת דף התשלום.' : 'Failed to create checkout session.'));
                         if (data.url) {
-                          await openCheckout(data.url, { onSuccess: notifyCreditsPurchased });
+                          await openCheckout(data.url, { onSuccess: notifyCreditsPurchased, provider: data.provider });
                         } else {
                           throw new Error('No checkout URL returned');
                         }

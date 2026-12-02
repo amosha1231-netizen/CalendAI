@@ -1,5 +1,5 @@
 /**
- * Lemon Squeezy checkout helper.
+ * Web checkout helper (Polar, or Lemon Squeezy until it is switched off).
  *
  * Opens the checkout as an overlay inside CalendAI (Lemon.js), so the user
  * never leaves the app and keeps their login. If Lemon.js cannot load, falls
@@ -81,9 +81,18 @@ export async function readCheckoutResponse(res, lang) {
 
 /**
  * @param {string} url - checkout URL from /api/payments/create-checkout
- * @param {{ onSuccess?: () => void }} [options]
+ * @param {{ onSuccess?: () => void, provider?: string }} [options]
+ *   provider: 'polar' opens Polar's hosted checkout as a full page; it sends
+ *   the buyer back with ?payment=success. 'lemonsqueezy' (or missing) uses
+ *   the Lemon.js overlay.
  */
-export async function openCheckout(url, { onSuccess } = {}) {
+export async function openCheckout(url, { onSuccess, provider } = {}) {
+  if (provider && provider !== 'lemonsqueezy') {
+    try {
+      if (typeof window !== 'undefined') window.location.href = url;
+    } catch (e) {}
+    return;
+  }
   try {
     const LemonSqueezy = await loadLemonJs();
     if (LemonSqueezy.Setup) {

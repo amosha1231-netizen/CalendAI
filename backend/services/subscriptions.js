@@ -3,7 +3,8 @@
  *
  * Pro can be bought in three places, and all of them end up in the same
  * fields on the User document:
- *   - the website, through Lemon Squeezy (subscription_* webhooks)
+ *   - the website, through Polar (services/polar.js) or, until it is
+ *     switched off, Lemon Squeezy (subscription_* webhooks)
  *   - the iOS app, through Apple in-app purchase   } both reported by
  *   - the Android app, through Google Play Billing  } RevenueCat webhooks
  *
@@ -192,7 +193,7 @@ function revenueCatEventEffect(event, now = Date.now()) {
  * (ProcessedPaymentEvent has a unique index), so webhook retries are safe.
  * @returns {Promise<{duplicate?: boolean}>}
  */
-async function applyEntitlement({ User, ProcessedPaymentEvent, user, effect, source, subscriptionId, customerPortalUrl }) {
+async function applyEntitlement({ User, ProcessedPaymentEvent, user, effect, source, subscriptionId, polarSubscriptionId, customerPortalUrl }) {
   const set = {};
   if (effect.expiresAt) {
     set.proExpiresAt = effect.expiresAt;
@@ -200,6 +201,7 @@ async function applyEntitlement({ User, ProcessedPaymentEvent, user, effect, sou
   }
   if (source || effect.source) set.proSource = effect.source || source;
   if (subscriptionId) set.lemonSubscriptionId = subscriptionId;
+  if (polarSubscriptionId) set.polarSubscriptionId = polarSubscriptionId;
   if (customerPortalUrl) set.lemonCustomerPortalUrl = customerPortalUrl;
 
   if (effect.kind === 'subscription') {
