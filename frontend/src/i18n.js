@@ -17,6 +17,7 @@ const translations = {
     // Input Section
     inputTitle: "הזן לוח זמנים בשפה חופשית",
     tryForExample: "נסה למשל:",
+    composerPlaceholder: "כתבו כאן מה להכניס ליומן...",
     frequency: "תדירות:",
     parseButton: "הוסף ללוח שנה",
     parsing: "מפענח...",
@@ -698,6 +699,7 @@ const translations = {
     // Input Section
     inputTitle: "Enter your schedule in natural language",
     tryForExample: "Try for example:",
+    composerPlaceholder: "Type what to add to your calendar...",
     frequency: "Frequency:",
     parseButton: "Add to Calendar",
     parsing: "Parsing...",
@@ -1380,6 +1382,7 @@ const translations = {
     // Input Section
     inputTitle: "Entrez votre emploi du temps en langage naturel",
     tryForExample: "Essayez par exemple :",
+    composerPlaceholder: "Écrivez ce qu'il faut ajouter à l'agenda...",
     frequency: "Fréquence :",
     parseButton: "Ajouter au calendrier",
     parsing: "Analyse en cours...",
@@ -1989,6 +1992,7 @@ const translations = {
     // Input Section
     inputTitle: "Ingresa tu horario en lenguaje natural",
     tryForExample: "Prueba por ejemplo:",
+    composerPlaceholder: "Escribe qué añadir a tu calendario...",
     frequency: "Frecuencia:",
     parseButton: "Agregar al calendario",
     parsing: "Analizando...",
