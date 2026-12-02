@@ -102,6 +102,51 @@ round is one `git log`/`git show` away if it's ever needed.
 
 ## Latest run notes
 
+### Round 129 (2026-12-02): found and fixed a real test-date-rot bug
+
+Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
+(frontend): clean. `node --test` (backend): first run showed **17** failures,
+one more than the documented 16 — the extra one,
+`providerRoutesValidation.test.js`'s "a serviceId that does not belong to
+this provider (or is inactive) is a 404", is *not* a `mongodb-memory-server`
+test. Root cause: it hardcoded `date=2026-12-01` as a stand-in "valid date,"
+but unlike the other nearby tests using the same literal (which all return
+before `providerRoutes.js`'s own past-date check via a mocked/invalid
+provider), this one's mocked provider is valid and reaches that check —
+so once real time passed 2026-12-01 (today is 2026-12-02), the route
+correctly started returning 400 ("date in the past") before ever reaching
+the inactive-service 404 the test meant to exercise. This was a latent bug
+in the test, not in `providerRoutes.js` — fixed by changing the literal to
+a fixed far-future date (`2099-12-01`) with a comment explaining why this
+particular test (unlike its neighbors) needed one. Audited the other
+`2026-12-0x`-literal tests in this file and the other 5 files using similar
+near-dates (`mutualAvailability.test.js`, `mutualBooking.test.js`,
+`mutualRoutesValidation.test.js`, `rateLimiting.test.js`,
+`mutualProviderModels.test.js`) against the full-suite failure list — none
+of the others reach a real past-date check with those literals, so no
+further changes needed there. Re-ran full suite after the fix: 321 tests,
+305 pass, 16 fail — exactly the documented `mongodb-memory-server` set, by
+name, confirmed. `node --check` on all 10 in-scope backend files plus the
+edited test file: clean.
+
+Drift check: `git fetch origin master` — still `28f1406`, unchanged since
+round 125. No PR open against `wip/mutual-provider-booking`. Items 1-3
+(rebase/close-out decision, motzei-Shabbat parity, provider-profile
+concurrency guard) are unchanged and still open, still blocked on the same
+human decision.
+
+This round's finding is a reminder that this branch's own test suite has a
+latent fragility class — fixed-date literals used purely as "any valid
+date" placeholders, sitting right next to real past-date-check tests in the
+same file — that will keep tripping, one date at a time, for as long as the
+branch sits unmerged. Worth keeping in mind if/when item 1 is resolved and
+real hardening resumes: a shared `farFutureIsoDate()` test helper would
+remove this whole class rather than patching one literal at a time.
+
+No push notification this round: a real but self-contained test bug, fixed
+within the run, doesn't change the standing escalation from round 125 —
+item 1 is still the only decision actually blocking progress.
+
 ### Round 128 (2026-12-01): fast verify-only check, no drift
 
 Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`

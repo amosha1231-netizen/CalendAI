@@ -551,7 +551,11 @@ test('GET /:id/availability: a serviceId that does not belong to this provider (
   const { server, base } = startApp(freshProviderRoutes());
   try {
     const id = new mongoose.Types.ObjectId();
-    const res = await fetch(`${base}/api/providers/${id}/availability?date=2026-12-01&serviceId=${otherServiceId}`);
+    // A fixed far-future date, not "2026-12-01" — this test reaches the
+    // route's own past-date check (unlike the other same-looking tests in
+    // this file, which return before it via a mocked/invalid provider), so a
+    // hardcoded date would silently start failing once real time passed it.
+    const res = await fetch(`${base}/api/providers/${id}/availability?date=2099-12-01&serviceId=${otherServiceId}`);
     assert.equal(res.status, 404, 'an inactive service must not be bookable even if the id matches');
   } finally {
     server.close();
