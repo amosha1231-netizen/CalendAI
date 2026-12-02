@@ -59,3 +59,21 @@ test('JSON is extracted from plain, fenced, or wrapped replies', () => {
   assert.deepStrictEqual(aiClient.extractJsonObject(''), {});
   assert.throws(() => aiClient.extractJsonObject('no json here'));
 });
+
+test('several images go to Claude in order, labelled, with the text prompt last', () => {
+  const content = aiClient.buildClaudeContent('note here', [
+    { data: 'AAA', mimeType: 'image/jpeg' },
+    { data: 'BBB', mimeType: 'image/png' },
+  ]);
+  assert.deepStrictEqual(content.map((c) => c.type), ['text', 'image', 'text', 'image', 'text']);
+  assert.strictEqual(content[0].text, 'Image 1:');
+  assert.strictEqual(content[1].source.data, 'AAA');
+  assert.strictEqual(content[3].source.media_type, 'image/png');
+  assert.strictEqual(content[4].text, 'note here');
+});
+
+test('a single image is sent without a label', () => {
+  const content = aiClient.buildClaudeContent('hi', [{ data: 'AAA', mimeType: 'image/jpeg' }]);
+  assert.deepStrictEqual(content.map((c) => c.type), ['image', 'text']);
+  assert.deepStrictEqual(aiClient.buildClaudeContent('only text'), [{ type: 'text', text: 'only text' }]);
+});

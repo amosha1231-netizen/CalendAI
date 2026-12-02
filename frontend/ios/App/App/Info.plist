@@ -57,6 +57,10 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>CalendAI uses the camera when you take a photo of a schedule so the AI can add its events to your calendar.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>CalendAI opens your photos when you pick images of a schedule so the AI can add their events to your calendar.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>CalendAI uses your location to set your time zone and calculate Shabbat times for where you are.</string>
 	<key>NSMicrophoneUsageDescription</key>
