@@ -23,9 +23,21 @@ const reminderSchema = new mongoose.Schema({
   source: { type: String, enum: ['ai', 'manual'], default: 'manual' },
   // 'task': the ping of a calendar task, which the user then marks done in the day view.
   kind: { type: String, enum: ['reminder', 'task'], default: 'reminder' },
-  sourceText: { type: String, maxlength: 500 }
+  sourceText: { type: String, maxlength: 500 },
+  // Repeat the ping every few minutes until the user taps "done" (a reminder).
+  // false = one ping only (a notification). Missing on older reminders = true.
+  nag: { type: Boolean },
+  // Dates (YYYY-MM-DD in the reminder's zone) skipped just once ("not this week").
+  skipDates: { type: [String], default: [] },
+  // The occurrence now being repeated, how many repeats were sent, and when the next one is due.
+  nagFireAt: { type: Date },
+  nagCount: { type: Number, default: 0 },
+  nextNagAt: { type: Date },
+  // The latest occurrence the user confirmed ("done"), so it stops repeating.
+  ackedFireAt: { type: Date }
 }, { timestamps: true });
 
 reminderSchema.index({ active: 1, nextFireAt: 1 });
+reminderSchema.index({ nextNagAt: 1 }, { sparse: true });
 
 module.exports = mongoose.models.Reminder || mongoose.model('Reminder', reminderSchema);

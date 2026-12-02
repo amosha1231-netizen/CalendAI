@@ -22,6 +22,7 @@ import ManualEventForm from "./components/ManualEventForm";
 import SendInvite from "./components/SendInvite";
 import HistoryModal from "./components/HistoryModal";
 import ParsePreviewCard, { toPreviewItem } from "./components/ParsePreviewCard";
+import CancelPreviewCard from "./components/CancelPreviewCard";
 import PublicGoals from "./components/PublicGoals";
 import ChallengeCommunity from "./components/ChallengeCommunity";
 import DailyJournal from "./components/DailyJournal";
@@ -260,6 +261,11 @@ function AppRoutes() {
   // What the AI understood from the last chat request, awaiting the user's OK.
   const [parsePreview, setParsePreview] = useState(null);
   const [previewSaving, setPreviewSaving] = useState(false);
+  // "בטל את התזכורת על המקרר": what matched, waiting for the user to confirm.
+  const [cancelPreview, setCancelPreview] = useState(null);
+  // Set by "Not this: add it as new" so the next send skips the cancel check.
+  const noCancelRef = useRef(false);
+  const parseButtonRef = useRef(null);
 
   // Voice-to-Text State
   const [isListening, setIsListening] = useState(false);
@@ -1339,6 +1345,9 @@ function AppRoutes() {
     setError("");
     setSuccess("");
     setParsePreview(null);
+    setCancelPreview(null);
+    const noCancel = noCancelRef.current;
+    noCancelRef.current = false;
     const startedAt = Date.now();
     let stage = 'send';
     let httpStatus = '';
@@ -1346,7 +1355,7 @@ function AppRoutes() {
       const sendParse = () => fetch(`${API_BASE}/api/parse-schedule`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...getAuthHeaders() },
-        body: JSON.stringify({ text: submittedText, location: selectedLocation, eventType: DEFAULT_EVENT_TYPE, duration: DEFAULT_DURATION, preview: true }),
+        body: JSON.stringify({ text: submittedText, location: selectedLocation, eventType: DEFAULT_EVENT_TYPE, duration: DEFAULT_DURATION, preview: true, ...(noCancel ? { noCancel: true } : {}) }),
         credentials: "include"
       });
       let res;
@@ -1400,6 +1409,11 @@ function AppRoutes() {
       const data = await res.json();
       stage = 'show';
       applyCreditsFromResponse(data);
+      if (data.cancelPreview && Array.isArray(data.items) && data.items.length) {
+        setConflicts([]);
+        setCancelPreview({ mode: data.mode, scope: data.scope, items: data.items, selected: data.items.map(() => true), text: submittedText });
+        return;
+      }
       if (!data.preview) {
         // Server without preview support saved directly.
         clearInputDraft();
@@ -1465,6 +1479,58 @@ function AppRoutes() {
     } finally {
       setPreviewSaving(false);
     }
+  };
+
+  const handleConfirmCancel = async () => {
+    if (!cancelPreview || previewSaving) return;
+    const items = cancelPreview.items.filter((_, i) => cancelPreview.selected?.[i] !== false);
+    if (!items.length) return;
+    setPreviewSaving(true);
+    setError("");
+    try {
+      saveScheduleState();
+      const res = await fetch(`${API_BASE}/api/schedule/cancel-items`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+        body: JSON.stringify({ mode: cancelPreview.mode, items }),
+        credentials: "include"
+      });
+      if (!res.ok) {
+        if (res.status === 401) { setShowLoginPrompt(true); return; }
+        const errorData = await res.json().catch(() => ({}));
+        throw new Error(errorData.error || `${t.failedRequest} ${res.status}`);
+      }
+      const mode = cancelPreview.mode;
+      clearInputDraft();
+      setCancelPreview(null);
+      setRemindersRefresh(n => n + 1);
+      await fetchSchedule();
+      setSuccess(mode === 'skip'
+        ? `${t.cancelSkipDone || 'Skipped just this time:'} ${items.map(i => i.title).join(', ')}`
+        : `${t.cancelDeleteDone || 'Cancelled:'} ${items.map(i => i.title).join(', ')}`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setPreviewSaving(false);
+    }
+  };
+
+  const handleCancelCancelPreview = () => {
+    if (previewSaving) return;
+    const text = cancelPreview?.text || "";
+    pendingInputRef.current = "";
+    setCancelPreview(null);
+    setInputText(prev => prev || text);
+  };
+
+  // The text was not a cancel request after all ("לבטל מנוי ביום ראשון"): send it to the AI to add.
+  const handleCancelNotThis = () => {
+    if (previewSaving || !cancelPreview) return;
+    const text = cancelPreview.text || "";
+    setCancelPreview(null);
+    noCancelRef.current = true;
+    setInputText(text);
+    setTimeout(() => { try { parseButtonRef.current?.click(); } catch (e) {} }, 0);
   };
 
   const handleCancelPreview = () => {
@@ -2394,7 +2460,7 @@ function AppRoutes() {
             <div className="mt-3 flex flex-wrap items-center gap-2">
               {/* Primary actions get their own full-width row on phones so labels never truncate */}
               <div className="grid grid-cols-2 gap-2 w-full sm:w-auto sm:flex">
-              <button onClick={handleParse} disabled={loading}
+              <button ref={parseButtonRef} onClick={handleParse} disabled={loading}
                 className="flex items-center justify-center gap-2 bg-aurora text-white px-3 sm:px-5 h-12 rounded-2xl font-bold transition-all duration-200 shadow-glow hover:brightness-105 disabled:opacity-60 disabled:cursor-not-allowed disabled:shadow-none sm:w-44 min-w-0">
                 {loading ? <><Loader2 className="w-4 h-4 animate-spin" /> <span className="truncate">{t.parsing}</span></> : <><Sparkles className="w-5 h-5 shrink-0" /> <span className="text-sm sm:text-base leading-tight text-center">{t.parseButton}</span></>}
               </button>
@@ -2497,6 +2563,20 @@ function AppRoutes() {
               </div>
             )}
             {success && <div className="flex items-center gap-2 text-green-700 text-sm mt-3 bg-green-50 p-3 rounded-lg border border-green-200"><Sparkles className="w-4 h-4 text-green-600 shrink-0" /><span>{success}</span></div>}
+
+            {cancelPreview && (
+              <CancelPreviewCard
+                preview={cancelPreview}
+                onChange={setCancelPreview}
+                onConfirm={handleConfirmCancel}
+                onCancel={handleCancelCancelPreview}
+                onNotThis={handleCancelNotThis}
+                saving={previewSaving}
+                t={t}
+                isRTL={isRTL}
+                lang={lang}
+              />
+            )}
 
             {parsePreview && (
               <ParsePreviewCard

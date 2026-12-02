@@ -999,6 +999,11 @@ function expandEventForMonth(event, year, month) {
       include = false;
     }
 
+    // Skipped just this once ("not this week").
+    if (include && Array.isArray(event.skipDates) && event.skipDates.includes(`${year}-${String(month+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`)) {
+      include = false;
+    }
+
     if (include) {
       results.push({
         ...event,
@@ -1023,6 +1028,7 @@ function expandDailyEventForMonth(event, year, month) {
   for (let d = 1; d <= daysInMonth; d++) {
     // CRITICAL: Apply 30-day recurrence limit — skip events beyond the cutoff date
     if (!isWithinRecurrenceLimit(year, month, d)) continue;
+    if (Array.isArray(event.skipDates) && event.skipDates.includes(`${year}-${String(month+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`)) continue;
 
     results.push({
       ...event,
@@ -2589,6 +2595,116 @@ async function commitParsedEvents(req, userId, schedule, parsedEvents, { text, t
  * returned by /api/parse-schedule with { preview: true }. No AI call, no credit.
  * Body: { events: [...], text?: string, edited?: boolean, location?: string }
  */
+// ──────────────────────────────────────────────
+// Cancel / skip from the chat box (services/chatCancel)
+// ──────────────────────────────────────────────
+const chatCancel = require('./services/chatCancel');
+const reminderScheduleLib = require('./services/reminderSchedule');
+const ReminderModel = require('./models/Reminder');
+
+/** The date (YYYY-MM-DD, reminder's zone) of a reminder's next ping on or after `fromIso`. */
+function reminderDateFrom(reminder, fromIso) {
+  try {
+    const tz = reminder.timezone || getCurrentRequestTimeZone();
+    let after = new Date();
+    if (fromIso && fromIso !== getTodayIso()) {
+      const [y, m, d] = fromIso.split('-').map(Number);
+      after = new Date(reminderScheduleLib.zonedTimeToInstant(y, m, d, 0, 0, tz).getTime() - 1);
+    }
+    const next = reminderScheduleLib.computeNextFire(reminder, after, {
+      isBlocked: instant => reminderRoutes.isShabbatAt(instant, tz)
+    });
+    if (!next) return null;
+    const p = reminderScheduleLib.localParts(next, tz);
+    return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
+  } catch (e) {
+    return null;
+  }
+}
+
+/** The confirm-card body for a cancel/skip request, or null to let the AI handle the text. */
+async function buildCancelPreview(userId, text) {
+  const intent = chatCancel.parseCancelIntent(text);
+  if (!intent) return null;
+  // Without a name and without "all" there is nothing to look for.
+  if (!intent.words.length && !intent.all) return null;
+  const schedule = getUserSchedule(userId);
+  const reminders = mongoose.Types.ObjectId.isValid(userId)
+    ? await ReminderModel.find({ userId, active: true }).lean()
+    : [];
+  const items = chatCancel.findCancelTargets({
+    intent, schedule, reminders, todayIso: getTodayIso(), nowMinutes: getCurrentMinutes(), reminderDateOf: reminderDateFrom
+  });
+  if (!items.length) return null;
+  console.log(`[Cancel] ${intent.mode}/${intent.scope}: ${items.length} match(es) for user ${userId}`);
+  return { cancelPreview: true, mode: intent.mode, scope: intent.scope, items };
+}
+
+/**
+ * POST /api/schedule/cancel-items { mode: 'delete' | 'skip', items }
+ * Deletes the whole series (or a one-off), or skips one occurrence, of the
+ * items the user confirmed on the cancel card. A task's ping goes with it.
+ */
+app.post('/api/schedule/cancel-items', async (req, res) => {
+  const userId = getUserId(req);
+  const mode = req.body?.mode === 'skip' ? 'skip' : 'delete';
+  const items = Array.isArray(req.body?.items) ? req.body.items.slice(0, 50) : [];
+  if (!items.length) return res.status(400).json({ error: 'items are required.' });
+  try {
+    const schedule = getUserSchedule(userId);
+    const { changed, taskTitles } = chatCancel.applyToSchedule(schedule, items, mode);
+    if (changed) {
+      if (schedule.Today) schedule.Today = schedule[getTodayDayName()] || [];
+      saveSchedulesNow();
+      if (mongoose.Types.ObjectId.isValid(userId)) await saveScheduleToMongo(userId, schedule);
+    }
+
+    let reminderChanges = 0;
+    if (mongoose.Types.ObjectId.isValid(userId)) {
+      const reminderIds = items.filter(i => i && i.type === 'reminder' && mongoose.Types.ObjectId.isValid(i.id)).map(i => i.id);
+      const docs = reminderIds.length ? await ReminderModel.find({ _id: { $in: reminderIds }, userId }) : [];
+      const byTitle = t => String(t || '').trim().toLowerCase();
+      // Task pings follow their task event.
+      const deletedTasks = new Set(taskTitles.deleted.map(byTitle));
+      const skippedTasks = new Map(taskTitles.skipped.map(s => [byTitle(s.title), s.date]));
+      const skipDateById = new Map();
+      if (deletedTasks.size || skippedTasks.size) {
+        const taskDocs = await ReminderModel.find({ userId, kind: 'task' });
+        for (const d of taskDocs) {
+          const key = byTitle(d.title);
+          if (deletedTasks.has(key) && !scheduleHasTask(schedule, d.title)) {
+            await ReminderModel.deleteOne({ _id: d._id });
+            reminderChanges++;
+          } else if (skippedTasks.has(key)) {
+            skipDateById.set(String(d._id), skippedTasks.get(key));
+            docs.push(d);
+          }
+        }
+      }
+      for (const doc of docs) {
+        const item = items.find(i => i && i.id === String(doc._id));
+        const date = skipDateById.get(String(doc._id)) || (item && item.date) || reminderDateFrom(doc, getTodayIso());
+        if (mode === 'skip' && doc.frequency !== 'once' && date) {
+          doc.skipDates = [...new Set([...(doc.skipDates || []), date])].slice(-50);
+          doc.nextFireAt = reminderScheduleLib.computeNextFire(doc, new Date(), {
+            isBlocked: instant => reminderRoutes.isShabbatAt(instant, doc.timezone)
+          });
+          if (!doc.nextFireAt) doc.active = false;
+          doc.nextNagAt = null;
+          await doc.save();
+        } else {
+          await ReminderModel.deleteOne({ _id: doc._id });
+        }
+        reminderChanges++;
+      }
+    }
+    res.json({ ok: true, mode, changed: changed + reminderChanges, schedule: getUserSchedule(userId) });
+  } catch (error) {
+    console.error('[Cancel] failed:', error);
+    res.status(500).json({ error: error.message || 'Failed to cancel.' });
+  }
+});
+
 app.post('/api/parse-schedule/confirm', aiLimiter, async (req, res) => {
   const userId = getAuthenticatedUserId(req);
   if (!userId || !mongoose.Types.ObjectId.isValid(userId)) {
@@ -2625,6 +2741,14 @@ app.post('/api/parse-schedule', aiLimiter, async (req, res) => {
 
   try {
     const userId = getUserId(req);
+
+    // ── CANCEL / SKIP: "בטל את התזכורת על המקרר", "דלג השבוע על חוג". Matched
+    // by title without the AI (and without a charge); the app shows the matches
+    // to confirm (POST /api/schedule/cancel-items). Nothing matching → the AI.
+    if (preview === true && req.body.noCancel !== true) {
+      const cancelPreview = await buildCancelPreview(userId, text);
+      if (cancelPreview) return res.json(cancelPreview);
+    }
     
     // ── PAYG CREDIT CHECK: Block if user has no AI credits left ──
     const creditCheck = await checkAICredits(userId);
