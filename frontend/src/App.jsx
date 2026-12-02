@@ -256,6 +256,9 @@ function AppRoutes() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [placeholderIndex, setPlaceholderIndex] = useState(0);
+  // The rotating example in the empty chat box hides while the box is focused,
+  // so it is never mistaken for text the user typed.
+  const [composerFocused, setComposerFocused] = useState(false);
   const [conflicts, setConflicts] = useState([]);
   // What the AI understood from the last chat request, awaiting the user's OK.
   const [parsePreview, setParsePreview] = useState(null);
@@ -2362,12 +2365,14 @@ function AppRoutes() {
                 className={`w-full p-4 ${isRTL ? 'pl-16' : 'pr-16'} rounded-2xl bg-[#F6F5FB] text-[#0E1020] text-base placeholder-transparent focus:ring-2 focus:ring-brand/40 focus:bg-white border border-transparent focus:border-[#E3DEFF] outline-none transition-all duration-200 resize-none ${isRTL ? 'text-right' : 'text-left'}`}
                 rows="3" placeholder=" "
                 onKeyDown={e => { if (e.key === 'Enter' && e.ctrlKey) handleParse(); }}
+                onFocus={() => setComposerFocused(true)}
+                onBlur={() => setComposerFocused(false)}
               />
-              {!inputText && (
-                <div className={`absolute top-4 ${isRTL ? 'right-4' : 'left-4'} pointer-events-none overflow-hidden text-slate-400`} style={{ height: '1.75rem', width: 'calc(100% - 2rem)' }}>
+              {!inputText && !composerFocused && (
+                <div aria-hidden="true" className={`absolute top-4 ${isRTL ? 'right-4' : 'left-4'} pointer-events-none overflow-hidden text-slate-300 italic`} style={{ height: '1.75rem', width: 'calc(100% - 2rem)' }}>
                   <div className={isTransitioning ? 'transition-transform duration-500 ease-in-out' : ''} style={{ transform: `translateY(-${placeholderIndex * 1.75}rem)` }}>
                     {displayedPlaceholders.map((text, i) => (
-                      <div key={i} className="h-7 leading-7 whitespace-nowrap truncate" style={{ direction: isRTL ? 'rtl' : 'ltr', textAlign: isRTL ? 'right' : 'left' }}>{text}</div>
+                      <div key={i} className="h-7 leading-7 whitespace-nowrap truncate" style={{ direction: isRTL ? 'rtl' : 'ltr', textAlign: isRTL ? 'right' : 'left' }}>{t.tryForExample} {text}</div>
                     ))}
                   </div>
                 </div>
