@@ -37,6 +37,8 @@ export function targetIsoOf(targetDate) {
 export function eventOccursOnDate(event, date, today = new Date()) {
   if (!event || !(date instanceof Date) || Number.isNaN(date.getTime())) return true;
   const iso = isoDayOf(date);
+  // Skipped just this once ("not this week").
+  if (Array.isArray(event.skipDates) && event.skipDates.includes(iso)) return false;
   const target = targetIsoOf(event.targetDate);
   const recurrence = event.recurrence || (target ? 'once' : 'weekly');
 

@@ -22,6 +22,8 @@ const STRINGS = {
     once: 'פעם אחת', daily: 'כל יום', weekly: 'ימים קבועים', monthly: 'כל חודש',
     onDate: 'בתאריך', whichDays: 'באילו ימים', dayOfMonth: 'ביום', ofMonth: 'בחודש',
     skipShabbat: 'אין פינגים בשבת', skipShabbatSub: 'תזכורות שנופלות בשבת ידלגו לפעם הבאה',
+    nag: 'לחזור עד שאלחץ "בוצע"', nagSub: 'תזכורת חוזרת כל 5 דקות, עד 3 פעמים. כבוי = התראה אחת בלבד (פינג).',
+    nagBadge: 'חוזרת עד בוצע', singleBadge: 'פינג אחד', repeatOf: 'שוב:',
     everyDayAt: 'כל יום ב-', everyMonthOn: 'כל חודש ב-', onceOn: 'פעם אחת,', at2: 'ב-',
     next: 'הפינג הבא', today: 'היום', tomorrow: 'מחר', paused: 'מושהית', done: 'הסתיימה',
     pause: 'השהה', resume: 'הפעל', confirmDelete: 'למחוק את התזכורת?',
@@ -53,6 +55,8 @@ const STRINGS = {
     once: 'Once', daily: 'Every day', weekly: 'On days', monthly: 'Monthly',
     onDate: 'On', whichDays: 'Which days', dayOfMonth: 'On day', ofMonth: 'of the month',
     skipShabbat: 'No pings on Shabbat', skipShabbatSub: 'Pings that fall on Shabbat skip to the next time',
+    nag: 'Repeat until I tap "Done"', nagSub: 'A reminder repeats every 5 minutes, up to 3 times. Off = one notification (a single ping).',
+    nagBadge: 'repeats until done', singleBadge: 'single ping', repeatOf: 'Again:',
     everyDayAt: 'Every day at ', everyMonthOn: 'Monthly on day ', onceOn: 'Once,', at2: 'at ',
     next: 'Next ping', today: 'Today', tomorrow: 'Tomorrow', paused: 'Paused', done: 'Done',
     pause: 'Pause', resume: 'Resume', confirmDelete: 'Delete this reminder?',
@@ -186,6 +190,40 @@ export function consumeRemindersParam() {
     return false;
   }
 }
+
+/**
+ * A tapped push notification opens the app with ?ack=<id>&at=<iso>: that
+ * confirms the ping, so it stops repeating. Returns { id, at } or null.
+ */
+export function consumeAckParam() {
+  try {
+    if (typeof window === 'undefined') return null;
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get('ack');
+    if (!id) return null;
+    const at = params.get('at');
+    params.delete('ack');
+    params.delete('at');
+    const qs = params.toString();
+    window.history.replaceState({}, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash);
+    return { id, at };
+  } catch (e) {
+    return null;
+  }
+}
+
+/** Tell the server this ping was seen ("done"), so it stops repeating. */
+async function ackReminder(id, at) {
+  if (!id) return;
+  try {
+    await api.post(`/api/reminders/${id}/ack`, at ? { fireAt: at } : {});
+  } catch (e) {}
+}
+
+// A reminder pings again every NAG_MS until "done", at most NAG_REPEATS more times
+// (the same rule as the server, backend/services/reminderNag.js).
+const NAG_MS = 5 * 60 * 1000;
+const NAG_REPEATS = 3;
 
 // ── Data hook shared by the home card and the sheet ──
 function useReminders(user, refreshKey) {
@@ -350,12 +388,12 @@ function todayKey() {
 
 function draftFrom(r) {
   if (!r) {
-    return { title: '', emoji: '🔔', time: '08:00', frequency: 'daily', daysOfWeek: [], dayOfMonth: Number(todayKey().slice(8, 10)), date: todayKey(), skipShabbat: true };
+    return { title: '', emoji: '🔔', time: '08:00', frequency: 'daily', daysOfWeek: [], dayOfMonth: Number(todayKey().slice(8, 10)), date: todayKey(), skipShabbat: true, nag: true };
   }
   return {
     title: r.title, emoji: r.emoji || '🔔', time: r.time, frequency: r.frequency,
     daysOfWeek: r.daysOfWeek || [], dayOfMonth: r.dayOfMonth || Number(todayKey().slice(8, 10)),
-    date: r.date || todayKey(), skipShabbat: r.skipShabbat !== false
+    date: r.date || todayKey(), skipShabbat: r.skipShabbat !== false, nag: r.nag !== false
   };
 }
 
@@ -458,6 +496,14 @@ function ReminderEditor({ s, lang, isRtl, initial, onCancel, onSaved }) {
               </span>
             </div>
           )}
+          <label className="flex items-center gap-3 cursor-pointer">
+            <span className="text-xl" aria-hidden="true">🔁</span>
+            <span className="flex-1 min-w-0">
+              <span className="block text-sm font-medium text-slate-700">{s.nag}</span>
+              <span className="block text-xs text-slate-500">{s.nagSub}</span>
+            </span>
+            <input type="checkbox" checked={draft.nag !== false} onChange={e => set('nag', e.target.checked)} className="w-5 h-5 accent-indigo-600 shrink-0" />
+          </label>
           {error && <p className="text-sm text-rose-600" role="alert">{error}</p>}
           <div className="flex gap-2 pt-1">
             <button onClick={save} disabled={saving} className="flex-1 min-h-[48px] rounded-xl bg-indigo-600 text-white font-semibold flex items-center justify-center gap-2 disabled:opacity-60">
@@ -617,7 +663,7 @@ export default function Reminders({ lang = 'he', user, onClose, onChanged, onReq
                       <span className="text-2xl w-10 h-10 shrink-0 rounded-xl bg-indigo-50 flex items-center justify-center">{r.emoji}</span>
                       <button onClick={() => setEditing(r)} className="flex-1 min-w-0 text-start">
                         <span className="block font-semibold text-slate-800 truncate">{r.title}</span>
-                        <span className="block text-sm text-slate-500 truncate">{describeSchedule(r, lang)}</span>
+                        <span className="block text-sm text-slate-500 truncate">{describeSchedule(r, lang)} · {r.nag !== false ? s.nagBadge : s.singleBadge}</span>
                         <span className="block text-xs text-indigo-600 truncate">
                           {r.active && r.nextFireAt ? `${s.next}: ${describeNext(r.nextFireAt, lang)}` : (r.frequency === 'once' && r.lastFiredAt ? s.done : s.paused)}
                         </span>
@@ -668,6 +714,8 @@ export function RemindersPinger({ lang = 'he', user, refreshKey, onReminders, on
   const isRtl = lang === 'he';
   const { reminders, push, load } = useReminders(user, refreshKey);
   const [pings, setPings] = useState([]);
+  const pingsRef = useRef([]);
+  pingsRef.current = pings;
   const firedRef = useRef(new Set());
   const hasPushRef = useRef(false);
   // Native app: the phone itself plays the ping (local notifications).
@@ -685,9 +733,20 @@ export function RemindersPinger({ lang = 'he', user, refreshKey, onReminders, on
   // Tapping a reminder ping opens the reminders screen (a task's opens today).
   const openRef = useRef(onOpenReminders);
   openRef.current = onOpenReminders;
-  useEffect(() => listenForReminderTaps(({ kind }) => {
+  // Tapping it also confirms it, so its repeats stop.
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  useEffect(() => listenForReminderTaps(({ kind, reminderId, at }) => {
+    ackReminder(reminderId, at ? new Date(at).toISOString() : null).then(() => { try { loadRef.current(); } catch (e) {} });
     if (kind !== 'task' && openRef.current) openRef.current();
   }), []);
+
+  // Opened from a tapped push notification: confirm that ping.
+  useEffect(() => {
+    if (!user) return;
+    const ack = consumeAckParam();
+    if (ack) ackReminder(ack.id, ack.at).then(() => load());
+  }, [user, load]);
 
   useEffect(() => {
     if (onReminders) onReminders(user ? (reminders || []) : []);
@@ -725,13 +784,24 @@ export function RemindersPinger({ lang = 'he', user, refreshKey, onReminders, on
           firedRef.current.add(key);
           fired = true;
           if (!nativePingsRef.current) playPing();
-          setPings(list => [...list.filter(p => p.key !== key), { key, emoji: r.emoji, title: r.title, time: r.time }]);
+          setPings(list => [...list.filter(p => p.key !== key), { key, id: r.id, at: r.nextFireAt, nag: r.nag !== false, count: 0, lastAt: now, emoji: r.emoji, title: r.title, time: r.time }]);
           let hidden = false;
           try { hidden = document.visibilityState !== 'visible'; } catch (e) {}
           if (hidden && !hasPushRef.current && getNotificationPermission() === 'granted') {
             try { new Notification(`${r.emoji} ${r.title}`, { body: r.time, icon: '/icon.svg', tag: `reminder-${r.id}-${at}` }); } catch (e) {}
           }
         }
+      }
+      // A reminder still on screen pings again every 5 minutes (up to 3 times) until "done".
+      let renag = false;
+      const nextPings = pingsRef.current.map(p => {
+        if (!p.nag || p.count >= NAG_REPEATS || now - p.lastAt < NAG_MS) return p;
+        renag = true;
+        return { ...p, count: p.count + 1, lastAt: now };
+      });
+      if (renag) {
+        if (!nativePingsRef.current) playPing();
+        setPings(nextPings);
       }
       if (fired) setTimeout(load, 5000);
     };
@@ -756,7 +826,7 @@ export function RemindersPinger({ lang = 'he', user, refreshKey, onReminders, on
                 <span className="block text-xs font-semibold text-amber-600">{s.reminder} · <span dir="ltr">{p.time}</span></span>
                 <span className="block font-bold text-slate-800 truncate">{p.title}</span>
               </span>
-              <button onClick={() => setPings(list => list.filter(x => x.key !== p.key))}
+              <button onClick={() => { setPings(list => list.filter(x => x.key !== p.key)); ackReminder(p.id, p.at).then(() => load()); }}
                 className="min-h-[44px] px-4 rounded-xl bg-amber-500 text-white font-semibold shrink-0">{s.gotIt}</button>
             </motion.div>
           ))}

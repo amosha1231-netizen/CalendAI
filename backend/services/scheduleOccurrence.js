@@ -41,6 +41,8 @@ function isZeroDurationEvent(event) {
  * weekday only).
  */
 function eventOccursOnDate(event, isoDate, todayIso) {
+  // Skipped just this once ("not this week").
+  if (Array.isArray(event.skipDates) && event.skipDates.includes(isoDate)) return false;
   const target = toIsoDay(event.targetDate);
   // A dated event saved without a recurrence (e.g. older bookings) is a one-off.
   const recurrence = event.recurrence || (target ? 'once' : 'weekly');

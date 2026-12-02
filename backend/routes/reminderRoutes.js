@@ -14,12 +14,13 @@ const webPush = require('../services/webPush');
 const User = require('../models/User');
 const { nextDigestFire, DEFAULT_TIME: DIGEST_DEFAULT_TIME } = require('../services/eveningDigest');
 const { scheduleHasTask } = require('../services/taskPings');
+const { isSinglePingText, wantsNag, isAcked } = require('../services/reminderNag');
 
 const JWT_SECRET = require('../config/jwtSecret');
 
 const MAX_REMINDERS_PER_USER = 100;
 const MAX_SUBSCRIPTIONS_PER_USER = 10;
-const EDITABLE = ['title', 'emoji', 'time', 'frequency', 'daysOfWeek', 'dayOfMonth', 'date', 'skipShabbat'];
+const EDITABLE = ['title', 'emoji', 'time', 'frequency', 'daysOfWeek', 'dayOfMonth', 'date', 'skipShabbat', 'nag'];
 
 /** User id from the JWT Bearer token or the session (same as goalRoutes). */
 function getUserId(req) {
@@ -78,11 +79,13 @@ const INVALID_MESSAGES = {
  * Used by the routes below and by /api/parse-schedule for AI-created reminders.
  */
 async function createReminders(userId, specs, { timeZone, source = 'manual', sourceText, kind = 'reminder' } = {}) {
+  // "שלח לי התראה" = one ping; otherwise a reminder repeats until confirmed.
+  const singlePing = isSinglePingText(sourceText);
   const count = await Reminder.countDocuments({ userId });
   const room = Math.max(0, MAX_REMINDERS_PER_USER - count);
   const created = [];
   for (const spec of specs.slice(0, room)) {
-    const { value } = schedule.sanitizeReminderInput(spec, { timeZone });
+    const { value } = schedule.sanitizeReminderInput(singlePing ? { ...spec, nag: false } : spec, { timeZone });
     if (!value) continue;
     const nextFireAt = nextFireFor(value);
     if (!nextFireAt) continue;
@@ -119,6 +122,11 @@ function serialize(doc) {
     lastFiredAt: r.lastFiredAt || null,
     source: r.source || 'manual',
     kind: r.kind === 'task' ? 'task' : 'reminder',
+    nag: wantsNag(r),
+    skipDates: Array.isArray(r.skipDates) ? r.skipDates : [],
+    // The occurrence still repeating (not yet confirmed), if any.
+    nagFireAt: r.nagFireAt && r.nextNagAt && !isAcked(r, r.nagFireAt) ? r.nagFireAt : null,
+    ackedFireAt: r.ackedFireAt || null,
     createdAt: r.createdAt
   };
 }
@@ -235,7 +243,7 @@ router.patch('/:id', async (req, res) => {
     if (error) return res.status(400).json({ error: INVALID_MESSAGES[error] || 'תזכורת לא תקינה.', field: error });
 
     const active = typeof req.body?.active === 'boolean' ? req.body.active : doc.active;
-    const nextFireAt = active ? nextFireFor(value) : null;
+    const nextFireAt = active ? nextFireFor({ ...value, skipDates: doc.skipDates }) : null;
     if (active && !nextFireAt) return res.status(400).json({ error: 'המועד שבחרת כבר עבר.', field: 'date' });
 
     Object.assign(doc, value, { active, nextFireAt, rrule: schedule.toRRule(value) });
@@ -244,6 +252,49 @@ router.patch('/:id', async (req, res) => {
   } catch (err) {
     console.error('Update reminder error:', err);
     res.status(500).json({ error: 'שגיאה בעדכון התזכורת.' });
+  }
+});
+
+/**
+ * Confirm ("done") an occurrence so it stops repeating. `fireAt` is the
+ * occurrence; without it, the one repeating now (or the last one fired).
+ */
+async function ackReminder(doc, fireAt) {
+  const at = fireAt && !Number.isNaN(new Date(fireAt).getTime()) ? new Date(fireAt) : (doc.nagFireAt || doc.lastFiredAt || new Date());
+  const acked = doc.ackedFireAt && new Date(doc.ackedFireAt) > at ? doc.ackedFireAt : at;
+  const $set = { ackedFireAt: acked };
+  if (!doc.nagFireAt || new Date(doc.nagFireAt) <= acked) $set.nextNagAt = null;
+  await Reminder.updateOne({ _id: doc._id }, { $set });
+  return { ...doc, ...$set };
+}
+
+/** Confirm the task pings of a task the user just marked done (by title). */
+async function ackTaskByTitle(userId, title) {
+  if (!userId || !mongoose.Types.ObjectId.isValid(userId) || !title) return 0;
+  const wanted = String(title).trim().toLowerCase();
+  const docs = await Reminder.find({ userId, kind: 'task', nextNagAt: { $ne: null } }).lean();
+  let n = 0;
+  for (const d of docs) {
+    if (String(d.title || '').trim().toLowerCase() !== wanted) continue;
+    await ackReminder(d);
+    n++;
+  }
+  return n;
+}
+
+// POST /api/reminders/:id/ack — { fireAt? } the user confirmed the ping: stop repeating it
+router.post('/:id/ack', async (req, res) => {
+  const userId = requireUser(req, res);
+  if (!userId) return;
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) return res.status(404).json({ error: 'התזכורת לא נמצאה.' });
+  try {
+    const doc = await Reminder.findOne({ _id: req.params.id, userId }).lean();
+    if (!doc) return res.status(404).json({ error: 'התזכורת לא נמצאה.' });
+    const updated = await ackReminder(doc, req.body && req.body.fireAt);
+    res.json({ reminder: serialize(updated) });
+  } catch (err) {
+    console.error('Ack reminder error:', err);
+    res.status(500).json({ error: 'שגיאה באישור התזכורת.' });
   }
 });
 
@@ -333,3 +384,4 @@ module.exports = router;
 module.exports.createReminders = createReminders;
 module.exports.isShabbatAt = isShabbatAt;
 module.exports.serialize = serialize;
+module.exports.ackTaskByTitle = ackTaskByTitle;

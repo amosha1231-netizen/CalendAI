@@ -103,18 +103,50 @@ async function cancelOurs() {
   }
 }
 
-/** The soonest pings of all active reminders, as { reminder, at }. */
+// A reminder (nag !== false) pings again every NAG_MS, up to NAG_REPEATS more
+// times, until it is tapped or marked done (backend/services/reminderNag.js).
+// A notification (nag === false) pings once.
+export const NAG_MS = 5 * 60 * 1000;
+export const NAG_REPEATS = 3;
+
+/**
+ * The soonest pings of all active reminders, as { reminder, at, occurrence, repeat }.
+ * `occurrence` is the fire time the ping belongs to; `repeat` is 0 for the
+ * ping itself and 1..NAG_REPEATS for its repeats.
+ */
 export function buildReminderPings(reminders, now = Date.now(), max = MAX_PENDING) {
   const pings = [];
   for (const r of reminders || []) {
-    if (!r || !r.active || !Array.isArray(r.upcoming)) continue;
-    for (const iso of r.upcoming) {
-      const at = new Date(iso).getTime();
-      if (Number.isFinite(at) && at > now + 1000) pings.push({ reminder: r, at });
+    if (!r || !Array.isArray(r.upcoming)) continue;
+    const acked = r.ackedFireAt ? new Date(r.ackedFireAt).getTime() : 0;
+    const nag = r.nag !== false;
+    const occurrences = r.active ? r.upcoming.map(iso => new Date(iso).getTime()) : [];
+    // The occurrence that already rang and is still waiting for "done".
+    const pending = r.nagFireAt ? new Date(r.nagFireAt).getTime() : NaN;
+    if (nag && Number.isFinite(pending) && pending > acked && !occurrences.includes(pending)) occurrences.push(pending);
+    for (const occurrence of occurrences) {
+      if (!Number.isFinite(occurrence) || occurrence <= acked) continue;
+      const times = [occurrence];
+      if (nag) for (let k = 1; k <= NAG_REPEATS; k++) times.push(occurrence + k * NAG_MS);
+      times.forEach((at, repeat) => {
+        if (at > now + 1000) pings.push({ reminder: r, at, occurrence, repeat });
+      });
     }
   }
   pings.sort((a, b) => a.at - b.at);
   return pings.slice(0, max);
+}
+
+/** Cancel the pending repeats of one occurrence (it was tapped / done). */
+export async function cancelRepeatsOf(reminderId, occurrence) {
+  if (!isNative()) return;
+  try {
+    const { notifications = [] } = await LocalNotifications.getPending();
+    const ids = notifications
+      .filter(n => isOurs(n.id) && n.extra && n.extra.reminderId === reminderId && (!occurrence || n.extra.occurrence === occurrence))
+      .map(n => ({ id: n.id }));
+    if (ids.length) await LocalNotifications.cancel({ notifications: ids });
+  } catch (e) {}
 }
 
 // Serialize syncs: the list can reload quickly and each sync cancels first.
@@ -136,7 +168,7 @@ export function syncNativeReminders(reminders, text = {}) {
       if (permission !== 'granted' || !pings.length) return;
       await ensureChannel(text.channelName);
       const android = platform() === 'android';
-      const notifications = pings.map(({ reminder: r, at }, i) => ({
+      const notifications = pings.map(({ reminder: r, at, occurrence, repeat }, i) => ({
         id: ID_BASE + i,
         title: `${r.emoji || '🔔'} ${r.title}`,
         body: r.time || '',
@@ -148,7 +180,7 @@ export function syncNativeReminders(reminders, text = {}) {
         interruptionLevel: 'timeSensitive',
         smallIcon: 'ic_stat_alarm',
         autoCancel: true,
-        extra: { calendaiReminder: true, reminderId: r.id, kind: r.kind || 'reminder', at }
+        extra: { calendaiReminder: true, reminderId: r.id, kind: r.kind || 'reminder', at: occurrence, occurrence, repeat }
       }));
       const result = await LocalNotifications.schedule({ notifications });
       if (result && result.warning) console.warn('[Reminders]', result.warning.message);
@@ -198,7 +230,11 @@ export function listenForReminderTaps(onTap) {
     LocalNotifications.addListener('localNotificationActionPerformed', (action) => {
       try {
         const extra = action && action.notification && action.notification.extra;
-        if (extra && extra.calendaiReminder && !extra.test) onTap({ reminderId: extra.reminderId, kind: extra.kind });
+        if (extra && extra.calendaiReminder && !extra.test) {
+          // Tapped: its remaining repeats are not needed any more.
+          cancelRepeatsOf(extra.reminderId, extra.occurrence).catch(() => {});
+          onTap({ reminderId: extra.reminderId, kind: extra.kind, at: extra.occurrence || extra.at });
+        }
       } catch (e) {}
     }).then(h => { if (removed) { try { h.remove(); } catch (e) {} } else handles.push(h); }).catch(() => {});
   } catch (e) {}

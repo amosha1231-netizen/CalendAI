@@ -84,6 +84,14 @@ router.put('/', async (req, res) => {
       },
       { upsert: true, new: true, setDefaultsOnInsert: true }
     );
+    // Any mark (done / postponed / not done) answers the task's ping: stop repeating it.
+    if (typeof body.title === 'string' && body.title.trim()) {
+      try {
+        await require('./reminderRoutes').ackTaskByTitle(userId, body.title);
+      } catch (e) {
+        console.warn('[PUT /api/task-status] ack failed:', e.message);
+      }
+    }
     res.json({ ok: true, item: toItem(doc) });
   } catch (err) {
     console.error('[PUT /api/task-status]', err.message);
