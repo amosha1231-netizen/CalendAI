@@ -14,7 +14,7 @@ const en = {
   back: 'Back to CalendAI',
   rights: 'All rights reserved.',
   title: 'Privacy Policy',
-  updated: 'Last updated: November 29, 2026',
+  updated: 'Last updated: December 2, 2026',
   intro: [
     'This Privacy Policy explains what information **CalendAI** ("we", "our", or "the App") collects when you use the website www.calendai.org and the CalendAI apps for Android and iOS, why we collect it, who we share it with, and the choices and rights you have. CalendAI is operated from Israel, and we are responsible for the personal information described here.',
     'You are not legally required to give us any of this information. However, without some of it (for example, an email address for an account) we cannot provide the relevant feature.'
@@ -29,7 +29,7 @@ const en = {
         { p: '**Calendar data.** If you connect Google Calendar or Microsoft Outlook: access tokens that let us act on your behalf, the events we create or update for you, free/busy times (when you use mutual scheduling), and the titles and times of the day\'s events (only if you turn on the evening summary).' },
         { p: '**Location and time zone.** Your device\'s time zone and, only if you allow location access, approximate GPS coordinates. We use them to show times correctly and to calculate things like sunset and Shabbat times. We do not store GPS coordinates in your account and do not use them for tracking or advertising.' },
         { p: '**Information about other people.** When someone books a meeting through your link, the name, email, or phone number they enter. When you invite someone, the email or phone number you enter.' },
-        { p: '**Purchases.** Your plan, subscription status and dates, and order or transaction identifiers from Lemon Squeezy, RevenueCat, Apple, or Google Play. We do not receive your full card details.' },
+        { p: '**Purchases.** Your plan, subscription status and dates, and order or transaction identifiers from Paddle, Lemon Squeezy, RevenueCat, Apple, or Google Play. We do not receive your full card details.' },
         { p: '**Challenge community pages.** If you join a challenge and post on its community page: your posts and comments, likes, reports you make, people you chose to hide, and when you agreed to the community rules. Other participants see your posts with your first name and the first letter of your last name only, never your email or photo. The completion percentage at the top of a page is an anonymous total of all participants\' daily marks. Official CalendAI posts are written in advance and contain no user data; your posts are not sent to AI providers. You can delete your posts at any time.' },
         { p: '**Notifications.** If you allow notifications, a technical address (push subscription) that lets us send notifications to your browser or device.' },
         { p: '**Usage and technical information.** Records of AI usage (such as the number of tokens and credits used), and technical logs kept by our servers and hosting provider (such as IP address, device and browser type, and error reports), used for operation, security, and troubleshooting.' }
@@ -78,7 +78,7 @@ const en = {
           '**Hosting and database:** Render (servers) and our cloud database provider.',
           '**AI:** Anthropic (Claude).',
           '**Calendars and sign-in:** Google and Microsoft, when you connect them.',
-          '**Payments:** Lemon Squeezy (website purchases), RevenueCat, Apple App Store, and Google Play (app purchases).',
+          '**Payments:** Paddle (website purchases; earlier ones through Lemon Squeezy), RevenueCat, Apple App Store, and Google Play (app purchases).',
           '**Notifications:** the push services of your browser or device (such as Google Firebase Cloud Messaging and Apple Push Notification service).',
           '**Your speech:** the speech recognition service of your browser or device (for example, Google or Apple), when you use voice input.'
         ] },
@@ -157,7 +157,7 @@ const he = {
   back: 'חזרה ל-CalendAI',
   rights: 'כל הזכויות שמורות.',
   title: 'מדיניות פרטיות',
-  updated: 'עודכן לאחרונה: 29 בנובמבר 2026',
+  updated: 'עודכן לאחרונה: 2 בדצמבר 2026',
   intro: [
     'מדיניות פרטיות זו מסבירה איזה מידע **CalendAI** ("אנחנו", "האפליקציה") אוספת כשאתם משתמשים באתר www.calendai.org ובאפליקציות CalendAI ל-Android ול-iOS, למה אנחנו אוספים אותו, עם מי אנחנו משתפים אותו, ואילו בחירות וזכויות יש לכם. CalendAI מופעלת מישראל, ואנחנו האחראים למידע האישי המתואר כאן. המדיניות מנוסחת בלשון רבים מטעמי נוחות, ומתייחסת לכל המגדרים.',
     'אינכם חייבים לפי חוק למסור לנו את המידע הזה. עם זאת, בלי חלק ממנו (למשל, כתובת אימייל לחשבון) לא נוכל לספק את הפיצ\'ר הרלוונטי.'
@@ -172,7 +172,7 @@ const he = {
         { p: '**מידע מהיומן.** אם חיברתם Google Calendar או Microsoft Outlook: אסימוני גישה (tokens) שמאפשרים לנו לפעול בשמכם, האירועים שאנחנו יוצרים או מעדכנים עבורכם, זמנים פנויים ותפוסים (כשאתם משתמשים בתיאום הדדי), והכותרות והשעות של אירועי היום (רק אם הפעלתם את סיכום הערב).' },
         { p: '**מיקום ואזור זמן.** אזור הזמן של המכשיר, ורק אם אישרתם גישה למיקום, קואורדינטות GPS משוערות. אנחנו משתמשים בהם כדי להציג שעות נכון ולחשב דברים כמו שקיעה וזמני שבת. איננו שומרים קואורדינטות GPS בחשבון שלכם ואיננו משתמשים בהן למעקב או לפרסום.' },
         { p: '**מידע על אנשים אחרים.** כשמישהו קובע פגישה דרך הקישור שלכם, השם, האימייל או הטלפון שהוא מזין. כשאתם מזמינים מישהו, האימייל או הטלפון שאתם מזינים.' },
-        { p: '**רכישות.** המסלול, סטטוס המנוי ותאריכיו, ומזהי הזמנה או עסקה מ-Lemon Squeezy, מ-RevenueCat, מ-Apple או מ-Google Play. איננו מקבלים את פרטי כרטיס האשראי המלאים.' },
+        { p: '**רכישות.** המסלול, סטטוס המנוי ותאריכיו, ומזהי הזמנה או עסקה מ-Paddle, מ-Lemon Squeezy, מ-RevenueCat, מ-Apple או מ-Google Play. איננו מקבלים את פרטי כרטיס האשראי המלאים.' },
         { p: '**עמודי קהילה של אתגרים.** אם הצטרפתם לאתגר וכתבתם בעמוד הקהילה שלו: הפוסטים והתגובות שלכם, לייקים, דיווחים ששלחתם, משתמשים שבחרתם להסתיר, ומתי אישרתם את כללי הקהילה. משתתפים אחרים רואים את הפוסטים שלכם עם השם הפרטי והאות הראשונה של שם המשפחה בלבד, אף פעם לא את המייל או התמונה. אחוז הביצוע בראש העמוד הוא סכום אנונימי של הסימונים היומיים של כל המשתתפים. הפוסטים הרשמיים של CalendAI נכתבים מראש ולא כוללים מידע על משתמשים, והפוסטים שלכם לא נשלחים לספקי בינה מלאכותית. אפשר למחוק פוסט בכל רגע.' },
         { p: '**התראות.** אם אישרתם התראות, כתובת טכנית (push subscription) שמאפשרת לנו לשלוח התראות לדפדפן או למכשיר.' },
         { p: '**מידע טכני ושימוש.** רישום של השימוש ב-AI (כמו מספר הטוקנים והקרדיטים שנוצלו), ולוגים טכניים שנשמרים בשרתים שלנו ואצל ספק האחסון (כמו כתובת IP, סוג המכשיר והדפדפן ודיווחי שגיאות), לצורך תפעול, אבטחה ופתרון תקלות.' }
@@ -221,7 +221,7 @@ const he = {
           '**אחסון ומסד נתונים:** Render (שרתים) וספק מסד הנתונים בענן שלנו.',
           '**AI:** Anthropic ‏(Claude).',
           '**יומנים והתחברות:** Google ו-Microsoft, כשאתם מחברים אותם.',
-          '**תשלומים:** Lemon Squeezy (רכישות באתר), RevenueCat, Apple App Store ו-Google Play (רכישות באפליקציה).',
+          '**תשלומים:** Paddle (רכישות באתר; רכישות קודמות דרך Lemon Squeezy), RevenueCat, Apple App Store ו-Google Play (רכישות באפליקציה).',
           '**התראות:** שירותי ה-push של הדפדפן או המכשיר (כמו Google Firebase Cloud Messaging ו-Apple Push Notification service).',
           '**הדיבור שלכם:** שירות זיהוי הדיבור של הדפדפן או המכשיר (למשל של Google או Apple), כשאתם משתמשים בקלט קולי.'
         ] },

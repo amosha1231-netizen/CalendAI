@@ -10,6 +10,7 @@ const {
   isProActive,
   lemonProVariantId
 } = require('../services/subscriptions');
+const paddle = require('../services/paddle');
 
 /** CalendAI user id from the Bearer JWT, or null. */
 function userIdFromBearer(req) {
@@ -41,7 +42,9 @@ router.get('/plans', async (req, res) => {
 
 /**
  * POST /api/payments/create-checkout
- * Creates a Lemon Squeezy checkout session.
+ * Starts a checkout: Paddle when configured (services/paddle.js) →
+ * { provider: 'paddle', paddle: {...} } for the Paddle.js overlay;
+ * otherwise Lemon Squeezy → { provider: 'lemonsqueezy', url }.
  * Body: { lang, product: 'pro' | 'credits' }. 'pro' is the monthly
  * subscription (LEMON_SQUEEZY_PRO_VARIANT_ID); 'credits' is the one-time
  * 100-credit pack (LEMON_SQUEEZY_VARIANT_ID).
@@ -79,6 +82,35 @@ router.post('/create-checkout', async (req, res) => {
 
     if (!userId) {
       return res.status(401).json({ error: 'Not authenticated.' });
+    }
+
+    const product = req.body?.product === 'pro' ? 'pro' : 'credits';
+    const successUrl = `${req.app.get('frontendUrl') || ''}/?payment=success`;
+
+    // ── Paddle (replaces Lemon Squeezy, which stops on 2027-03-31) ──
+    // Used as soon as its env vars are set; until then Lemon keeps selling.
+    // Paddle's checkout opens in the browser (Paddle.js overlay), so the
+    // server only hands over the public token, the price and the custom data.
+    const paddleCfg = paddle.paddleConfig();
+    const paddlePrice = paddle.paddlePriceFor(product);
+    if (paddleCfg && paddlePrice) {
+      let email = null;
+      try {
+        if (mongoose.Types.ObjectId.isValid(userId)) email = (await User.findById(userId).select('email').lean())?.email || null;
+      } catch (e) {}
+      return res.json({
+        provider: 'paddle',
+        paddle: {
+          token: paddleCfg.token,
+          sandbox: paddleCfg.sandbox,
+          priceId: paddlePrice,
+          email,
+          // No email here on purpose: PausePlay's webhook (same Paddle
+          // account) grants its own Pro by custom_data.email.
+          customData: { userId: String(userId), product },
+          successUrl
+        }
+      });
     }
 
     // ── Lemon Squeezy API Key check ──
@@ -178,7 +210,7 @@ router.post('/create-checkout', async (req, res) => {
     }
 
     console.log(`✅ Lemon Squeezy checkout created for user ${userId}`);
-    res.json({ url: checkoutUrl });
+    res.json({ url: checkoutUrl, provider: 'lemonsqueezy' });
   } catch (err) {
     console.error('Failed to create Lemon Squeezy checkout:', err.message);
     res.status(500).json({ error: msg('שגיאה ביצירת דף התשלום. נסה שוב מאוחר יותר.', 'Failed to create checkout session. Please try again later.') });

@@ -269,6 +269,7 @@ app.use(cors({
 // body-parser sets req._body = true after raw parsing, so express.json()
 // will skip requests already consumed by express.raw().
 app.use('/api/payments/webhook', express.raw({ type: 'application/json' }));
+app.use('/api/payments/paddle', express.raw({ type: '*/*', limit: '256kb' }));
 
 app.use(express.json());
 
@@ -1590,6 +1591,7 @@ app.get('/api/auth/me', async (req, res) => {
         proSource: dbUser.proSource,
         proExpiresAt: dbUser.proExpiresAt,
         lemonCustomerPortalUrl: dbUser.lemonCustomerPortalUrl,
+        customerPortalUrl: dbUser.proSource === 'paddle' ? require('./services/paddle').paddleManageLink() : (dbUser.lemonCustomerPortalUrl || null),
         stripeCustomerId: dbUser.stripeCustomerId,
         aiCredits: dbUser.aiCredits,
         createdAt: dbUser.createdAt
@@ -4857,6 +4859,64 @@ app.post('/api/payments/webhook',
     } catch (err) {
       console.error('Lemon Squeezy webhook processing failed:', err.message);
       return res.status(400).json({ error: 'Webhook processing failed' });
+    }
+  }
+);
+
+/**
+ * POST /api/payments/paddle
+ * Receives Paddle notifications (Paddle-Signature, PADDLE_WEBHOOK_SECRET).
+ * - transaction.completed → credit pack, or Pro allowance for a subscription payment.
+ * - subscription.* → keeps Pro on/off (proExpiresAt).
+ * Events for other sites' products on the same Paddle account are ignored.
+ * See services/paddle.js. Not behind auth: Paddle's servers call it.
+ */
+app.post('/api/payments/paddle',
+  express.raw({ type: '*/*', limit: '256kb' }),
+  async (req, res) => {
+    const secret = process.env.PADDLE_WEBHOOK_SECRET?.trim();
+    if (!secret) return res.status(404).json({ error: 'off' });
+    const paddle = require('./services/paddle');
+    const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    if (!paddle.validSignature(secret, raw, req.get('Paddle-Signature'))) {
+      console.error('Paddle webhook: invalid signature.');
+      return res.status(401).json({ error: 'bad-signature' });
+    }
+    let body;
+    try {
+      body = JSON.parse(raw.toString('utf8'));
+    } catch (e) {
+      return res.status(400).json({ error: 'bad-json' });
+    }
+    try {
+      const effect = paddle.paddleEventEffect(body);
+      if (effect.kind === 'ignore') return res.json({ ok: true, result: 'ignored' });
+
+      const { userId, email } = paddle.paddleCustomer(body.data);
+      let user = null;
+      if (userId && mongoose.Types.ObjectId.isValid(userId)) user = await User.findById(userId);
+      if (!user && effect.subscriptionId) user = await User.findOne({ paddleSubscriptionId: effect.subscriptionId });
+      if (!user && email) user = await User.findOne({ email });
+      if (!user) {
+        console.warn(`Paddle webhook: no user for ${body.event_type} (${userId || email || 'no custom data'}).`);
+        // 200 so Paddle does not keep retrying an event we cannot use.
+        return res.json({ ok: true, result: 'no-user' });
+      }
+
+      const result = await applyEntitlement({
+        User,
+        ProcessedPaymentEvent,
+        user,
+        effect,
+        source: effect.kind === 'credits' ? undefined : 'paddle',
+        paddleSubscriptionId: effect.subscriptionId
+      });
+      if (!result.duplicate) console.log(`✅ Paddle: ${body.event_type} applied to user ${user._id}.`);
+      return res.json({ ok: true, result: result.duplicate ? 'duplicate' : effect.kind });
+    } catch (err) {
+      console.error('Paddle webhook processing failed:', err.message);
+      // 5xx: Paddle retries the delivery later.
+      return res.status(500).json({ error: 'processing-failed' });
     }
   }
 );
