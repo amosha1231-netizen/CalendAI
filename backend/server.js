@@ -585,6 +585,8 @@ function getUserId(req) {
 
 // ── Semantic Router (fast vs smart track classification)
 const { classifyRequest } = require('./services/semanticRouter');
+const businessHoursCommand = require('./services/businessHoursCommand');
+const mutualAvailabilityHelpers = require('./services/mutualAvailability');
 
 // ── Expected Expense suggestion detector (wedding, trip, etc.) ──
 const { detectExpenseSuggestion } = require('./services/expenseSuggestion');
@@ -2625,6 +2627,20 @@ app.post('/api/parse-schedule', aiLimiter, async (req, res) => {
 
   try {
     const userId = getUserId(req);
+
+    // A business owner opening or closing booking hours ("פתח לי את מחר 16-19"):
+    // read by rules (services/businessHoursCommand), no AI call and no points.
+    // The client shows a card and saves via POST /api/providers/me/hours-change.
+    if (preview === true && mongoose.Types.ObjectId.isValid(userId)) {
+      try {
+        const hours = await businessHoursCommand.previewForUser(userId, text, {
+          User, getLocationTimeZone: mutualAvailabilityHelpers.getLocationTimeZone, todayIsoInTimeZone: mutualAvailabilityHelpers.todayIsoInTimeZone
+        });
+        if (hours) return res.json({ preview: true, events: [], ...hours });
+      } catch (hoursErr) {
+        console.error('[Parse] Business hours check failed, using AI:', hoursErr.message);
+      }
+    }
     
     // ── PAYG CREDIT CHECK: Block if user has no AI credits left ──
     const creditCheck = await checkAICredits(userId);

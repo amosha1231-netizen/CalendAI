@@ -66,6 +66,16 @@ const userSchema = new mongoose.Schema({
     services: { type: [providerServiceSchema], default: [] },
     availability: { type: [providerAvailabilitySchema], default: [] },
     closedDates: { type: [String], default: [] }, // YYYY-MM-DD days off (holiday, vacation)
+    // One-off hours on a date, on top of the weekly hours ("פתח לי את מחר 16-19"
+    // from the AI chat, services/businessHoursCommand.js). Times like availability's.
+    extraHours: {
+      type: [new mongoose.Schema({
+        date: { type: String, required: true }, // YYYY-MM-DD
+        startTime: { type: String, required: true }, // e.g. "04:00 PM"
+        endTime: { type: String, required: true }
+      }, { _id: false })],
+      default: []
+    },
     // Phase 1 online payment: the business's own payment link (services/providerBusiness.js).
     payment: {
       mode: { type: String, enum: ['onsite', 'deposit', 'full'], default: 'onsite' },

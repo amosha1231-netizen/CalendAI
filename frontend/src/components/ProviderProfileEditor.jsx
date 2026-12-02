@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from "react";
 import { X, Loader2, Check, Plus, Trash2, Briefcase, CalendarClock, Ban, Link2, Copy, ExternalLink, Phone, MessageCircle, Pencil, Wand2, CreditCard, CircleCheck } from "lucide-react";
 import safeStorage from "../utils/safeStorage";
 import { formatDateShort, businessPageUrl } from "../utils/businessTime";
-import BusinessHoursGrid, { ClosedDatesEditor } from "./BusinessHoursGrid";
+import BusinessHoursGrid, { ClosedDatesEditor, ExtraHoursEditor } from "./BusinessHoursGrid";
 
 // The sections of "My business", one tab each.
 const TABS = [
@@ -58,6 +58,7 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
   const [services, setServices] = useState([]);
   const [availability, setAvailability] = useState([]);
   const [closedDates, setClosedDates] = useState([]);
+  const [extraHours, setExtraHours] = useState([]);
   const [tab, setTab] = useState(initialTab || "store");
   const [slug, setSlug] = useState("");
   const [slugDraft, setSlugDraft] = useState("");
@@ -108,6 +109,7 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
         setServices(p.services || []);
         setAvailability(p.availability || []);
         setClosedDates(Array.isArray(p.closedDates) ? p.closedDates : []);
+        setExtraHours(Array.isArray(p.extraHours) ? p.extraHours : []);
         setSlug(p.slug || "");
         setSlugDraft(p.slug || "");
         setPhone(p.phone || "");
@@ -261,6 +263,7 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
           services: services.map(s => ({ ...s, name: s.name.trim(), duration: Number(s.duration), price: Number(s.price) || 0 })),
           availability,
           closedDates,
+          extraHours,
           phone,
           address,
           minNoticeMinutes,
@@ -279,6 +282,7 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
       setServices(data.providerProfile.services || []);
       setAvailability(data.providerProfile.availability || []);
       setClosedDates(data.providerProfile.closedDates || []);
+      setExtraHours(data.providerProfile.extraHours || []);
       setSlug(data.providerProfile.slug || "");
       setSlugDraft(data.providerProfile.slug || "");
       setEditingSlug(false);
@@ -478,6 +482,7 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
               <>
             {/* Hours open for booking */}
             <BusinessHoursGrid lang={lang} availability={availability} onChange={setAvailability} disabled={saving} />
+            <ExtraHoursEditor lang={lang} rows={extraHours} onChange={setExtraHours} disabled={saving} />
             <ClosedDatesEditor lang={lang} dates={closedDates} onChange={setClosedDates} disabled={saving} />
             <details className="rounded-xl border border-gray-200 dark:border-gray-700 p-3">
               <summary className="text-xs font-semibold text-gray-500 cursor-pointer">{lang === "he" ? "עריכה מדויקת בשורות (דקות לא עגולות)" : "Exact editing in rows (odd minutes)"}</summary>
