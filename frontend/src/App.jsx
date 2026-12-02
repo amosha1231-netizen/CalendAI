@@ -255,7 +255,6 @@ function AppRoutes() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-  const [placeholderIndex, setPlaceholderIndex] = useState(0);
   const [conflicts, setConflicts] = useState([]);
   // What the AI understood from the last chat request, awaiting the user's OK.
   const [parsePreview, setParsePreview] = useState(null);
@@ -458,10 +457,14 @@ function AppRoutes() {
     if (!isAuthenticated || !user) return;
     const id = String(user._id || user.id || user.email || '');
     if (guideCheckedRef.current === id) return;
-    guideCheckedRef.current = id;
     if (!shouldAutoShowGuide(user)) return;
-    // Let the home screen settle first.
-    const timer = setTimeout(() => setShowGuide(true), 900);
+    // Let the home screen settle first. The user object is replaced when
+    // /api/auth/me answers, which cancels this timer, so the check is marked
+    // done only once the guide really opens (otherwise it never showed).
+    const timer = setTimeout(() => {
+      guideCheckedRef.current = id;
+      setShowGuide(true);
+    }, 900);
     return () => clearTimeout(timer);
   }, [isAuthenticated, user]);
   const closeGuide = () => {
@@ -1082,28 +1085,6 @@ function AppRoutes() {
     }, 30000);
     return () => clearInterval(interval);
   }, [schedule, notificationPerm, lang]);
-
-  const [isTransitioning, setIsTransitioning] = useState(false);
-  const PLACEHOLDER_EXAMPLES = t.placeholderExamples;
-  const displayedPlaceholders = [...PLACEHOLDER_EXAMPLES, PLACEHOLDER_EXAMPLES[0], PLACEHOLDER_EXAMPLES[1]];
-
-  useEffect(() => {
-    const id = setInterval(() => {
-      setIsTransitioning(true);
-      setPlaceholderIndex(prev => prev + 1);
-    }, 3500);
-    return () => clearInterval(id);
-  }, []);
-
-  useEffect(() => {
-    if (placeholderIndex >= PLACEHOLDER_EXAMPLES.length) {
-      const id = setTimeout(() => {
-        setIsTransitioning(false);
-        setPlaceholderIndex(0);
-      }, 500);
-      return () => clearTimeout(id);
-    }
-  }, [placeholderIndex, PLACEHOLDER_EXAMPLES.length]);
 
   useEffect(() => { fetchSchedule(); }, [fetchSchedule]);
 
@@ -2359,19 +2340,10 @@ function AppRoutes() {
             {/* Textarea */}
             <div className="relative" style={{ minHeight: '100px' }}>
               <textarea id="home-composer-input" value={inputText} onChange={e => setInputText(e.target.value)}
-                className={`w-full p-4 ${isRTL ? 'pl-16' : 'pr-16'} rounded-2xl bg-[#F6F5FB] text-[#0E1020] text-base placeholder-transparent focus:ring-2 focus:ring-brand/40 focus:bg-white border border-transparent focus:border-[#E3DEFF] outline-none transition-all duration-200 resize-none ${isRTL ? 'text-right' : 'text-left'}`}
-                rows="3" placeholder=" "
+                className={`w-full p-4 ${isRTL ? 'pl-16' : 'pr-16'} rounded-2xl bg-[#F6F5FB] text-[#0E1020] text-base placeholder-[#A3A6BB] focus:ring-2 focus:ring-brand/40 focus:bg-white border border-transparent focus:border-[#E3DEFF] outline-none transition-all duration-200 resize-none ${isRTL ? 'text-right' : 'text-left'}`}
+                rows="3" placeholder={t.composerPlaceholder}
                 onKeyDown={e => { if (e.key === 'Enter' && e.ctrlKey) handleParse(); }}
               />
-              {!inputText && (
-                <div className={`absolute top-4 ${isRTL ? 'right-4' : 'left-4'} pointer-events-none overflow-hidden text-slate-400`} style={{ height: '1.75rem', width: 'calc(100% - 2rem)' }}>
-                  <div className={isTransitioning ? 'transition-transform duration-500 ease-in-out' : ''} style={{ transform: `translateY(-${placeholderIndex * 1.75}rem)` }}>
-                    {displayedPlaceholders.map((text, i) => (
-                      <div key={i} className="h-7 leading-7 whitespace-nowrap truncate" style={{ direction: isRTL ? 'rtl' : 'ltr', textAlign: isRTL ? 'right' : 'left' }}>{text}</div>
-                    ))}
-                  </div>
-                </div>
-              )}
               {/* Voice Button */}
               {speechSupported && (
                 <button
