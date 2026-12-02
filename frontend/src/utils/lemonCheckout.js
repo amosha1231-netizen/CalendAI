@@ -133,7 +133,8 @@ function loadPaddleJs(config) {
 /**
  * Opens Paddle's overlay checkout. `paddle` comes from
  * /api/payments/create-checkout: { token, sandbox, priceId, email, customData, successUrl }.
- * The CalendAI user id travels in customData so the webhook credits this account.
+ * The CalendAI user id travels in customData so the webhook credits this account;
+ * the email only pre-fills the checkout.
  */
 export async function openPaddleCheckout(paddle, { onSuccess } = {}) {
   const Paddle = await loadPaddleJs(paddle);

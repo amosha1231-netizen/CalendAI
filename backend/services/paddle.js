@@ -7,8 +7,10 @@
  * receipt, handles VAT / sales tax, and pays out to the bank.
  *
  * Checkout: the browser opens Paddle.js's overlay with the public client
- * token and a price id. The CalendAI user id and email go in customData,
- * which Paddle copies onto the transaction and the subscription.
+ * token and a price id. The CalendAI user id goes in customData, which
+ * Paddle copies onto the transaction and the subscription. The email is
+ * deliberately left out of customData: the same Paddle account sends every
+ * event to PausePlay too, whose webhook grants Pro by custom_data.email.
  *
  * Webhook: POST /api/payments/paddle, signed by the notification
  * destination's secret (PADDLE_WEBHOOK_SECRET) in the Paddle-Signature

@@ -105,7 +105,9 @@ router.post('/create-checkout', async (req, res) => {
           sandbox: paddleCfg.sandbox,
           priceId: paddlePrice,
           email,
-          customData: { userId: String(userId), ...(email ? { email } : {}), product },
+          // No email here on purpose: PausePlay's webhook (same Paddle
+          // account) grants its own Pro by custom_data.email.
+          customData: { userId: String(userId), product },
           successUrl
         }
       });
