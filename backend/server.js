@@ -2132,13 +2132,16 @@ function syncTodayWithCurrentDay(schedule) {
 // 8b. Find Free Slots
 // ──────────────────────────────────────────────
 
-function findFreeSlotsForDay(schedule, dayName, locationId, dayEventsOverride = null, dateISO = null) {
-  const dayEvents = dayEventsOverride || schedule[dayName] || [];
+/**
+ * The part of a day that can be offered at all, before any event is looked at:
+ * the location's usual day (or the whole 24 hours with fullDay), Shabbat and
+ * the Friday cutoff, and for today nothing earlier than now.
+ */
+function slotWindowForDay(dayName, locationId, dateISO = null, { fullDay = false } = {}) {
   const locData = resolveUserLocation(locationId);
-  let dayStart = locData ? parseTimeToMinutes24(locData.defaultDayStart) : 6 * 60;
-  let dayEnd = locData ? parseTimeToMinutes24(locData.defaultDayEnd) : 23 * 60;
-  
-  if (dayStart === null || dayEnd === null) return [];
+  let dayStart = fullDay ? 0 : (locData ? parseTimeToMinutes24(locData.defaultDayStart) : 6 * 60);
+  let dayEnd = fullDay ? 1440 : (locData ? parseTimeToMinutes24(locData.defaultDayEnd) : 23 * 60);
+  if (dayStart === null || dayEnd === null) return null;
 
   // Shabbat: Saturday opens at motzei Shabbat (havdalah at the user's
   // location); Friday closes at the usual 16:00 cutoff.
@@ -2148,7 +2151,7 @@ function findFreeSlotsForDay(schedule, dayName, locationId, dayEventsOverride = 
   } else if (slotDayName === 'Friday') {
     dayEnd = Math.min(dayEnd, shabbatService.FRIDAY_SHABBAT_CUTOFF_MIN);
   }
-  if (dayEnd <= dayStart) return [];
+  if (dayEnd <= dayStart) return null;
   
   // FUTURE-ONLY SLOTS (CRITICAL): For today, never offer free windows in the past —
   // only suggest slots from the current time onward.
@@ -2159,7 +2162,15 @@ function findFreeSlotsForDay(schedule, dayName, locationId, dayEventsOverride = 
   const localTodayISO = `${part('year')}-${part('month')}-${part('day')}`;
   const isToday = dateISO ? dateISO === localTodayISO : dayName === todayName || dayName === 'Today';
   const currentMin = dateISO ? Number(part('hour')) * 60 + Number(part('minute')) : getCurrentMinutes();
-  
+  return { dayStart, dayEnd, isToday, currentMin, openFrom: isToday ? Math.max(dayStart, currentMin) : dayStart };
+}
+
+function findFreeSlotsForDay(schedule, dayName, locationId, dayEventsOverride = null, dateISO = null, options = {}) {
+  const dayEvents = dayEventsOverride || schedule[dayName] || [];
+  const window = slotWindowForDay(dayName, locationId, dateISO, options);
+  if (!window) return [];
+  const { dayEnd, isToday, currentMin } = window;
+
   const busySlots = dayEvents
     // Reminders are stored with endTime === startTime; the midnight-crossing
     // fix below would otherwise turn them into a 24h block.
@@ -2182,7 +2193,7 @@ function findFreeSlotsForDay(schedule, dayName, locationId, dayEventsOverride = 
   
   const freeSlots = [];
   // For today, start scanning from the current time — never from a past time
-  let cursor = isToday ? Math.max(dayStart, currentMin) : dayStart;
+  let cursor = window.openFrom;
   
   for (const slot of busySlots) {
     if (cursor < slot.start) {
@@ -2191,6 +2202,8 @@ function findFreeSlotsForDay(schedule, dayName, locationId, dayEventsOverride = 
         freeSlots.push({
           startTime: minutesToTime(cursor),
           endTime: minutesToTime(slot.start),
+          startMinutes: cursor,
+          endMinutes: slot.start,
           durationMinutes: gapMinutes
         });
       }
@@ -2204,6 +2217,9 @@ function findFreeSlotsForDay(schedule, dayName, locationId, dayEventsOverride = 
       freeSlots.push({
         startTime: minutesToTime(cursor),
         endTime: minutesToTime(dayEnd),
+        // "12:00 AM" can't say end-of-day; the minutes can (1440).
+        startMinutes: cursor,
+        endMinutes: dayEnd,
         durationMinutes: gapMinutes
       });
     }
@@ -2228,6 +2244,19 @@ app.get('/api/schedule/free-slots', async (req, res) => {
     const dayEvents = dateISO
       ? getScheduleEventsForDate(schedule, dateISO, todayISO)
       : (schedule[actualDay] || []).filter(event => !isZeroDurationEvent(event));
+    // fullDay=1 (the meeting wizard) offers the whole 24 hours, not only the
+    // location's usual 06:00-23:00 day.
+    const fullDay = req.query.fullDay === '1' || req.query.fullDay === 'true';
+    if (dateISO && fullDay) {
+      // Last night's event that runs past midnight (e.g. sleep 23:00-07:00)
+      // still takes the early hours of this date.
+      const prevDate = new Date(Date.parse(`${dateISO}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
+      for (const event of getScheduleEventsForDate(schedule, prevDate, todayISO)) {
+        const s = timeToMinutes(event.startTime);
+        const e = timeToMinutes(event.endTime);
+        if (s !== null && e !== null && e < s && e > 0) dayEvents.push({ ...event, startTime: '00:00', endTime: event.endTime });
+      }
+    }
     let googleCalendarConnected = false;
     if (dateISO && mongoose.Types.ObjectId.isValid(userId)) {
       try {
@@ -2277,7 +2306,11 @@ app.get('/api/schedule/free-slots', async (req, res) => {
         return res.status(502).json({ error: 'Could not check Google Calendar availability. Please try again.' });
       }
     }
-    const allFreeSlots = findFreeSlotsForDay(schedule, actualDay, locationId, dayEvents, dateISO);
+    const allFreeSlots = findFreeSlotsForDay(schedule, actualDay, locationId, dayEvents, dateISO, { fullDay });
+    // What can be offered at all (Shabbat, the Friday cutoff and, for today,
+    // nothing in the past). A busy time inside it may still be offered on
+    // purpose; anything outside it may not.
+    const slotWindow = slotWindowForDay(actualDay, locationId, dateISO, { fullDay });
     
     const suitableSlots = allFreeSlots.filter(slot => slot.durationMinutes >= durationMinutes);
 
@@ -2297,6 +2330,7 @@ app.get('/api/schedule/free-slots', async (req, res) => {
 
     res.json({
       busy,
+      window: slotWindow ? { startMinutes: slotWindow.openFrom, endMinutes: slotWindow.dayEnd } : null,
       day: actualDay,
       date: dateISO || null,
       googleCalendarConnected,
