@@ -102,6 +102,36 @@ round is one `git log`/`git show` away if it's ever needed.
 
 ## Latest run notes
 
+### Round 135 (2026-12-03): fast verify-only check, no drift since round 134
+
+Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
+(frontend): clean. `node --test` (backend): 321 tests, 305 pass, 16 fail.
+This run `test/accountRoutes.test.js` *was* among the full-suite failures
+(whole-file level) — re-ran it standalone and got 4/4 pass, confirming the
+documented test-runner IPC flake from `AGENTS.md` (not a regression); the
+other 15 failures are the same documented `mongodb-memory-server` set as
+every round since 129 (credit concurrency, mutual/provider booking-claim
+races, cancel/rollback races, owner-refill tests), confirmed by exact test
+name. `node --check` on all 9 in-scope backend non-JSX files plus
+`server.js`/`aiService.js`: clean. Confirmed the 5 original scope items are
+still present in the code (`setInputText("")` in `frontend/src/App.jsx`;
+`multer` + `parseImageWithVision` + `/api/parse-image` in
+`backend/server.js`/`aiService.js`).
+
+Drift check: `git fetch origin master` — still `33b5151`, unchanged since
+round 133. `gh api .../pulls?state=all&base=wip/mutual-provider-booking` —
+still empty, no PR open against this branch.
+
+Items 1-4 are unchanged and still open, still blocked on the same human
+decision (rebase `wip/mutual-provider-booking` onto master's shipped
+payment/business-hours/closed-days provider work, vs. closing this branch
+out). Per item 4, continued the reduced verify-only cadence — same reasoning
+as every round since 125: nothing material changed this round to justify
+resuming full adversarial reviews.
+
+No push notification this round: pure re-confirmation of round 133's
+already-sent escalation — no new finding, no further drift, no regression.
+
 ### Round 134 (2026-12-03): fast verify-only check, no drift since round 133
 
 Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
