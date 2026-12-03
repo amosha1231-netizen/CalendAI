@@ -41,6 +41,7 @@ const { detectContact } = require('./services/contactDetect');
 const { notifyUser } = require('./services/userNotify');
 const { verifyAppleIdentityToken, isAppleEmailVerified } = require('./services/appleAuth');
 const { normalizeGroupSize, openSlots, groupStatus, responderKey } = require('./services/groupBooking');
+const { computeFreeGaps } = require('./services/freeGaps');
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } }); // 10MB max
 
 dotenv.config({ path: path.join(__dirname, '.env') });
@@ -2171,63 +2172,24 @@ function findFreeSlotsForDay(schedule, dayName, locationId, dayEventsOverride = 
   const dayEvents = dayEventsOverride || schedule[dayName] || [];
   const window = slotWindowForDay(dayName, locationId, dateISO, options);
   if (!window) return [];
-  const { dayEnd, isToday, currentMin } = window;
 
-  const busySlots = dayEvents
+  // Minute-precise: an event at 17:15 frees the time from 17:15, never
+  // rounded to 17:00 or 18:00 (see services/freeGaps.js and its tests).
+  const busy = dayEvents
     // Reminders are stored with endTime === startTime; the midnight-crossing
-    // fix below would otherwise turn them into a 24h block.
+    // rule would otherwise turn them into a 24h block.
     .filter(e => !isZeroDurationEvent(e))
-    .map(e => {
-      let start = timeToMinutes(e.startTime);
-      let end = timeToMinutes(e.endTime);
-      if (start !== null && end !== null) {
-        // Handle midnight-crossing events (e.g., sleep 11:00 PM → 07:00 AM: end=420 < start=1380)
-        if (end <= start) {
-          end += 1440; // Add 24 hours to end time so it's on the "next day"
-        }
-      }
-      return { start, end };
-    })
-    .filter(s => s.start !== null && s.end !== null)
-    // For today, ignore busy slots that have completely passed
-    .filter(s => !isToday || s.end > currentMin)
-    .sort((a, b) => a.start - b.start);
-  
-  const freeSlots = [];
-  // For today, start scanning from the current time — never from a past time
-  let cursor = window.openFrom;
-  
-  for (const slot of busySlots) {
-    if (cursor < slot.start) {
-      const gapMinutes = slot.start - cursor;
-      if (gapMinutes >= 15) {
-        freeSlots.push({
-          startTime: minutesToTime(cursor),
-          endTime: minutesToTime(slot.start),
-          startMinutes: cursor,
-          endMinutes: slot.start,
-          durationMinutes: gapMinutes
-        });
-      }
-    }
-    cursor = Math.max(cursor, slot.end);
-  }
-  
-  if (cursor < dayEnd) {
-    const gapMinutes = dayEnd - cursor;
-    if (gapMinutes >= 15) {
-      freeSlots.push({
-        startTime: minutesToTime(cursor),
-        endTime: minutesToTime(dayEnd),
-        // "12:00 AM" can't say end-of-day; the minutes can (1440).
-        startMinutes: cursor,
-        endMinutes: dayEnd,
-        durationMinutes: gapMinutes
-      });
-    }
-  }
-  
-  return freeSlots;
+    .map(e => ({ start: timeToMinutes(e.startTime), end: timeToMinutes(e.endTime) }))
+    .filter(s => s.start !== null && s.end !== null);
+
+  return computeFreeGaps(busy, { openFrom: window.openFrom, dayEnd: window.dayEnd }).map(gap => ({
+    startTime: minutesToTime(gap.start),
+    endTime: minutesToTime(gap.end),
+    // "12:00 AM" can't say end-of-day; the minutes can (1440).
+    startMinutes: gap.start,
+    endMinutes: gap.end,
+    durationMinutes: gap.end - gap.start
+  }));
 }
 
 app.get('/api/schedule/free-slots', async (req, res) => {
@@ -4444,7 +4406,7 @@ app.post('/api/booking/create-link', async (req, res) => {
       hostTimezone: getRequestTimeZone(req) || resolveLocation(locationId || DEFAULT_LOCATION_ID).timezone,
       slots: isLocked 
         ? [] 
-        : slots.map((s, i) => ({ hour: s.hour, minute: s.minute, ...(slotDates[i] ? { date: slotDates[i] } : {}), booked: false })),
+        : slots.map((s, i) => ({ hour: s.hour, minute: s.minute, ...(slotDates[i] ? { date: slotDates[i] } : {}), ...(s.busy === true ? { offeredBusy: true } : {}), booked: false })),
       inviteeContact: contact.type ? contact.value : null,
       inviteeContactType: contact.type,
       // A locked (single exact time) link has nothing for a group to choose between.
