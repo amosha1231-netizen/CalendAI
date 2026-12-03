@@ -102,6 +102,65 @@ round is one `git log`/`git show` away if it's ever needed.
 
 ## Latest run notes
 
+### Round 133 (2026-12-03): master moved for the first time since round 125 — escalation reinforced
+
+Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
+(frontend): clean. `node --test` (backend): 321 tests, 305 pass, 16 fail —
+confirmed by exact test name to be the same documented `mongodb-memory-server`
+set as every round since round 129 (credit concurrency, mutual/provider
+booking-claim races, cancel/rollback races, owner-refill tests).
+`test/accountRoutes.test.js` was not among this run's failures. `node --check`
+on all 9 in-scope backend non-JSX files plus `server.js`/`aiService.js`:
+clean. Confirmed the 5 original scope items are still present in the code.
+
+Drift check: `git fetch origin master` — **moved for the first time in 7
+rounds**, from `28f1406` to `33b5151` (5 new merged PRs): #100 ("Payments:
+Paddle for website checkout, replaces Lemon Squeezy"), #99 ("My business:
+open or close booking hours from the AI chat"), #98, #87, #101. `gh api
+.../pulls?state=all` (103 PRs) — still none with `base.ref ==
+wip/mutual-provider-booking`.
+
+`git diff 28f1406..33b5151 --stat` against this branch's 10 in-scope files
+plus the other shared files they depend on: overlap is real and has grown,
+not just accumulated untouched commits —
+- `backend/models/User.js`: `proSource` gained a `'paddle'` value and a new
+  `paddleSubscriptionId` field (expected, payments-only — this branch never
+  touches `User.js` or payment code, confirmed no local changes there); more
+  importantly, `providerProfile` gained a **new** `extraHours` sub-schema
+  (one-off hours on top of the weekly grid, driven by the new AI chat
+  business-hours command from #99) on top of the `closedDates`/`payment`
+  fields master already added back at round 125. This branch's
+  `ProviderBooking.js`/`mutualAvailability.js` availability logic still has
+  no concept of `extraHours`, `closedDates`, or `payment` — the schema gap
+  identified at round 125 just widened again.
+- `backend/routes/providerRoutes.js` (+67 lines), `backend/server.js` (+256
+  lines, new business-hours-from-chat + Paddle webhook routes),
+  `backend/services/aiService.js` (+35 lines, business-hours chat command),
+  `frontend/src/App.jsx` (+346/-139 lines), `frontend/src/components/
+  ProviderProfileEditor.jsx` (+7 lines) — all five are files this branch has
+  also been actively hardening (commit history confirms real, independent
+  changes on this branch to `providerRoutes.js`, `server.js`, `App.jsx`,
+  `ProviderProfileEditor.jsx` — not just carried-over history). None of
+  these are textual conflicts today (this branch hasn't merged master since
+  commit `ca83fc5`, well before `28f1406`), but every one of them is now a
+  larger, harder rebase than it was at round 125, in both directions: this
+  branch's booking-claim hardening would need to be replayed on top of
+  master's new business-hours/payment code, and master's new code would
+  need to be checked against this branch's mutual/provider-booking desync
+  guards in the same files.
+
+This is not a new kind of problem — it's **item 1 from round 117/125,
+materially larger again**. Per item 4's established reasoning (unchanged
+since round 125), did not spend this round on a fresh adversarial review of
+the 10 in-scope files: further hardening ahead of the rebase/close-out
+decision remains low-value, and this round's finding reinforces that rather
+than changing it — some of tonight's hardening could be fully redone or
+discarded depending on which way the decision goes.
+
+**Sent a push notification this round** (unlike rounds 126-132): this is the
+first actual change to the situation since round 125's escalation, not a
+re-confirmation of it, and it raises the cost of further delay.
+
 ### Round 132 (2026-12-02): fast verify-only check, no drift
 
 Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
