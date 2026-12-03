@@ -6,6 +6,9 @@ const bookingSlotSchema = new mongoose.Schema({
   // Per-slot date (YYYY-MM-DD) so one link can offer times on several days.
   // Older links leave it empty and use the booking-level `date`/`day`.
   date: String,
+  // The host offered this time although their calendar has something then
+  // ("show busy times too" + are-you-sure), so a clash must not hide it.
+  offeredBusy: { type: Boolean, default: false },
   booked: { type: Boolean, default: false },
   bookedBy: String,
   bookedByEmail: String,
