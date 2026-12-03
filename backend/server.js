@@ -29,7 +29,7 @@ const ProcessedPaymentEvent = require('./models/ProcessedPaymentEvent');
 const Booking = require('./models/Booking');
 const OAuthHandoff = require('./models/OAuthHandoff');
 const { google } = require('googleapis');
-const { createOAuth2ClientWithRefresh, buildGcalEventBody, insertEventWithOptionalMeet } = require('./services/googleCalendar');
+const { createOAuth2ClientWithRefresh, buildGcalEventBody, insertEventWithOptionalMeet, bookingConfirmedDescription } = require('./services/googleCalendar');
 const fs = require('fs');
 const path = require('path');
 const rateLimit = require('express-rate-limit');
@@ -1602,7 +1602,9 @@ app.get('/api/auth/me', async (req, res) => {
         customerPortalUrl: dbUser.proSource === 'paddle' ? require('./services/paddle').paddleManageLink() : (dbUser.lemonCustomerPortalUrl || null),
         stripeCustomerId: dbUser.stripeCustomerId,
         aiCredits: dbUser.aiCredits,
-        createdAt: dbUser.createdAt
+        createdAt: dbUser.createdAt,
+        // Meeting links can add a Google Meet only through the host's own Google Calendar.
+        hasGoogleCalendar: !!dbUser.googleAccessToken
       };
     }
   } catch (err) {
@@ -3495,7 +3497,7 @@ app.post(SIRI_ENDPOINT_PATH, aiLimiter, async (req, res) => {
 
 // timeZoneOverride: the calendar owner's zone when the request comes from
 // someone else (a guest confirming a booking); otherwise the requester's zone.
-async function syncEventToGoogleCalendar(userId, event, locationId, timeZoneOverride = null, { addMeet = false } = {}) {
+async function syncEventToGoogleCalendar(userId, event, locationId, timeZoneOverride = null, { addMeet = false, meetWithoutAttendees = false } = {}) {
   // Only sync for logged-in users with valid ObjectId
   if (!userId || !mongoose.Types.ObjectId.isValid(userId)) {
     return { success: false, error: 'Not a logged-in user', eventId: null };
@@ -3603,7 +3605,9 @@ async function syncEventToGoogleCalendar(userId, event, locationId, timeZoneOver
       attendees,
       // Callers opt in (personal booking links) — provider bookings such as
       // in-person appointments shouldn't carry a video link.
-      addMeet: addMeet && attendees.length > 0
+      // A booking whose guest left only a phone still gets one when the host
+      // asked for it: the guest sees the link on the confirmation screen.
+      addMeet: addMeet && (attendees.length > 0 || meetWithoutAttendees)
     });
 
     const { event: gcalEvent, meetLink } = await insertEventWithOptionalMeet(calendar, {
@@ -4331,7 +4335,7 @@ app.post('/api/booking/ai-find-slot', aiLimiter, async (req, res) => {
  */
 app.post('/api/booking/create-link', async (req, res) => {
   try {
-    const { subject, duration, slots, day, hostName, startTime, endTime, meetingType, guestTimezone, locationId, inviteeContact, groupSize } = req.body;
+    const { subject, duration, slots, day, hostName, startTime, endTime, meetingType, guestTimezone, locationId, inviteeContact, groupSize, addMeet } = req.body;
     let { date } = req.body;
     
     // Determine if this is a locked (single exact time) or multi-slot booking
@@ -4363,7 +4367,7 @@ app.post('/api/booking/create-link', async (req, res) => {
       return res.status(400).json({ error: 'date must be a valid ISO date (YYYY-MM-DD).' });
     }
 
-    const host = await User.findById(hostId).select('displayName email').lean();
+    const host = await User.findById(hostId).select('displayName email googleAccessToken').lean();
     if (!host) return res.status(401).json({ error: 'Host account not found.' });
     const bookingId = `dyn_${crypto.randomBytes(18).toString('hex')}`;
     const validDays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -4411,13 +4415,19 @@ app.post('/api/booking/create-link', async (req, res) => {
       inviteeContactType: contact.type,
       // A locked (single exact time) link has nothing for a group to choose between.
       groupSize: isLocked ? 1 : normalizeGroupSize(groupSize),
+      // Google Meet on the confirmed meeting: on unless the host turned it off.
+      addMeet: addMeet !== false,
       status: 'active'
     };
     const booking = await Booking.create(bookingData);
 
     const link = `${CLIENT_URL}/book/${bookingId}`;
 
-    res.json({ ok: true, bookingId, link, booking: booking.toObject() });
+    res.json({
+      ok: true, bookingId, link, booking: booking.toObject(),
+      // A Meet link is made through the host's Google Calendar when the time is set.
+      meet: { requested: bookingData.addMeet, available: !!host.googleAccessToken }
+    });
   } catch (err) {
     console.error('Create booking link error:', err);
     res.status(500).json({ error: 'Failed to create booking link.' });
@@ -4468,7 +4478,8 @@ app.get('/api/booking/:id', async (req, res) => {
         locationId: booking.locationId || DEFAULT_LOCATION_ID,
         hostTimezone: booking.hostTimezone || resolveLocation(booking.locationId || DEFAULT_LOCATION_ID).timezone,
         createdAt: booking.createdAt,
-        groupSize: normalizeGroupSize(booking.groupSize)
+        groupSize: normalizeGroupSize(booking.groupSize),
+        addMeet: booking.addMeet !== false
       },
       group,
       slots: availableSlots
@@ -4549,13 +4560,22 @@ async function finalizeClaimedBooking(id, bookingData, slotIndex, guest, state) 
     bookingId: id,
     ...(chosenDate ? { targetDate: chosenDate } : {})
   };
+  // Goes into the Google event, so the invite email Google sends everyone
+  // says the meeting is set and where it came from.
+  eventToPersist.description = bookingConfirmedDescription({
+    subject: bookingData.subject, hostName: bookingData.hostName, guestName: guest.name,
+    date: chosenDate, startTime: startTimeStr, endTime: endTimeStr
+  });
   state.eventToPersist = eventToPersist;
+  const wantsMeet = bookingData.addMeet !== false;
   let googleCalendar = { success: false, reason: 'Host has no connected Google Calendar' };
   if (host.googleAccessToken) {
-    const syncResult = await syncEventToGoogleCalendar(hostId, eventToPersist, bookingData.locationId || DEFAULT_LOCATION_ID, bookingData.hostTimezone || resolveLocation(bookingData.locationId || DEFAULT_LOCATION_ID).timezone, { addMeet: true });
+    const syncResult = await syncEventToGoogleCalendar(hostId, eventToPersist, bookingData.locationId || DEFAULT_LOCATION_ID, bookingData.hostTimezone || resolveLocation(bookingData.locationId || DEFAULT_LOCATION_ID).timezone, { addMeet: wantsMeet, meetWithoutAttendees: wantsMeet });
     if (!syncResult.success) throw Object.assign(new Error(`Google Calendar insertion failed: ${syncResult.error || 'unknown error'}`), { status: 502 });
     state.syncedEventId = syncResult.eventId;
     googleCalendar = { success: true, eventId: syncResult.eventId, meetLink: syncResult.meetLink || null };
+    // Kept on the CalendAI event too, so the host sees a "join" button on it.
+    if (syncResult.meetLink) eventToPersist.meetLink = syncResult.meetLink;
   }
 
   const schedulePath = `schedule.${dayName}`;
@@ -4572,7 +4592,7 @@ async function finalizeClaimedBooking(id, bookingData, slotIndex, guest, state) 
   state.persisted = true;
   const completed = await Booking.findOneAndUpdate(
     { bookingId: id, status: 'processing' },
-    { $set: { status: 'completed', confirmedBy: guest.name, confirmedAt: new Date() } },
+    { $set: { status: 'completed', confirmedBy: guest.name, confirmedAt: new Date(), ...(googleCalendar.meetLink ? { meetLink: googleCalendar.meetLink } : {}) } },
     { new: true }
   ).lean();
   if (!completed) throw Object.assign(new Error('Could not finalize this booking.'), { status: 503 });
@@ -4586,7 +4606,7 @@ async function finalizeClaimedBooking(id, bookingData, slotIndex, guest, state) 
   // Tell the host right away (best-effort; the event is already on their calendar).
   notifyUser(hostId, {
     title: `📅 ${guest.name} picked a time`,
-    body: `${bookingData.subject} · ${chosenDate || dayName} ${startTimeStr}–${endTimeStr}`,
+    body: `${bookingData.subject} · ${chosenDate || dayName} ${startTimeStr}–${endTimeStr}${googleCalendar.meetLink ? ' · 🎥 Google Meet' : ''}`,
     url: '/',
     tag: `booking-${id}`
   });

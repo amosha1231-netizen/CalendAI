@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Calendar, Clock, Loader2, Check, X, Sparkles, ExternalLink, Mail, Phone, MessageSquare, Users } from "lucide-react";
+import MeetLinkCard from "./MeetLinkCard";
 import ShabbatGate from "./ShabbatGate";
 import { getUserTimeZone, isValidTimeZone, zonedTimeToDate, formatUtcOffset } from "../utils/userLocation";
 import { detectContact } from "../utils/contactDetect";
@@ -37,6 +38,7 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
   const [confirmed, setConfirmed] = useState(false);
   const [confirmError, setConfirmError] = useState("");
   const [calendarSyncWarning, setCalendarSyncWarning] = useState("");
+  const [meetLink, setMeetLink] = useState("");
   // Group links: everyone marks all the times that work for them.
   const [group, setGroup] = useState(null);
   const [groupPicks, setGroupPicks] = useState([]); // positions in `slots`
@@ -205,7 +207,8 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
     const end = new Date(start.getTime() + Number(booking.duration || 30) * 60000);
     const fmt = d => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
     const text = `${booking.subject || 'Meeting'}${booking.hostName ? ` · ${booking.hostName}` : ''}`;
-    return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(text)}&dates=${fmt(start)}/${fmt(end)}&details=${encodeURIComponent('CalendAI')}`;
+    const details = meetLink ? `Google Meet: ${meetLink}\n\nCalendAI` : 'CalendAI';
+    return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(text)}&dates=${fmt(start)}/${fmt(end)}&details=${encodeURIComponent(details)}${meetLink ? `&location=${encodeURIComponent(meetLink)}` : ''}`;
   })();
 
   const handleConfirm = async () => {
@@ -242,6 +245,7 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
           ? 'הפגישה נשמרה ב‑CalendAI, אך הסנכרון ליומן Google נכשל. יש לבדוק את החיבור ולסנכרן מחדש.'
           : 'The meeting was saved in CalendAI, but Google Calendar sync failed. Check the calendar connection and sync again.');
       }
+      setMeetLink(data.googleCalendar?.meetLink || "");
       setConfirmed(true);
     } catch (err) {
       setConfirmError(err.message);
@@ -319,6 +323,7 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
             <h3 className="text-xl font-bold text-slate-800 mb-2">{t.bookingSuccessTitle || t.guestViewSuccess}</h3>
             <p className="text-sm text-slate-500 mb-6">{t.bookingSuccessDesc || t.guestViewSuccessDesc}</p>
             {calendarSyncWarning && <p role="status" className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3 mb-4">{calendarSyncWarning}</p>}
+            <MeetLinkCard link={meetLink} lang={lang} className="mb-4" />
 
             {/* Meeting Details */}
             <div className="bg-slate-50 rounded-lg p-4 border border-slate-200 mb-6 text-right">
@@ -564,6 +569,7 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
                     ? `נחכה לאישור של שאר חברי הקבוצה (עוד ${left}). כשכולם יענו, נקבע את הזמן שמתאים לכולם${detectContact(guestContact).type === 'email' ? ' ותקבל/י הזמנה ליומן במייל' : ''}.`
                     : `We’ll wait for the rest of the group (${left} more). Once everyone answers we’ll book the time that suits all${detectContact(guestContact).type === 'email' ? ' and email you a calendar invite' : ''}.`)}
           </p>
+          {booked && <MeetLinkCard link={groupResult.googleCalendar?.meetLink} lang={lang} className="mb-6" />}
           <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-700 font-medium">{t.bookingClose || 'Close'}</button>
         </div>
       );
@@ -695,6 +701,8 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
               </div>
             </div>
           )}
+
+          <MeetLinkCard link={meetLink} lang={lang} className="mb-4" />
 
           {/* Both sides get the details: the host is pinged and has it in their calendar;
               the guest saves it here (and gets a Google invite by email if they left one). */}

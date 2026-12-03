@@ -19,6 +19,9 @@ const mutualBookingSchema = new mongoose.Schema({
     endTime: String,
     timeZone: String
   },
+  // Google Meet on the confirmed meeting (host can turn it off).
+  addMeet: { type: Boolean, default: true },
+  meetLink: String,
   hostEventId: String,
   inviteeEventId: String,
   confirmedAt: Date
