@@ -220,7 +220,23 @@ async function listGoogleEventsForDay(user, isoDate, timeZone) {
   return out;
 }
 
+/**
+ * Text for the confirmed meeting's Google event (and so for the invite email
+ * Google sends). Hebrew and English, since guests may read either.
+ */
+function bookingConfirmedDescription({ subject, hostName, guestName, date, startTime, endTime }) {
+  const when = `${date ? `${date} ` : ''}${startTime}–${endTime}`.trim();
+  return [
+    `✅ הפגישה נקבעה · Meeting confirmed`,
+    `${subject || 'Meeting'} · ${when}`,
+    [hostName, guestName].filter(Boolean).join(' & '),
+    '',
+    'נקבע דרך CalendAI · Scheduled with CalendAI: https://www.calendai.org'
+  ].join('\n');
+}
+
 module.exports = {
+  bookingConfirmedDescription,
   GOOGLE_CALLBACK_URL,
   formatDateTimeWithTimezone,
   zonedDateTime,

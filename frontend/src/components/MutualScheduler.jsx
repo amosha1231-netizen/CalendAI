@@ -3,6 +3,7 @@ import { Calendar, Clock, Loader2, X, Check, Mail, AlertCircle, Users, Sparkles,
 import safeStorage from "../utils/safeStorage";
 import { detectContact } from "../utils/contactDetect";
 import { motzashStartMinutes, motzashStartClock } from "../utils/shabbatHelper";
+import MeetLinkCard, { MeetToggle } from "./MeetLinkCard";
 
 const API_BASE = import.meta.env.VITE_API_URL || "";
 
@@ -138,7 +139,7 @@ function busyWindowsFor(schedule, date) {
  * Comparing both calendars is optional and only happens after the friend
  * approves it in their own CalendAI app (inviteeConsent on the session).
  */
-export default function MutualScheduler({ lang, t, locationId, schedule, onClose, onMeetingConfirmed, onOpenInvite }) {
+export default function MutualScheduler({ lang, t, locationId, schedule, onClose, onMeetingConfirmed, onOpenInvite, googleConnected }) {
   const isRTL = lang === 'he';
   const L = (he, en) => (lang === 'he' ? he : en);
 
@@ -148,6 +149,8 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
   const [subject, setSubject] = useState("");
   const [duration, setDuration] = useState(30);
   const [groupSize, setGroupSize] = useState(1); // friends besides me
+  const [addMeet, setAddMeet] = useState(true); // Google Meet on the confirmed meeting
+  const wantsMeet = addMeet && googleConnected !== false;
   const contact = useMemo(() => detectContact(contactInput), [contactInput]);
 
   // ── Pick-your-times flow ──
@@ -466,6 +469,7 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
           slots: picked.map(p => ({ date: p.date, hour: Math.floor(p.start / 60), minute: p.start % 60 })),
           locationId,
           groupSize,
+          addMeet: wantsMeet,
           inviteeContact: contact.type ? contactInput.trim() : undefined
         })
       });
@@ -556,7 +560,7 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
         method: "POST",
         headers: authHeaders(),
         credentials: "include",
-        body: JSON.stringify({ inviteeEmail: email, subject: subject || undefined, duration, locationId })
+        body: JSON.stringify({ inviteeEmail: email, subject: subject || undefined, duration, locationId, addMeet: wantsMeet })
       });
       const sessionData = await sessionRes.json();
       if (!sessionRes.ok) throw new Error(sessionData.error || "Could not start a mutual scheduling session.");
@@ -765,6 +769,8 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
           </p>
         </div>
 
+        <MeetToggle checked={addMeet} onChange={setAddMeet} googleConnected={googleConnected} lang={lang} />
+
         <div className="booking-footer">
           <button onClick={() => setStep('pick')} className="booking-confirm-btn">
             <Calendar className="w-5 h-5" /> {L('בחר זמנים שנוחים לי', 'Pick times that suit me')}
@@ -960,7 +966,9 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
             ? L(`הקישור מתעדכן לבד: כל מי שעונה מצמצם את הזמנים לאלה שמתאימים לכולם. כשכל ה‑${groupSize} יענו, הפגישה תיכנס ליומן שלך ותקבל התראה.`,
               `The link updates itself: each answer narrows it to times that suit everyone. When all ${groupSize} answer, it goes into your calendar and you get a ping.`)
             : L('הקישור מתעדכן לבד: זמן שתתפוס ביומן בינתיים ייעלם ממנו. כשהחבר יבחר, הפגישה תיכנס ליומן שלך ותקבל התראה.',
-              'The link updates itself: a time you fill in the meantime drops off it. When your friend picks, it goes into your calendar and you get a ping.')}</span>
+              'The link updates itself: a time you fill in the meantime drops off it. When your friend picks, it goes into your calendar and you get a ping.')}
+            {wantsMeet && L(' באותו רגע ייווצר גם קישור Google Meet, וכל מי שהשאיר מייל יקבל הזמנה עם היום, השעה והקישור.',
+              ' A Google Meet link is made at that moment, and everyone who left an email gets an invite with the day, time and link.')}</span>
         </div>
 
         <div className="booking-footer">
@@ -1095,6 +1103,7 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
             <span className="booking-success-detail-value">{inviteeDisplayName}</span>
           </div>
         </div>
+        <MeetLinkCard link={confirmedSession?.meetLink} lang={lang} className="mb-4" />
         <button onClick={onClose} className="booking-success-close-btn">{t.bookingClose || L('סגור', 'Close')}</button>
       </div>,
       { heading: L('נקבע!', 'Booked!'), icon: <Calendar className="w-6 h-6 text-green-600" /> }

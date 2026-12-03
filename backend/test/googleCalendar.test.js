@@ -9,7 +9,7 @@
 // ──────────────────────────────────────────────
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { formatDateTimeWithTimezone, zonedDateTime, buildGcalEventBody, insertEventWithOptionalMeet } = require('../services/googleCalendar');
+const { formatDateTimeWithTimezone, zonedDateTime, buildGcalEventBody, insertEventWithOptionalMeet, bookingConfirmedDescription } = require('../services/googleCalendar');
 
 // ── formatDateTimeWithTimezone(): must keep the caller's calendar day ──
 // Every caller builds `date` from literal Y/M/D components (new Date(y, m-1, d),
@@ -136,4 +136,17 @@ test('insertEventWithOptionalMeet: retries without Meet when the conference requ
   assert.equal(calls[1].sendUpdates, 'all');
   assert.equal(event.id, 'ev2');
   assert.equal(meetLink, null);
+});
+
+test('bookingConfirmedDescription: says the meeting is set, when, and who', () => {
+  const text = bookingConfirmedDescription({ subject: 'Coffee', hostName: 'Amos', guestName: 'Dana', date: '2026-12-07', startTime: '10:00 AM', endTime: '10:30 AM' });
+  assert.match(text, /הפגישה נקבעה · Meeting confirmed/);
+  assert.match(text, /Coffee · 2026-12-07 10:00 AM–10:30 AM/);
+  assert.match(text, /Amos & Dana/);
+  assert.match(text, /calendai\.org/);
+});
+
+test('buildGcalEventBody: no conference unless addMeet is set (host turned Meet off)', () => {
+  const body = buildGcalEventBody({ title: 'In person', eventDate: new Date(2026, 11, 7), startHour: 10, startMinute: 0, endHour: 11, endMinute: 0, timeZone: 'Asia/Jerusalem', addMeet: false, attendees: [{ email: 'a@b.co' }] });
+  assert.equal(body.conferenceData, undefined);
 });

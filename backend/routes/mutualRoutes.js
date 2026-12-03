@@ -21,7 +21,7 @@ const { google } = require('googleapis');
 const JWT_SECRET = require('../config/jwtSecret');
 const User = require('../models/User');
 const MutualBooking = require('../models/MutualBooking');
-const { createOAuth2ClientWithRefresh, buildGcalEventBody } = require('../services/googleCalendar');
+const { createOAuth2ClientWithRefresh, buildGcalEventBody, insertEventWithOptionalMeet } = require('../services/googleCalendar');
 const { notifyUser } = require('../services/userNotify');
 const { getMutualFreeSlots, isSlotMutuallyFree, getLocationTimeZone, todayIsoInTimeZone, getTodayDayNameInTimeZone, isValidIsoDate } = require('../services/mutualAvailability');
 
@@ -231,7 +231,7 @@ router.get('/lookup', mutualAbuseLimiter, requireAuth, async (req, res) => {
 // ──────────────────────────────────────────────
 router.post('/sessions', mutualAbuseLimiter, requireAuth, async (req, res) => {
   try {
-    const { inviteeEmail, subject, duration, locationId } = req.body;
+    const { inviteeEmail, subject, duration, locationId, addMeet } = req.body;
     const email = String(inviteeEmail || '').trim().toLowerCase();
     if (!email) return res.status(400).json({ error: 'inviteeEmail is required.' });
     if (!Number.isInteger(Number(duration)) || Number(duration) < 1 || Number(duration) > 1440) {
@@ -270,6 +270,7 @@ router.post('/sessions', mutualAbuseLimiter, requireAuth, async (req, res) => {
       subject: String(subject || 'Meeting').trim().slice(0, 200) || 'Meeting',
       duration: Number(duration),
       locationId: safeLocationId,
+      addMeet: addMeet !== false,
       status: 'active'
     });
 
@@ -491,19 +492,24 @@ router.post('/sessions/:id/confirm', mutualAbuseLimiter, requireAuth, async (req
     const hostBody = buildGcalEventBody({
       title: subject,
       description: `CalendAI mutual meeting with ${invitee.displayName || invitee.email}`,
-      eventDate, startHour, startMinute, endHour, endMinute, timeZone
+      eventDate, startHour, startMinute, endHour, endMinute, timeZone,
+      // The Meet is made on the host's event; the invitee's copy gets the same link.
+      addMeet: claimedSession.addMeet !== false
     });
-    const inviteeBody = buildGcalEventBody({
-      title: subject,
-      description: `CalendAI mutual meeting with ${host.displayName || host.email}`,
-      eventDate, startHour, startMinute, endHour, endMinute, timeZone
-    });
+    let meetLink = null;
 
     try {
       const hostOAuth = await createOAuth2ClientWithRefresh(host);
-      const hostResp = await google.calendar({ version: 'v3', auth: hostOAuth }).events.insert({ calendarId: 'primary', requestBody: hostBody });
-      hostEventId = hostResp?.data?.id || null;
+      const hostResult = await insertEventWithOptionalMeet(google.calendar({ version: 'v3', auth: hostOAuth }), { requestBody: hostBody });
+      hostEventId = hostResult.event?.id || null;
+      meetLink = hostResult.meetLink;
 
+      const inviteeBody = buildGcalEventBody({
+        title: subject,
+        description: `CalendAI mutual meeting with ${host.displayName || host.email}${meetLink ? `\nGoogle Meet: ${meetLink}` : ''}`,
+        eventDate, startHour, startMinute, endHour, endMinute, timeZone
+      });
+      if (meetLink) inviteeBody.location = meetLink;
       const inviteeOAuth = await createOAuth2ClientWithRefresh(invitee);
       const inviteeResp = await google.calendar({ version: 'v3', auth: inviteeOAuth }).events.insert({ calendarId: 'primary', requestBody: inviteeBody });
       inviteeEventId = inviteeResp?.data?.id || null;
@@ -517,7 +523,8 @@ router.post('/sessions/:id/confirm', mutualAbuseLimiter, requireAuth, async (req
       title: `${subject} — ${invitee.displayName || invitee.email}`,
       day: dayOfWeek, startTime: startTimeStr, endTime: endTimeStr,
       recurrence: 'once', location: claimedSession.locationId || DEFAULT_LOCATION_ID,
-      targetDate: date, mutualSessionId: claimedSession.sessionId
+      targetDate: date, mutualSessionId: claimedSession.sessionId,
+      ...(meetLink ? { meetLink } : {})
     };
     const inviteeEvent = {
       ...hostEvent,
@@ -532,7 +539,7 @@ router.post('/sessions/:id/confirm', mutualAbuseLimiter, requireAuth, async (req
 
     const completed = await MutualBooking.findOneAndUpdate(
       { sessionId: req.params.id, status: 'processing' },
-      { $set: { status: 'completed', hostEventId, inviteeEventId, confirmedAt: new Date(), lockedSlot: { date, startTime: startTimeStr, endTime: endTimeStr, timeZone } } },
+      { $set: { status: 'completed', hostEventId, inviteeEventId, confirmedAt: new Date(), ...(meetLink ? { meetLink } : {}), lockedSlot: { date, startTime: startTimeStr, endTime: endTimeStr, timeZone } } },
       { new: true }
     );
     if (!completed) throw Object.assign(new Error('Could not finalize this session.'), { status: 503 });
