@@ -47,6 +47,9 @@ const bookingSchema = new mongoose.Schema({
   // link collects everyone's times and books the one that suits all of them.
   groupSize: { type: Number, default: 1, min: 1, max: 20 },
   responses: { type: [bookingResponseSchema], default: [] },
+  // Add a Google Meet link when the time is set (host can turn it off).
+  addMeet: { type: Boolean, default: true },
+  meetLink: String,
   status: { type: String, enum: ['active', 'processing', 'completed'], default: 'active', index: true },
   confirmedBy: String,
   confirmedAt: Date

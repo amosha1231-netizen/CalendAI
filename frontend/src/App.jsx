@@ -2227,6 +2227,7 @@ function AppRoutes() {
           onClose={() => setCurrentView('dashboard')}
           onMeetingConfirmed={fetchSchedule}
           onOpenInvite={() => { setCurrentView('dashboard'); setShowSendInvite(true); }}
+          googleConnected={typeof user?.hasGoogleCalendar === 'boolean' ? user.hasGoogleCalendar : undefined}
         />
         {renderBottomNav()}
       </div>
