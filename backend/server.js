@@ -33,6 +33,7 @@ const { createOAuth2ClientWithRefresh, buildGcalEventBody, insertEventWithOption
 const fs = require('fs');
 const path = require('path');
 const rateLimit = require('express-rate-limit');
+const pricing = require('./config/pricing');
 const crypto = require('crypto'); // For Lemon Squeezy webhook HMAC signature verification
 const multer = require('multer');
 const { getRequestLocation, getRequestTimeZone, isValidTimeZone, buildLocation } = require('./services/userLocation');
@@ -312,6 +313,17 @@ const authLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many attempts. Please try again in 15 minutes.' }
+});
+
+// New email accounts per IP per day. Every account gets free AI points, so
+// a script that makes many accounts would cost us real money. (Google, Apple
+// and Microsoft sign-ups come with a checked email and are not limited here.)
+const registerLimiter = rateLimit({
+  windowMs: 24 * 60 * 60 * 1000,
+  limit: () => pricing.emailSignupsPerIpPerDay,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many new accounts from this network today. Please try again tomorrow.' }
 });
 
 // ──────────────────────────────────────────────
@@ -1630,7 +1642,7 @@ app.post('/api/auth/logout', (req, res) => {
  * POST /api/auth/register
  * Register a new user with email and password.
  */
-app.post('/api/auth/register', authLimiter, async (req, res) => {
+app.post('/api/auth/register', registerLimiter, authLimiter, async (req, res) => {
   try {
     const { email, password, name } = req.body;
     if (!email || !password) {
@@ -1651,7 +1663,9 @@ app.post('/api/auth/register', authLimiter, async (req, res) => {
     const user = await User.create({
       email: email.toLowerCase(),
       password: hashedPassword,
-      displayName: name || email.split('@')[0]
+      displayName: name || email.split('@')[0],
+      // The email is unchecked, so the free gift is the smaller one.
+      aiCredits: pricing.signupPointsEmail
     });
 
     // Generate JWT token

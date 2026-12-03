@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from 
 import { motion } from "framer-motion";
 import { BrowserRouter } from "react-router-dom";
 import { AuthProvider, useAuth } from "./context/AuthContext";
-import { Calendar, Send, Clock, AlertCircle, LogIn, LogOut, User, Trash2, CalendarDays, Sparkles, Loader2, AlertTriangle, Wand2, X, MapPin, Shield, Filter, Moon, Edit3, Check, ChevronLeft, ChevronRight, Sun, Bell, BellRing, CalendarCheck, RotateCcw, Share2, Download, Eye, EyeOff, ExternalLink, Copy, Mail, Mic, MicOff, Home, Zap, ChevronDown, ChevronUp, FileText, Layout, Trophy, Image, Upload, Search, CalendarPlus, BookOpen, Users, ListChecks, LayoutGrid, AlarmClock, Wallet, BarChart3, CheckSquare, GraduationCap, Link2, Briefcase, Settings } from "lucide-react";
+import { Calendar, Send, Clock, AlertCircle, LogIn, LogOut, User, Trash2, CalendarDays, Sparkles, Loader2, AlertTriangle, Wand2, X, MapPin, Shield, Filter, Moon, Edit3, Check, ChevronLeft, ChevronRight, Sun, Bell, BellRing, CalendarCheck, RotateCcw, Share2, Download, Eye, EyeOff, ExternalLink, Copy, Mail, Mic, MicOff, Home, Zap, ChevronDown, ChevronUp, FileText, Layout, Trophy, Image, Upload, Search, CalendarPlus, BookOpen, Users, ListChecks, LayoutGrid, AlarmClock, Wallet, BarChart3, CheckSquare, GraduationCap, Link2, Briefcase, Settings, Plus } from "lucide-react";
 import { staggerContainerVariants, staggerItemVariants } from "./hooks/useStaggeredAnimation";
 import GlobalSearch from "./components/GlobalSearch";
 import MonthlyCalendar from "./components/MonthlyCalendar";
@@ -64,6 +64,9 @@ import InAppCreditsSheet from './components/InAppCreditsSheet';
 import { openCheckout, readCheckoutResponse, consumePaymentSuccessParam, CREDITS_PURCHASED_EVENT, notifyCreditsPurchased } from './utils/lemonCheckout';
 import { isIosWhatsApp, isIosSafari, isIosNonSafari, isStandalone } from "./utils/browserDetection";
 import { normalizeCredits, normalizeUserCredits, formatCredits } from "./utils/credits";
+
+// Below this many points the header chip turns into a "Buy" button (about 10 AI actions left).
+const LOW_CREDITS = 60;
 import { isShabbatNow as isShabbatNowAtUser } from "./utils/shabbatHelper";
 import { getUserTimeZone, setUserTimeZone, presetLocationForTimeZone, formatUtcOffset, PRESET_LOCATIONS } from "./utils/userLocation";
 import { eventsOnDate } from "./utils/eventOccurrence";
@@ -2367,23 +2370,32 @@ function AppRoutes() {
 
           {/* Right: Credits, Trophy, Search Icon, Lang, Auth */}
           <div className="flex items-center gap-2 shrink-0 ms-auto">
-            {/* AI Credits Badge */}
+            {/* AI points: on the website this is also the way to buy more (a "+" or "Buy" label says so) */}
             {(() => {
               const credits = user ? normalizeCredits(user.aiCredits) : undefined;
               if (credits === undefined || credits === null) return null;
+              const web = !isNativeApp();
+              const empty = credits <= 0;
+              const low = web && !empty && credits < LOW_CREDITS;
               return (
                 <button
                   onClick={handleBuyCredits}
                   disabled={checkoutLoading || (isNativeApp() && !isIapAvailable())}
-                  title={lang === 'he' ? 'קרדיטים ל-AI' : 'AI credits'}
-                  className={`hidden xs:flex items-center gap-1 h-[42px] px-3 rounded-[14px] text-xs font-bold transition ${
-                    credits > 0
-                      ? 'bg-brand-soft text-brand hover:bg-[#E3DEFF]'
-                      : 'bg-red-50 text-red-600 hover:bg-red-100 animate-pulse'
+                  title={web ? (lang === 'he' ? 'קנה נקודות ל-AI' : 'Buy AI points') : (lang === 'he' ? 'קרדיטים ל-AI' : 'AI credits')}
+                  aria-label={web ? (lang === 'he' ? 'נקודות AI, לחצו לקנייה' : 'AI points, tap to buy more') : undefined}
+                  className={`flex items-center gap-1 h-[42px] px-3 rounded-[14px] text-xs font-bold transition ${
+                    empty
+                      ? 'bg-red-50 text-red-600 hover:bg-red-100 animate-pulse'
+                      : low
+                        ? 'bg-amber-100 text-amber-800 hover:bg-amber-200'
+                        : 'bg-brand-soft text-brand hover:bg-[#E3DEFF]'
                   }`}
                 >
                   <Zap className="w-3.5 h-3.5" />
                   <span>{formatCredits(credits)}</span>
+                  {web && (empty || low
+                    ? <span>{lang === 'he' ? 'קנה' : 'Buy'}</span>
+                    : <Plus className="w-3.5 h-3.5" />)}
                 </button>
               );
             })()}
