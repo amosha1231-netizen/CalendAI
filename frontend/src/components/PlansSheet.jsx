@@ -27,7 +27,7 @@ const STR = {
     buyPack: 'לקנות חבילה',
     priceAtCheckout: 'המחיר מוצג בדף התשלום',
     proSoon: 'המנוי ייפתח בקרוב',
-    free: 'בהרשמה מקבלים {n} נקודות מתנה.',
+    free: 'בהרשמה מקבלים עד {n} נקודות מתנה.',
     loading: 'טוען חבילות...',
     close: 'סגור',
     loginFirst: 'צריך להתחבר כדי לקנות.'
@@ -49,7 +49,7 @@ const STR = {
     buyPack: 'Buy pack',
     priceAtCheckout: 'Price shown at checkout',
     proSoon: 'Subscription opens soon',
-    free: 'New accounts get {n} free points.',
+    free: 'New accounts get up to {n} free points.',
     loading: 'Loading packages...',
     close: 'Close',
     loginFirst: 'Sign in to buy.'
