@@ -69,7 +69,7 @@ round is one `git log`/`git show` away if it's ever needed.
     master` still at `28f1406`); no PR open against `wip/mutual-provider-
     booking` (only closed #17, #28).
 
-## Open items (as of round 127 — unchanged substance since round 125)
+## Open items (as of round 136 — escalated again, see below)
 
 1. **Needs a human decision**: rebase `wip/mutual-provider-booking` onto
    current master (reconciling this branch's mutual-session hardening with
@@ -77,10 +77,15 @@ round is one `git log`/`git show` away if it's ever needed.
    `User.providerProfile` schema change), or close this branch out and let
    master's line be the only one that continues. Open since round 117;
    materially higher-stakes since round 125 (schema-incompatible, not just
-   stylistically different). **Recommend deciding this soon** — every round
-   of delay compounds the eventual merge cost in both directions, and with
-   no new master movement since round 125 this is now purely waiting on the
-   decision, not on new information.
+   stylistically different); **higher-stakes again since round 136** —
+   master's PR #105 now changes the *mutual*-booking core files themselves
+   (`MutualBooking.js`, `mutualRoutes.js`, `googleCalendar.js`,
+   `MutualScheduler.jsx`), not just provider-side schema, adding Google Meet
+   support (`addMeet`/`meetLink` fields, `insertEventWithOptionalMeet`) to
+   the exact confirm-flow code this branch has been hardening for 136
+   rounds. **Recommend deciding this soon** — every round of delay compounds
+   the eventual merge cost in both directions, and this round's finding
+   means the compounding is no longer confined to the provider side.
 2. Should mutual/provider booking gain motzei-Shabbat support to match
    master's PR #78? Open since round 109, entangled with #1.
 3. `PUT /api/providers/me` has no concurrency guard on `providerProfile` (two
@@ -101,6 +106,70 @@ round is one `git log`/`git show` away if it's ever needed.
    still caught promptly.
 
 ## Latest run notes
+
+### Round 136 (2026-12-03): master drift widened to this branch's core mutual files — re-escalated
+
+Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
+(frontend): clean. `node --test` (backend): 321 tests, 305 pass, 16 fail —
+confirmed by exact test name to be the same documented `mongodb-memory-server`
+set as every round since 129 (credit concurrency, mutual/provider
+booking-claim races, cancel/rollback races, owner-refill tests);
+`test/accountRoutes.test.js` was not among this run's failures. `node --check`
+on all 9 in-scope backend non-JSX files plus `server.js`/`aiService.js`:
+clean. Confirmed the 5 original scope items are still present in the code
+(`setInputText("")` in `frontend/src/App.jsx`; `multer` +
+`parseImageWithVision` + `/api/parse-image` in
+`backend/server.js`/`aiService.js`).
+
+Drift check: `git fetch origin master` — moved again, from `33b5151` (round
+135's recorded head) to `0b3708d` — two new merged PRs: #104 ("Meeting
+wizard: offer the whole day, let busy times be picked on purpose with an
+are-you-sure") and #105 ("Meeting scheduling: Google Meet switch, link on
+confirm screens and events"). `gh api .../pulls?state=all&base=wip/mutual-
+provider-booking` — still empty, no PR open against this branch.
+
+`git diff 33b5151..0b3708d --stat` against the in-scope files plus shared
+dependents: this time the overlap lands squarely on this branch's **mutual**
+booking core, not just the provider side as in rounds 125/133 —
+- `backend/models/MutualBooking.js`: new `addMeet` (Boolean, default true)
+  and `meetLink` (String) fields on the schema.
+- `backend/routes/mutualRoutes.js`: `POST /sessions` now accepts `addMeet`
+  from the request body and stores it on the session; the `/confirm` handler
+  now calls a new `insertEventWithOptionalMeet()` (replacing a direct
+  `calendar.events.insert()` call) to create the host's Google Calendar
+  event with an optional Meet conference, captures the resulting
+  `meetLink`, threads it into the invitee's event body/location and into
+  both mirrored schedule entries, and persists it on the completed
+  `MutualBooking` document.
+  diff(backend/services/googleCalendar.js): new `insertEventWithOptionalMeet()` +
+  `bookingConfirmedDescription()` exports (bilingual confirmation text).
+  diff(frontend/src/components/MutualScheduler.jsx): new `addMeet` local
+  state wired through a `MeetToggle` control and `MeetLinkCard` (new
+  component files, not in this branch's scope) shown on the
+  success/confirmation screen; `googleConnected` prop threaded down from
+  `frontend/src/App.jsx`.
+
+This branch hasn't merged master since `ca83fc5` (well before `28f1406`), so
+today there's no textual git conflict — but a future rebase/merge now has to
+reconcile actual confirm-flow logic in the same functions this branch's
+booking-claim hardening lives in (`mutualRoutes.js`'s `/sessions/:id/confirm`
+handler specifically), not just adjacent schema fields. This is a materially
+different (and larger) problem than rounds 125/133's provider-side schema
+drift: the "right" post-rebase shape of the confirm handler, the
+`MutualBooking` schema, and `mutualAvailability.js`'s assumptions all now
+depend on which way item 1 is decided.
+
+Per item 4's established reasoning, did not spend this round on a fresh
+adversarial review of the 10 in-scope files: any such hardening inside
+`mutualRoutes.js`'s confirm handler or `MutualBooking.js` right now risks
+being thrown away or needing a redo once the Meet-integration code lands via
+rebase. Spent the round on verification + this drift analysis only.
+
+**Sent a push notification this round**: like round 133, this is a real
+change to the situation (drift has now reached the mutual-booking core
+itself), not a re-confirmation of a standing state — it raises the cost of
+further delay on item 1 and changes what a rebase will actually have to
+reconcile.
 
 ### Round 135 (2026-12-03): fast verify-only check, no drift since round 134
 
