@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect, useRef, useMemo } from "react";
-import { Calendar, Clock, Loader2, X, Check, Mail, AlertCircle, Users, Sparkles, Phone, Send, Copy, MessageCircle, ShieldCheck, ArrowRight, UserCheck } from "lucide-react";
+import { Calendar, Clock, Loader2, X, Check, Mail, AlertCircle, Users, Sparkles, Phone, Send, Copy, MessageCircle, ShieldCheck, ArrowRight, UserCheck, CalendarCheck, CalendarClock } from "lucide-react";
 import safeStorage from "../utils/safeStorage";
 import { detectContact } from "../utils/contactDetect";
 import { motzashStartMinutes, motzashStartClock } from "../utils/shabbatHelper";
@@ -644,7 +644,7 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
   };
 
   // ===================== Render =====================
-  const title = t.mutualTitle || L('תיאום פגישה עם חבר', 'Meet a friend');
+  const title = L('מציעים זמנים', 'Suggest times');
   const shell = (children, { onBack, icon, heading, sub, backDisabled } = {}) => (
     <div className="booking-container" dir={isRTL ? 'rtl' : 'ltr'} role="dialog" aria-modal="true" aria-label={title}>
       <div className="booking-header">
@@ -652,7 +652,7 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
           <X className="w-5 h-5" />
         </button>
         <div className="booking-header-content">
-          {icon || <Users className="w-6 h-6 text-blue-600" />}
+          {icon || <CalendarClock className="w-6 h-6 text-blue-600" />}
           <div>
             <h2 className="booking-title">{heading || title}</h2>
             {sub && <p className="booking-subtitle">{sub}</p>}
@@ -802,15 +802,15 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
         {onOpenInvite && (
           <button type="button" onClick={onOpenInvite}
             className="mx-4 mb-6 w-[calc(100%-2rem)] rounded-xl border border-slate-200 bg-white p-3 flex items-center gap-3 text-start hover:bg-slate-50">
-            <span className="w-9 h-9 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0"><Calendar className="w-5 h-5" /></span>
+            <span className="w-9 h-9 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0"><CalendarCheck className="w-5 h-5" /></span>
             <span className="flex-1 min-w-0">
-              <span className="block text-sm font-semibold text-slate-800">{L('הזמנה ליומן Google עם Meet', 'Google Calendar invite with Meet')}</span>
-              <span className="block text-xs text-slate-500">{L('כשכבר יודעים מתי, לכמה משתתפים', 'When the time is already set, for several guests')}</span>
+              <span className="block text-sm font-semibold text-slate-800">{L('כבר יודעים מתי? שולחים הזמנה', 'Already know when? Send an invite')}</span>
+              <span className="block text-xs text-slate-500">{L('הפגישה נכנסת ליומן של כולם, אפשר עם Meet', 'Goes into everyone’s calendar, Meet optional')}</span>
             </span>
           </button>
         )}
       </>,
-      { backDisabled: lookupLoading, sub: L('בחר כמה זמנים שנוחים לך ושלח לחבר', 'Pick a few times that suit you and send them') }
+      { backDisabled: lookupLoading, sub: L('בוחרים כמה זמנים, והצד השני בוחר מה מתאים לו', 'Pick a few times, they choose the one that suits them') }
     );
   }
 
