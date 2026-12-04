@@ -107,6 +107,47 @@ round is one `git log`/`git show` away if it's ever needed.
 
 ## Latest run notes
 
+### Round 137 (2026-12-04): fast verify-only check, no drift relevant to in-scope files
+
+Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
+(frontend): clean. `node --test` (backend): first run showed 319 tests, 302
+pass, 17 fail (one more failure than usual, with 2 fewer tests collected) —
+re-ran immediately and got the stable 321 tests, 305 pass, 16 fail, the same
+documented `mongodb-memory-server` set as every round since 129 (credit
+concurrency, mutual/provider booking-claim races, cancel/rollback races,
+owner-refill tests), confirmed by exact test name. The first run's anomaly
+matches `AGENTS.md`'s documented `accountRoutes.test.js`-style whole-file IPC
+flake (reduced test count, one extra failure, no corresponding `not ok`
+line) — not a regression, confirmed by the clean re-run. `node --check` on
+all 9 in-scope backend non-JSX files plus `server.js`/`aiService.js`: clean.
+Confirmed the 5 original scope items are still present in the code
+(`setInputText("")` in `frontend/src/App.jsx`; `multer` +
+`parseImageWithVision` + `/api/parse-image` in
+`backend/server.js`/`aiService.js`).
+
+Drift check: `git fetch origin master` — moved again, from `0b3708d` (round
+136's recorded head) to `bb501a9` — one new merged PR: #108 ("Packages:
+visible buy button, smaller email sign-up gift, per-IP limit"). `git diff
+0b3708d..bb501a9 --stat`: touches only `backend/config/pricing.js`,
+`backend/server.js`, `backend/test/pricing.test.js`, `frontend/src/App.jsx`,
+`frontend/src/components/PlansSheet.jsx` — pure payments/pricing-UI, no
+overlap with any of the 10 in-scope mutual/provider-booking files (this
+branch never touches payment/pricing code per its hard rules anyway). `gh
+api .../pulls?state=all` (108 PRs) — still none with `base.ref ==
+wip/mutual-provider-booking`.
+
+Items 1-4 are unchanged and still open, still blocked on the same human
+decision from round 136 (rebase `wip/mutual-provider-booking` onto master —
+now also reconciling the Meet-integration changes to the mutual confirm
+flow itself — or close this branch out). Per item 4, continued the reduced
+verify-only cadence: this round's master movement doesn't touch the
+in-scope files, so it doesn't change the stakes of item 1 the way round 136
+did.
+
+No push notification this round: this round's drift (PR #108) doesn't touch
+any in-scope file, so it's a non-event for the standing escalation — round
+136's push notification already covers the current state of item 1.
+
 ### Round 136 (2026-12-03): master drift widened to this branch's core mutual files — re-escalated
 
 Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
