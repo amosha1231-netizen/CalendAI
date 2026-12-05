@@ -177,6 +177,7 @@ function pendingSummary(booking, { schedule = null, now = new Date() } = {}) {
     groupSize,
     responded: responses.length,
     names: responses.map(r => r.name),
+    declines: (Array.isArray(booking.declines) ? booking.declines : []).map(d => ({ name: d.name, note: d.note || '', at: d.at || null })),
     times
   };
 }

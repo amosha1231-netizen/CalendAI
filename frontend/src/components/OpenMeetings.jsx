@@ -8,7 +8,7 @@ import MeetLinkCard from "./MeetLinkCard";
  * (even if not everyone answered, or on a time that is busy in their
  * calendar, after a second confirm), or close the link.
  */
-export default function OpenMeetings({ lang, apiBase, authHeaders, formatPicked, onBooked }) {
+export default function OpenMeetings({ lang, apiBase, authHeaders, formatPicked, onBooked, onSuggestNew }) {
   const L = (he, en) => (lang === 'he' ? he : en);
   const [items, setItems] = useState([]);
   const [open, setOpen] = useState(true);
@@ -110,6 +110,9 @@ export default function OpenMeetings({ lang, apiBase, authHeaders, formatPicked,
   if (!items.length && !booked) return null;
 
   const statusLine = (item) => {
+    if (oneOnOne(item) && !item.responded && item.declines && item.declines.length) {
+      return L(`${item.declines[0].name}: אף זמן לא מתאים.`, `${item.declines[0].name}: none of the times suit.`);
+    }
     if (oneOnOne(item)) {
       if (!item.responded) return L('עוד לא ענו', 'No answer yet');
       const n = item.times.filter(t => t.votes > 0).length;
@@ -223,6 +226,22 @@ export default function OpenMeetings({ lang, apiBase, authHeaders, formatPicked,
                     ) : null}
                     {!oneOnOne(item) && item.responded > 0 && item.responded < item.groupSize && (
                       <p className="text-[11px] text-slate-500 mt-1.5">{L('לא צריך לחכות לכולם: אפשר לבחור זמן עכשיו ולסגור את הפגישה.', "No need to wait for everyone: pick a time now to close the meeting.")}</p>
+                    )}
+                    {item.declines && item.declines.length > 0 && (
+                      <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-700" data-testid="declines">
+                        {item.declines.map((d, i) => (
+                          <p key={i} className="mb-1 last:mb-0">
+                            <span className="font-semibold">{d.name}</span> {L('אמר/ה שאף זמן לא מתאים', 'said none of the times suit')}
+                            {d.note ? <span>: "{d.note}"</span> : null}
+                          </p>
+                        ))}
+                        {onSuggestNew && (
+                          <button type="button" onClick={() => onSuggestNew(item)}
+                            className="mt-1.5 inline-flex items-center rounded-full bg-blue-600 text-white px-3 py-1.5 font-semibold">
+                            {L('להציע זמנים חדשים', 'Suggest new times')}
+                          </button>
+                        )}
+                      </div>
                     )}
                     {askBox(item)}
                     {error && error.bookingId === item.bookingId && <p className="text-xs text-red-600 mt-1.5">{error.text}</p>}

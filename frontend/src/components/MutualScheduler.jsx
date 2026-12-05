@@ -696,7 +696,8 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
     return shell(
       <>
         <OpenMeetings lang={lang} apiBase={API_BASE} authHeaders={authHeaders} formatPicked={formatPicked}
-          onBooked={() => { if (onMeetingConfirmed) onMeetingConfirmed(); }} />
+          onBooked={() => { if (onMeetingConfirmed) onMeetingConfirmed(); }}
+          onSuggestNew={(item) => { setSubject(item.subject || ''); if (Number.isFinite(item.duration)) setDuration(item.duration); setPicked([]); setStep('pick'); }} />
         {requests.length > 0 && (
           <div className="mx-4 mb-2 space-y-2">
             {requests.map(r => (

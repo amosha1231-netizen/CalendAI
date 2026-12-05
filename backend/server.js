@@ -4532,7 +4532,7 @@ app.get('/api/booking-links/pending', async (req, res) => {
         ...pendingSummary(b, { schedule: host && host.schedule })
       }))
       // A link whose times all passed, with nobody answering, is just stale.
-      .filter(item => item.times.length > 0 || item.responded > 0);
+      .filter(item => item.times.length > 0 || item.responded > 0 || item.declines.length > 0);
     res.json({ ok: true, items });
   } catch (err) {
     console.error('Pending links error:', err);
@@ -4858,6 +4858,42 @@ function readGuestContact(body) {
     phone: typeof guestPhone === 'string' ? guestPhone.trim().slice(0, 40) : ''
   };
 }
+
+/**
+ * POST /api/booking/:id/decline  { guestName, guestEmail|guestPhone, note? }
+ * A friend says none of the offered times suit them. It never counts as an
+ * answer (the link stays open for others, or for a later pick); the host is
+ * pinged and sees it in "open meetings" with the note.
+ */
+app.post('/api/booking/:id/decline', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const guest = readGuestContact(req.body);
+    if (guest.error) return res.status(400).json({ error: guest.error });
+    const note = typeof req.body.note === 'string' ? req.body.note.trim().slice(0, 500) : '';
+    const booking = await Booking.findOne({ bookingId: id }).lean();
+    if (!booking) return res.status(404).json({ error: 'Booking not found.' });
+    if (booking.isLocked) return res.status(400).json({ error: 'This link has one fixed time.' });
+    if (booking.status !== 'active') return res.status(409).json({ error: 'This meeting is already set.' });
+    const key = responderKey(guest);
+    const entry = { key, name: guest.name, email: guest.email, phone: guest.phone, note, at: new Date() };
+    const had = (booking.declines || []).some(d => d.key === key);
+    const saved = had
+      ? await Booking.findOneAndUpdate({ bookingId: id, status: 'active', 'declines.key': key }, { $set: { 'declines.$': entry } }, { new: true }).lean()
+      : await Booking.findOneAndUpdate({ bookingId: id, status: 'active', 'declines.key': { $ne: key }, 'declines.19': { $exists: false } }, { $push: { declines: entry } }, { new: true }).lean();
+    if (!saved) return res.status(409).json({ error: 'Could not save your answer.' });
+    notifyUser(saved.hostId.toString(), {
+      title: `🙁 ${guest.name}: none of the times suit`,
+      body: note ? `${saved.subject}: ${note}` : `${saved.subject}: send new times`,
+      url: '/?mutual=1',
+      tag: `booking-decline-${id}`
+    });
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('Decline error:', err);
+    res.status(500).json({ error: 'Failed to save your answer.' });
+  }
+});
 
 app.post('/api/booking/:id/confirm', async (req, res) => {
   let claimed = false;
