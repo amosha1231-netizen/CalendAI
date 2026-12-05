@@ -34,6 +34,7 @@ const fs = require('fs');
 const path = require('path');
 const rateLimit = require('express-rate-limit');
 const pricing = require('./config/pricing');
+const { TERMS_VERSION } = require('./config/legal');
 const crypto = require('crypto'); // For Lemon Squeezy webhook HMAC signature verification
 const multer = require('multer');
 const { getRequestLocation, getRequestTimeZone, isValidTimeZone, buildLocation } = require('./services/userLocation');
@@ -1616,7 +1617,11 @@ app.get('/api/auth/me', async (req, res) => {
         aiCredits: dbUser.aiCredits,
         createdAt: dbUser.createdAt,
         // Meeting links can add a Google Meet only through the host's own Google Calendar.
-        hasGoogleCalendar: !!dbUser.googleAccessToken
+        hasGoogleCalendar: !!dbUser.googleAccessToken,
+        // The app asks once to tick "I agree to the Terms" when these differ.
+        termsVersion: dbUser.termsVersion || null,
+        termsAcceptedAt: dbUser.termsAcceptedAt || null,
+        currentTermsVersion: TERMS_VERSION
       };
     }
   } catch (err) {
@@ -1644,9 +1649,12 @@ app.post('/api/auth/logout', (req, res) => {
  */
 app.post('/api/auth/register', registerLimiter, authLimiter, async (req, res) => {
   try {
-    const { email, password, name } = req.body;
+    const { email, password, name, acceptTerms } = req.body;
     if (!email || !password) {
       return res.status(400).json({ error: 'Email and password are required.' });
+    }
+    if (acceptTerms !== true) {
+      return res.status(400).json({ error: 'Please confirm that you have read and agree to the Terms of Service.', code: 'terms_required' });
     }
     if (typeof password !== 'string' || password.length < 8) {
       return res.status(400).json({ error: 'Password must be at least 8 characters.' });
@@ -1665,7 +1673,9 @@ app.post('/api/auth/register', registerLimiter, authLimiter, async (req, res) =>
       password: hashedPassword,
       displayName: name || email.split('@')[0],
       // The email is unchecked, so the free gift is the smaller one.
-      aiCredits: pricing.signupPointsEmail
+      aiCredits: pricing.signupPointsEmail,
+      termsAcceptedAt: new Date(),
+      termsVersion: TERMS_VERSION
     });
 
     // Generate JWT token
@@ -1686,7 +1696,10 @@ app.post('/api/auth/register', registerLimiter, authLimiter, async (req, res) =>
         id: user._id,
         email: user.email,
         displayName: user.displayName,
-        aiCredits: user.aiCredits
+        aiCredits: user.aiCredits,
+        termsVersion: user.termsVersion,
+        termsAcceptedAt: user.termsAcceptedAt,
+        currentTermsVersion: TERMS_VERSION
       }
     });
   } catch (err) {

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { X, Loader2, Check, Plus, Trash2, Briefcase, CalendarClock, Ban, Link2, Copy, ExternalLink, Phone, MessageCircle, Pencil, Wand2, CreditCard, CircleCheck } from "lucide-react";
+import { TermsCheckbox } from "./TermsAcceptModal";
 import safeStorage from "../utils/safeStorage";
 import { formatDateShort, businessPageUrl } from "../utils/businessTime";
 import BusinessHoursGrid, { ClosedDatesEditor, ExtraHoursEditor } from "./BusinessHoursGrid";
@@ -74,11 +75,17 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
   const [depositAmount, setDepositAmount] = useState("");
   const [paymentPolicy, setPaymentPolicy] = useState("");
   const [markingPaidId, setMarkingPaidId] = useState(null);
+  // Opening the business needs a tick on the Terms (once per Terms version).
+  const [termsVersion, setTermsVersion] = useState(null);
+  const [currentTermsVersion, setCurrentTermsVersion] = useState(null);
+  const [acceptTerms, setAcceptTerms] = useState(false);
 
   const [bookings, setBookings] = useState([]);
   const [bookingsLoading, setBookingsLoading] = useState(false);
   const [bookingsError, setBookingsError] = useState("");
   const [cancellingId, setCancellingId] = useState(null);
+
+  const needsTerms = enabled && !!currentTermsVersion && termsVersion !== currentTermsVersion;
 
   const getToken = () => {
     try {
@@ -102,6 +109,8 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
         if (!profileRes.ok) throw new Error(data.error || "Failed to load profile");
         const p = data.providerProfile || {};
         setEnabled(!!p.enabled);
+        setTermsVersion(p.termsVersion || null);
+        setCurrentTermsVersion(data.currentTermsVersion || null);
         setBusinessName(p.businessName || "");
         setBio(p.bio || "");
         setCategory(p.category || "general");
@@ -243,6 +252,11 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
   };
 
   const handleSave = async () => {
+    if (needsTerms && !acceptTerms) {
+      setTab("store");
+      setError(lang === "he" ? "כדי לפתוח את העסק יש לסמן שקראת ואת/ה מסכים/ה לתנאי השימוש." : "To open your business, tick that you have read and agree to the Terms.");
+      return;
+    }
     setSaving(true);
     setError("");
     setSaved(false);
@@ -256,6 +270,7 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
         },
         body: JSON.stringify({
           enabled,
+          ...(enabled && acceptTerms ? { acceptTerms: true } : {}),
           businessName,
           bio,
           category,
@@ -285,6 +300,8 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
       setExtraHours(data.providerProfile.extraHours || []);
       setSlug(data.providerProfile.slug || "");
       setSlugDraft(data.providerProfile.slug || "");
+      setTermsVersion(data.providerProfile.termsVersion || null);
+      if (data.currentTermsVersion) setCurrentTermsVersion(data.currentTermsVersion);
       setEditingSlug(false);
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
@@ -340,6 +357,17 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
               </span>
               <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} className="w-5 h-5 accent-indigo-600" />
             </label>
+
+            {needsTerms && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 dark:bg-amber-900/20 dark:border-amber-800 p-3 space-y-2">
+                <p className="text-xs text-amber-900 dark:text-amber-100">
+                  {lang === "he"
+                    ? "עסקים ב-CalendAI צריכים להתאים לרוח השירות (צניעות וערכי תורה). אנחנו רשאים לא לאשר או להסיר עסק או תוכן שאינו ראוי. השירות אינו פעיל בשבת, ולא ניתן לקבוע בו תורים לשבת."
+                    : "Businesses on CalendAI must fit the spirit of the service (modesty and Torah values). We may refuse or remove a business or content that is not appropriate. The service is not active on Shabbat, and no appointments can be booked for Shabbat."}
+                </p>
+                <TermsCheckbox lang={lang} checked={acceptTerms} onChange={setAcceptTerms} business />
+              </div>
+            )}
 
             {/* Public page link */}
             {enabled && (
