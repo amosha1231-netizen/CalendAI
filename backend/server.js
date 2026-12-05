@@ -5128,7 +5128,10 @@ app.post('/api/payments/paddle',
     }
     try {
       const effect = paddle.paddleEventEffect(body);
-      if (effect.kind === 'ignore') return res.json({ ok: true, result: 'ignored' });
+      if (effect.kind === 'ignore') {
+        // Another site's product on the shared Paddle account (PausePlay): 200, change nothing.
+        return res.json({ ok: true, result: effect.otherProduct ? 'other-product' : 'ignored' });
+      }
 
       const { userId, email } = paddle.paddleCustomer(body.data);
       let user = null;

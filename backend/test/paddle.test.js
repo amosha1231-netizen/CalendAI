@@ -6,7 +6,7 @@ const plans = require('../services/planPrices');
 
 const NOW = Date.parse('2026-12-02T21:00:00Z');
 const NOW_S = Math.floor(NOW / 1000);
-const KEYS = ['PADDLE_CLIENT_TOKEN', 'PADDLE_PRICE_PRO', 'PADDLE_PRICE_CREDITS', 'PADDLE_API_KEY', 'PAYMENT_MANAGE_LINK',
+const KEYS = ['PADDLE_CLIENT_TOKEN', 'PADDLE_PRICE_PRO', 'PADDLE_PRICE_CREDITS', 'PADDLE_PRICE_IDS', 'PADDLE_API_KEY', 'PAYMENT_MANAGE_LINK',
   'LEMON_SQUEEZY_PRO_VARIANT_ID', 'LEMON_SQUEEZY_VARIANT_ID'];
 
 beforeEach(() => {
@@ -83,6 +83,34 @@ test('events for another site on the same Paddle account are ignored', () => {
   assert.equal(txn.kind, 'ignore');
   const sub = paddle.paddleEventEffect({ event_type: 'subscription.activated', data: { id: 'sub_9', status: 'active', items: [{ price: { id: 'pri_pauseplay' } }] } }, { now: NOW });
   assert.equal(sub.kind, 'ignore');
+});
+
+test('a PausePlay subscription payment never gives CalendAI Pro or credits', () => {
+  enablePaddle();
+  // PausePlay renewals carry a subscription_id and an email in custom_data.
+  const data = { id: 'txn_pp', subscription_id: 'sub_pp', items: [{ price: { id: 'pri_pauseplay_month' } }], custom_data: { email: 'someone@example.com' } };
+  for (const type of ['transaction.completed', 'subscription.created', 'subscription.activated', 'subscription.updated']) {
+    const e = paddle.paddleEventEffect({ event_type: type, data: { ...data, status: 'active' } }, { now: NOW });
+    assert.equal(e.kind, 'ignore', type);
+    assert.equal(e.otherProduct, true, type);
+  }
+  // No items at all: ignored too.
+  assert.equal(paddle.paddleEventEffect({ event_type: 'transaction.completed', data: { id: 'txn_x', subscription_id: 'sub_x' } }, { now: NOW }).kind, 'ignore');
+});
+
+test('nothing is granted while Paddle is not configured', () => {
+  const e = paddle.paddleEventEffect({ event_type: 'transaction.completed', data: { id: 'txn_4', subscription_id: 'sub_1', items: [{ price: { id: 'pri_pro01' } }] } }, { now: NOW });
+  assert.equal(e.kind, 'ignore');
+});
+
+test('PADDLE_PRICE_IDS adds more Pro prices (e.g. an old price), and only valid ids', () => {
+  enablePaddle();
+  process.env.PADDLE_PRICE_IDS = ' pri_oldpro , junk, ,pri_pro01';
+  assert.deepEqual(paddle.proPriceIds(), ['pri_pro01', 'pri_oldpro']);
+  const e = paddle.paddleEventEffect({ event_type: 'transaction.completed', data: { id: 'txn_5', subscription_id: 'sub_2', items: [{ price: { id: 'pri_oldpro' } }] } }, { now: NOW });
+  assert.equal(e.kind, 'renewal');
+  const s = paddle.paddleEventEffect({ event_type: 'subscription.updated', data: { id: 'sub_2', status: 'active', items: [{ price_id: 'pri_oldpro' }] } }, { now: NOW });
+  assert.equal(s.kind, 'subscription');
 });
 
 test('subscription events set how long Pro lasts', () => {
