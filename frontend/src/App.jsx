@@ -1919,6 +1919,7 @@ function AppRoutes() {
       <GuestBookingView
         bookingId={guestBookingId}
         lang={lang}
+        isLoggedIn={Boolean(user)}
         t={t}
         onClose={() => {
           window.history.replaceState({}, document.title, window.location.pathname);

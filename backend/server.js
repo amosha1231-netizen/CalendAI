@@ -4383,7 +4383,7 @@ app.post('/api/booking/ai-find-slot', aiLimiter, async (req, res) => {
  */
 app.post('/api/booking/create-link', async (req, res) => {
   try {
-    const { subject, duration, slots, day, hostName, startTime, endTime, meetingType, guestTimezone, locationId, inviteeContact, groupSize, addMeet } = req.body;
+    const { subject, duration, slots, day, hostName, startTime, endTime, meetingType, guestTimezone, locationId, inviteeContact, groupSize, addMeet, note } = req.body;
     let { date } = req.body;
     
     // Determine if this is a locked (single exact time) or multi-slot booking
@@ -4445,6 +4445,7 @@ app.post('/api/booking/create-link', async (req, res) => {
       hostId,
       hostName: hostName || host.displayName || host.email || 'Host',
       subject: subject || 'Meeting',
+      note: typeof note === 'string' ? note.trim().slice(0, 300) : '',
       meetingType: meetingType || null,
       duration,
       day: bookingDay,
@@ -4600,6 +4601,30 @@ app.post('/api/booking-links/:id/choose', async (req, res) => {
 });
 
 /**
+ * POST /api/booking-links/:id/group-size  { groupSize }
+ * The host changes how many people the link is for, right after creating it
+ * (so they need not start over). Only while nobody has answered yet.
+ */
+app.post('/api/booking-links/:id/group-size', async (req, res) => {
+  try {
+    const hostId = getAuthenticatedUserId(req);
+    if (!hostId || !mongoose.Types.ObjectId.isValid(hostId)) return res.status(401).json({ error: 'Sign in first.' });
+    const size = Number(req.body && req.body.groupSize);
+    if (!Number.isInteger(size) || size < 1 || size > 20) return res.status(400).json({ error: 'groupSize must be 1 to 20.' });
+    const updated = await Booking.findOneAndUpdate(
+      { bookingId: req.params.id, hostId, status: 'active', isLocked: { $ne: true }, 'responses.0': { $exists: false } },
+      { $set: { groupSize: size } },
+      { new: true }
+    ).lean();
+    if (!updated) return res.status(409).json({ error: 'Someone already answered, or the link is closed.' });
+    res.json({ ok: true, groupSize: normalizeGroupSize(updated.groupSize) });
+  } catch (err) {
+    console.error('Group size error:', err);
+    res.status(500).json({ error: 'Failed to change the group size.' });
+  }
+});
+
+/**
  * POST /api/booking-links/:id/cancel
  * The host closes a link that is still waiting. Friends who open it later
  * are told it was closed.
@@ -4668,6 +4693,7 @@ app.get('/api/booking/:id', async (req, res) => {
         id: booking.bookingId,
         hostName: booking.hostName,
         subject: booking.subject,
+        note: booking.note || '',
         meetingType: booking.meetingType || null,
         duration: booking.duration,
         day: booking.day,
