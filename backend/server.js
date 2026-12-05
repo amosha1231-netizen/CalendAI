@@ -140,7 +140,7 @@ const PORT = process.env.PORT || 5000;
 // tagged with ?platform=native. The OAuth `state` carries that tag through the
 // provider, and the callback then returns to the app via its URL scheme.
 // A web sign-in carries the page's own origin the same way (see services/oauthReturn.js).
-const { createOAuthReturn } = require('./services/oauthReturn');
+const { createOAuthReturn, NATIVE_APP_AUTH_URL } = require('./services/oauthReturn');
 let oauthReturn = null; // built once the frontend URLs below are known
 function oauthReturnBase(req) {
   return oauthReturn.baseFor(req.query.state);
@@ -817,15 +817,40 @@ function getUserSchedule(userId) {
 // ──────────────────────────────────────────────
 // Helper: Save schedule to MongoDB for logged-in users
 // ──────────────────────────────────────────────
-async function saveScheduleToMongo(userId, schedule) {
+// Edits, moves and deletions also reach the Google Calendar and Outlook copies
+// of the events (services/googleEventSync.js, services/outlookService.js). Pass { syncGoogle: false } where the
+// save must not touch Google (clearing the schedule, storing new Google ids).
+async function saveScheduleToMongo(userId, schedule, { syncGoogle = true } = {}) {
   if (!mongoose.Types.ObjectId.isValid(userId)) return;
+  let previous = null;
+  if (syncGoogle) {
+    try {
+      previous = await User.findById(userId).select('schedule googleAccessToken microsoftAccessToken microsoftRefreshToken').lean();
+      if (previous && previous.schedule) {
+        carryOverIds(previous.schedule, schedule, 'googleEventId');
+        carryOverIds(previous.schedule, schedule, 'outlookEventId');
+      }
+    } catch (err) {
+      console.error('[GCal sync] could not read the previous schedule:', err.message);
+      previous = null;
+    }
+  }
   const result = await User.updateOne({ _id: userId }, { $set: { schedule }, $inc: { scheduleRevision: 1 } });
   if (!result.matchedCount) throw new Error('Could not save schedule: user not found.');
+  if (previous && previous.schedule) {
+    const after = JSON.parse(JSON.stringify(schedule));
+    const timeZone = getCurrentRequestTimeZone();
+    if (previous.googleAccessToken) googleEventSync.syncScheduleChange(userId, previous.schedule, after, { timeZone });
+    if (outlookService.hasOutlook(previous)) outlookService.syncScheduleChangeToOutlook(userId, previous.schedule, after, { timeZone });
+  }
 }
 
 // ──────────────────────────────────────────────
 // Shabbat Service (accurate astronomical calculation)
 // ──────────────────────────────────────────────
+const googleEventSync = require('./services/googleEventSync');
+const outlookService = require('./services/outlookService');
+const { carryOverIds } = require('./services/scheduleSyncDiff');
 const shabbatService = require('./services/shabbatService');
 
 /**
@@ -1419,6 +1444,130 @@ app.get('/api/auth/microsoft', (req, res) => {
   res.redirect(authorizeUrl);
 });
 
+// ── Connect an Outlook calendar to an account that signs in another way ──
+// (e.g. with Google). The signed-in user asks for a link; Microsoft sends the
+// person back to the same callback with state "l.<...>", and the tokens are
+// stored on that account instead of signing anyone in.
+const OUTLOOK_LINK_PREFIX = 'l.';
+
+function outlookLinkState({ nonce, origin, native }) {
+  return OUTLOOK_LINK_PREFIX + Buffer.from(JSON.stringify({ n: nonce, o: origin || undefined, x: native ? 1 : undefined })).toString('base64url');
+}
+
+function readOutlookLinkState(state) {
+  if (typeof state !== 'string' || !state.startsWith(OUTLOOK_LINK_PREFIX)) return null;
+  try {
+    const data = JSON.parse(Buffer.from(state.slice(OUTLOOK_LINK_PREFIX.length), 'base64url').toString('utf8'));
+    return data && typeof data.n === 'string' ? data : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function outlookLinkReturn(link, status) {
+  if (link && link.x) return `${NATIVE_APP_AUTH_URL}?outlook=${status}`;
+  const origin = link && typeof link.o === 'string' && oauthReturn.allowedOrigins.includes(link.o) ? link.o : FRONTEND_URL.replace(/\/+$/, '');
+  return `${origin}/?outlook=${status}`;
+}
+
+/**
+ * POST /api/calendar/outlook/connect { returnTo, platform } → { url }
+ * The Microsoft consent page that connects the signed-in user's Outlook calendar.
+ */
+app.post('/api/calendar/outlook/connect', async (req, res) => {
+  const userId = getAuthenticatedUserId(req);
+  if (!userId || !mongoose.Types.ObjectId.isValid(userId)) return res.status(401).json({ error: 'Sign in first.' });
+  if (!MICROSOFT_CLIENT_ID || !MICROSOFT_CLIENT_SECRET || MICROSOFT_CLIENT_ID === 'your_microsoft_client_id_here') {
+    return res.status(503).json({ error: 'outlook_not_configured' });
+  }
+  try {
+    const nonce = crypto.randomBytes(24).toString('base64url');
+    const codeHash = `mslink:${crypto.createHash('sha256').update(nonce).digest('hex')}`;
+    await OAuthHandoff.create({ codeHash, userId, expiresAt: new Date(Date.now() + 15 * 60_000) });
+    let origin = null;
+    try { origin = new URL(String(req.body?.returnTo || '')).origin; } catch (e) { origin = null; }
+    const state = outlookLinkState({ nonce, origin, native: req.body?.platform === 'native' });
+    const url = 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize'
+      + `?client_id=${encodeURIComponent(MICROSOFT_CLIENT_ID)}`
+      + '&response_type=code'
+      + `&redirect_uri=${encodeURIComponent(MICROSOFT_CALLBACK_URL)}`
+      + `&scope=${encodeURIComponent(outlookService.OUTLOOK_SCOPES)}`
+      + '&response_mode=query&prompt=select_account'
+      + `&state=${encodeURIComponent(state)}`;
+    res.json({ url });
+  } catch (error) {
+    console.error('Outlook connect link failed:', error.message);
+    res.status(503).json({ error: 'Could not start the Outlook connection.' });
+  }
+});
+
+/** GET /api/calendar/outlook → { connected, email } */
+app.get('/api/calendar/outlook', async (req, res) => {
+  const userId = getAuthenticatedUserId(req);
+  if (!userId || !mongoose.Types.ObjectId.isValid(userId)) return res.status(401).json({ error: 'Sign in first.' });
+  const user = await User.findById(userId).select('microsoftAccessToken microsoftRefreshToken outlookCalendarEmail microsoftId email').lean().catch(() => null);
+  if (!user) return res.status(404).json({ error: 'User not found.' });
+  res.json({
+    connected: outlookService.hasOutlook(user),
+    email: user.outlookCalendarEmail || (user.microsoftId ? user.email : null) || null,
+    available: Boolean(MICROSOFT_CLIENT_ID && MICROSOFT_CLIENT_SECRET)
+  });
+});
+
+/** DELETE /api/calendar/outlook: stop syncing (the events already in Outlook stay). */
+app.delete('/api/calendar/outlook', async (req, res) => {
+  const userId = getAuthenticatedUserId(req);
+  if (!userId || !mongoose.Types.ObjectId.isValid(userId)) return res.status(401).json({ error: 'Sign in first.' });
+  await User.updateOne({ _id: userId }, { $unset: { microsoftAccessToken: 1, microsoftRefreshToken: 1, microsoftTokenExpiresAt: 1, outlookCalendarEmail: 1 } });
+  res.json({ ok: true });
+});
+
+async function finishOutlookLink(req, res, link) {
+  const { code, error } = req.query;
+  if (error || !code) return res.redirect(outlookLinkReturn(link, 'failed'));
+  try {
+    const codeHash = `mslink:${crypto.createHash('sha256').update(link.n).digest('hex')}`;
+    const handoff = await OAuthHandoff.findOneAndDelete({ codeHash, expiresAt: { $gt: new Date() } });
+    if (!handoff) return res.redirect(outlookLinkReturn(link, 'expired'));
+    const tokenResponse = await fetch('https://login.microsoftonline.com/common/oauth2/v2.0/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: MICROSOFT_CLIENT_ID,
+        client_secret: MICROSOFT_CLIENT_SECRET,
+        code,
+        redirect_uri: MICROSOFT_CALLBACK_URL,
+        grant_type: 'authorization_code'
+      })
+    });
+    if (!tokenResponse.ok) {
+      console.error('Outlook link token exchange failed:', await tokenResponse.text());
+      return res.redirect(outlookLinkReturn(link, 'failed'));
+    }
+    const tokens = await tokenResponse.json();
+    let email = '';
+    try {
+      const me = await fetch('https://graph.microsoft.com/v1.0/me', { headers: { Authorization: `Bearer ${tokens.access_token}` } });
+      if (me.ok) {
+        const profile = await me.json();
+        email = profile.mail || profile.userPrincipalName || '';
+      }
+    } catch (e) { /* the address is only shown in settings */ }
+    const set = {
+      microsoftAccessToken: tokens.access_token,
+      microsoftTokenExpiresAt: new Date(Date.now() + (Number(tokens.expires_in) || 3600) * 1000),
+      outlookCalendarEmail: email
+    };
+    if (tokens.refresh_token) set.microsoftRefreshToken = tokens.refresh_token;
+    await User.updateOne({ _id: handoff.userId }, { $set: set });
+    console.log(`[Outlook] calendar connected for user ${handoff.userId}`);
+    return res.redirect(outlookLinkReturn(link, 'connected'));
+  } catch (err) {
+    console.error('Outlook link callback error:', err);
+    return res.redirect(outlookLinkReturn(link, 'failed'));
+  }
+}
+
 /**
  * GET /api/auth/microsoft/callback
  * Handles the OAuth2 callback from Microsoft.
@@ -1426,6 +1575,8 @@ app.get('/api/auth/microsoft', (req, res) => {
  * and redirects to the frontend with a JWT token.
  */
 app.get('/api/auth/microsoft/callback', async (req, res) => {
+  const outlookLink = readOutlookLinkState(req.query.state);
+  if (outlookLink) return finishOutlookLink(req, res, outlookLink);
   const { code, error } = req.query;
   const returnBase = oauthReturnBase(req);
 
@@ -1504,6 +1655,7 @@ app.get('/api/auth/microsoft/callback', async (req, res) => {
     if (refreshToken) {
       user.microsoftRefreshToken = refreshToken;
     }
+    if (tokens.expires_in) user.microsoftTokenExpiresAt = new Date(Date.now() + Number(tokens.expires_in) * 1000);
     await user.save();
 
     const codeValue = await createOAuthHandoff(user._id || user.id);
@@ -1616,7 +1768,9 @@ app.get('/api/auth/me', async (req, res) => {
         aiCredits: dbUser.aiCredits,
         createdAt: dbUser.createdAt,
         // Meeting links can add a Google Meet only through the host's own Google Calendar.
-        hasGoogleCalendar: !!dbUser.googleAccessToken
+        hasGoogleCalendar: !!dbUser.googleAccessToken,
+        hasOutlookCalendar: outlookService.hasOutlook(dbUser),
+        outlookCalendarEmail: dbUser.outlookCalendarEmail || (dbUser.microsoftId ? dbUser.email : null) || null
       };
     }
   } catch (err) {
@@ -2468,6 +2622,16 @@ app.put('/api/schedule/event', async (req, res) => {
           await syncTaskPing(userId, schedule, next, actualDay).catch(err =>
             console.error('Failed to sync task ping:', err.message));
         }
+        // A task moved to a new time (drag in the day view, edit): its ping moves too.
+        if (!kindChanged && next.isTask === true && (before.startTime !== next.startTime || before.title !== next.title)) {
+          try {
+            const Reminder = require('./models/Reminder');
+            await Reminder.deleteMany({ userId, kind: 'task', title: String(before.title || before.summary || '').trim() });
+            await syncTaskPing(userId, schedule, next, actualDay);
+          } catch (err) {
+            console.error('Failed to move task ping:', err.message);
+          }
+        }
       }
       
       res.json({ ok: true, event: schedule[actualDay][index] });
@@ -2597,6 +2761,18 @@ async function commitParsedEvents(req, userId, schedule, parsedEvents, { text, t
   const googleSyncResults = await Promise.allSettled(
     addedEvents.map(ev => syncEventToGoogleCalendar(userId, ev, locationId))
   );
+  // Outlook calendar too, when the user connected one (services/outlookService.js).
+  const outlookSyncResults = mongoose.Types.ObjectId.isValid(userId)
+    ? await Promise.allSettled(addedEvents.map(ev => outlookService.syncEventToOutlook(userId, ev, getCurrentRequestTimeZone())))
+    : [];
+  // The sync put each Google / Outlook id on its event (googleEventId,
+  // outlookEventId): save them, so a later edit or delete reaches them too.
+  if (mongoose.Types.ObjectId.isValid(userId) && [...googleSyncResults, ...outlookSyncResults].some(r => r.status === 'fulfilled' && r.value.success && r.value.eventId)) {
+    syncTodayWithCurrentDay(schedule);
+    saveSchedulesNow();
+    await saveScheduleToMongo(userId, schedule, { syncGoogle: false }).catch(err =>
+      console.error('[GCal sync] could not store Google ids:', err.message));
+  }
   const googleSyncSuccessCount = googleSyncResults.filter(r => r.status === 'fulfilled' && r.value.success).length;
   const googleSyncFailedCount = googleSyncResults.filter(r => r.status === 'fulfilled' && !r.value.success).length;
 
@@ -3276,6 +3452,18 @@ async function runQuickAdd(userId, userData, text, source = 'quick-add') {
   const googleSyncResults = await Promise.allSettled(
     addedEvents.map(ev => syncEventToGoogleCalendar(userId, ev, DEFAULT_LOCATION_ID))
   );
+  // Outlook calendar too, when the user connected one (services/outlookService.js).
+  const outlookSyncResults = mongoose.Types.ObjectId.isValid(userId)
+    ? await Promise.allSettled(addedEvents.map(ev => outlookService.syncEventToOutlook(userId, ev, getCurrentRequestTimeZone())))
+    : [];
+  // The sync put each Google / Outlook id on its event (googleEventId,
+  // outlookEventId): save them, so a later edit or delete reaches them too.
+  if (mongoose.Types.ObjectId.isValid(userId) && [...googleSyncResults, ...outlookSyncResults].some(r => r.status === 'fulfilled' && r.value.success && r.value.eventId)) {
+    syncTodayWithCurrentDay(schedule);
+    saveSchedulesNow();
+    await saveScheduleToMongo(userId, schedule, { syncGoogle: false }).catch(err =>
+      console.error('[GCal sync] could not store Google ids:', err.message));
+  }
   const googleSyncSuccessCount = googleSyncResults.filter(r => r.status === 'fulfilled' && r.value.success).length;
   const googleSyncFailedCount = googleSyncResults.filter(r => r.status === 'fulfilled' && !r.value.success).length;
 
@@ -3664,6 +3852,9 @@ async function syncEventToGoogleCalendar(userId, event, locationId, timeZoneOver
     });
 
     const gcalEventId = gcalEvent.id || null;
+    // Remembered on the CalendAI event, so later edits, moves and deletions
+    // reach this Google event too (services/googleEventSync.js).
+    if (gcalEventId) event.googleEventId = gcalEventId;
     return { success: true, eventId: gcalEventId, meetLink };
   } catch (error) {
     // Log but never crash - event is already saved locally
@@ -4281,7 +4472,8 @@ app.delete('/api/schedule/clear', async (req, res) => {
   
   // Save to MongoDB for logged-in users
   if (mongoose.Types.ObjectId.isValid(userId)) {
-    await saveScheduleToMongo(userId, getDefaultSchedule());
+    // Clearing CalendAI never empties the user's Google calendar.
+    await saveScheduleToMongo(userId, getDefaultSchedule(), { syncGoogle: false });
   }
   
   res.json({ ok: true, message: 'Schedule cleared.' });
@@ -4806,6 +4998,10 @@ async function finalizeClaimedBooking(id, bookingData, slotIndex, guest, state, 
     googleCalendar = { success: true, eventId: syncResult.eventId, meetLink: syncResult.meetLink || null };
     // Kept on the CalendAI event too, so the host sees a "join" button on it.
     if (syncResult.meetLink) eventToPersist.meetLink = syncResult.meetLink;
+  }
+  // The host's Outlook calendar too, when connected (best effort, never blocks the booking).
+  if (outlookService.hasOutlook(host)) {
+    await outlookService.syncEventToOutlook(hostId, eventToPersist, bookingData.hostTimezone || resolveLocation(bookingData.locationId || DEFAULT_LOCATION_ID).timezone);
   }
 
   const schedulePath = `schedule.${dayName}`;

@@ -1645,6 +1645,53 @@ function AppRoutes() {
     } catch (err) { console.error(err); }
   };
 
+  // Back from connecting an Outlook calendar (?outlook=connected|failed|expired).
+  useEffect(() => {
+    try {
+      if (typeof window === 'undefined') return;
+      const params = new URLSearchParams(window.location.search);
+      const outlook = params.get('outlook');
+      if (!outlook) return;
+      if (outlook === 'connected') {
+        setSuccess(lang === 'he' ? 'יומן Outlook חובר. אירועים חדשים ייכנסו גם אליו.' : 'Outlook calendar connected. New events will go there too.');
+      } else {
+        setError(lang === 'he' ? 'החיבור ל-Outlook לא הושלם. נסו שוב מההגדרות.' : 'Outlook was not connected. Try again from settings.');
+      }
+      params.delete('outlook');
+      const qs = params.toString();
+      window.history.replaceState({}, document.title, `${window.location.pathname}${qs ? `?${qs}` : ''}`);
+    } catch (e) {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Day view: long press an event and drag it up or down to a new time.
+  // The server carries the move to Google Calendar too.
+  const handleMoveEvent = async (day, index, times) => {
+    if (!times || !times.startTime) return;
+    saveScheduleState();
+    setSchedule(prev => {
+      const u = { ...prev };
+      if (u[day] && u[day][index]) {
+        u[day] = u[day].map((ev, i) => (i === index ? { ...ev, startTime: times.startTime, endTime: times.endTime } : ev));
+      }
+      return u;
+    });
+    try {
+      const res = await fetch(`${API_BASE}/api/schedule/event`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+        body: JSON.stringify({ day, index, updates: { startTime: times.startTime, endTime: times.endTime } }),
+        credentials: "include"
+      });
+      if (!res.ok) throw new Error(`${t.failedRequest || 'Request failed'} ${res.status}`);
+      notifyTasksChanged();
+      setSuccess((t.eventMovedTo || (lang === 'he' ? 'האירוע הוזז ל-{time}' : 'Moved to {time}')).replace('{time}', formatTimeString(times.startTime, lang)));
+    } catch (err) {
+      setError(err.message);
+      fetchSchedule();
+    }
+  };
+
   const handleOpenReschedule = () => {
     setIsRescheduleOpen(true);
     setReschedulePreview(null);
@@ -2764,6 +2811,7 @@ function AppRoutes() {
                 t={t}
                 onEditEvent={handleOpenEditModal}
                 onToggleTask={handleToggleTask}
+                onMoveEvent={handleMoveEvent}
                 onRemoveEvent={handleRemoveEvent}
                 onSlotClick={handleSlotClick}
                 locationFilter={locationFilter}
