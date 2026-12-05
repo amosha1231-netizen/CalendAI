@@ -1645,6 +1645,34 @@ function AppRoutes() {
     } catch (err) { console.error(err); }
   };
 
+  // Day view: long press an event and drag it up or down to a new time.
+  // The server carries the move to Google Calendar too.
+  const handleMoveEvent = async (day, index, times) => {
+    if (!times || !times.startTime) return;
+    saveScheduleState();
+    setSchedule(prev => {
+      const u = { ...prev };
+      if (u[day] && u[day][index]) {
+        u[day] = u[day].map((ev, i) => (i === index ? { ...ev, startTime: times.startTime, endTime: times.endTime } : ev));
+      }
+      return u;
+    });
+    try {
+      const res = await fetch(`${API_BASE}/api/schedule/event`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+        body: JSON.stringify({ day, index, updates: { startTime: times.startTime, endTime: times.endTime } }),
+        credentials: "include"
+      });
+      if (!res.ok) throw new Error(`${t.failedRequest || 'Request failed'} ${res.status}`);
+      notifyTasksChanged();
+      setSuccess((t.eventMovedTo || (lang === 'he' ? 'האירוע הוזז ל-{time}' : 'Moved to {time}')).replace('{time}', formatTimeString(times.startTime, lang)));
+    } catch (err) {
+      setError(err.message);
+      fetchSchedule();
+    }
+  };
+
   const handleOpenReschedule = () => {
     setIsRescheduleOpen(true);
     setReschedulePreview(null);
@@ -2763,6 +2791,7 @@ function AppRoutes() {
                 t={t}
                 onEditEvent={handleOpenEditModal}
                 onToggleTask={handleToggleTask}
+                onMoveEvent={handleMoveEvent}
                 onRemoveEvent={handleRemoveEvent}
                 onSlotClick={handleSlotClick}
                 locationFilter={locationFilter}

@@ -2486,6 +2486,16 @@ app.put('/api/schedule/event', async (req, res) => {
           await syncTaskPing(userId, schedule, next, actualDay).catch(err =>
             console.error('Failed to sync task ping:', err.message));
         }
+        // A task moved to a new time (drag in the day view, edit): its ping moves too.
+        if (!kindChanged && next.isTask === true && (before.startTime !== next.startTime || before.title !== next.title)) {
+          try {
+            const Reminder = require('./models/Reminder');
+            await Reminder.deleteMany({ userId, kind: 'task', title: String(before.title || before.summary || '').trim() });
+            await syncTaskPing(userId, schedule, next, actualDay);
+          } catch (err) {
+            console.error('Failed to move task ping:', err.message);
+          }
+        }
       }
       
       res.json({ ok: true, event: schedule[actualDay][index] });

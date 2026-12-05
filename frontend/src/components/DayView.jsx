@@ -11,6 +11,7 @@ import TaskStatusCircle, { TaskProgressSummary } from './TaskStatusCircle';
 import { toDateKey, addDaysKey, taskKey, fetchTaskStatuses, saveTaskStatus, summarizeStatuses } from '../utils/taskStatus';
 import { eventsOnDate } from '../utils/eventOccurrence';
 import useLongPress from '../hooks/useLongPress';
+import useDragToMove from '../hooks/useDragToMove';
 import EventKindMenu from './EventKindMenu';
 import { layoutDay, formatDuration } from '../utils/timelineLayout';
 
@@ -18,7 +19,7 @@ const HOURS = Array.from({ length: 24 }, (_, i) => i);
 
 export default function DayView({ 
   date, schedule, dayKey, lang, t, 
-  onEditEvent, onRemoveEvent, onSlotClick, onToggleTask,
+  onEditEvent, onRemoveEvent, onSlotClick, onToggleTask, onMoveEvent,
   locationFilter, LOCATION_LABELS,
   reminders = [], onOpenReminders, user,
   homework = [], onOpenHomework
@@ -55,11 +56,22 @@ export default function DayView({
     return statusItems.find(i => i.date === dateKey && i.key === key)?.status || null;
   };
 
-  // Long press on an event: switch it between a regular event and a task.
+  // Long press on an event: let go without moving → menu (event or task);
+  // move the finger up or down → drag the event to a new time.
   const pressedRef = useRef(null);
+  const pointRef = useRef(null);
+  const timelineRef = useRef(null);
   const [kindMenu, setKindMenu] = useState(null);
+  const { drag, arm } = useDragToMove({
+    containerRef: timelineRef,
+    onHoldRelease: payload => { if (onToggleTask) setKindMenu(payload); },
+    onDrop: (payload, times) => { if (onMoveEvent) onMoveEvent(payload.day, payload.index, times); },
+  });
   const { handlers: pressHandlers, wasLongPress } = useLongPress(() => {
-    if (onToggleTask && pressedRef.current) setKindMenu(pressedRef.current);
+    const pressed = pressedRef.current;
+    if (!pressed) return;
+    if (onMoveEvent) arm(pressed, pointRef.current);
+    else if (onToggleTask) setKindMenu(pressed);
   });
 
   const handleStatusChange = async (event, status) => {
@@ -153,18 +165,32 @@ export default function DayView({
     const children = item.children || [];
     const childReminders = item.childReminders || [];
     const actualIndex = schedule[event._dayKey || dayKey]?.findIndex(e => e === event);
+    const dragKey = `${event._dayKey || dayKey}|${actualIndex}`;
+    const isDragged = Boolean(drag) && actualIndex >= 0 && drag.key === dragKey;
     const accent = isLong
       ? (event.isSleep ? 'bg-indigo-50 border-indigo-100 border-r-indigo-500' : 'bg-blue-50 border-blue-100 border-r-blue-500')
       : 'bg-white border-slate-200 hover:border-blue-400';
     return (
       <div
         key={idx}
-        className={`group relative ${nested ? 'p-2' : 'p-3'} rounded-xl border border-r-[3px] flex flex-col gap-1 hover:shadow-md transition cursor-pointer ${accent}`}
+        className={`group relative ${nested ? 'p-2' : 'p-3'} rounded-xl border border-r-[3px] flex flex-col gap-1 hover:shadow-md cursor-pointer ${accent} ${isDragged ? 'ring-2 ring-blue-400 shadow-xl z-30' : 'transition'}`}
         onClick={e => { e.stopPropagation(); if (wasLongPress()) return; if (actualIndex >= 0 && onEditEvent) onEditEvent(event._dayKey || dayKey, actualIndex); }}
         {...pressHandlers}
-        onPointerDown={e => { e.stopPropagation(); pressedRef.current = actualIndex >= 0 ? { event, day: event._dayKey || dayKey, index: actualIndex } : null; pressHandlers.onPointerDown(e); }}
-        style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none', userSelect: 'none' }}
+        onPointerDown={e => { e.stopPropagation(); pointRef.current = { x: e.clientX, y: e.clientY }; pressedRef.current = actualIndex >= 0 ? { event, day: event._dayKey || dayKey, index: actualIndex, key: dragKey } : null; pressHandlers.onPointerDown(e); }}
+        onPointerMove={e => { pointRef.current = { x: e.clientX, y: e.clientY }; pressHandlers.onPointerMove(e); }}
+        data-dragging={isDragged ? 'true' : undefined}
+        style={{
+          WebkitTouchCallout: 'none', WebkitUserSelect: 'none', userSelect: 'none',
+          ...(isDragged ? { transform: `translateY(${drag.dy}px) scale(1.02)`, touchAction: 'none' } : {})
+        }}
       >
+        {isDragged && (
+          <div className="absolute -top-3 start-3 z-20 rounded-full bg-blue-600 text-white text-[11px] font-semibold px-2.5 py-0.5 shadow" dir="ltr" aria-live="polite">
+            {drag.times
+              ? `${formatTimeString(drag.times.startTime, lang)} - ${formatTimeString(drag.times.endTime, lang)}`
+              : (isRTL ? 'גררו למעלה או למטה' : 'Drag up or down')}
+          </div>
+        )}
         {!nested && (
           <button
             onClick={e => { e.stopPropagation(); if (actualIndex >= 0) onRemoveEvent && onRemoveEvent(event._dayKey || dayKey, actualIndex); }}
@@ -306,12 +332,13 @@ export default function DayView({
 
       {/* Hourly Timeline: each event once, in the hour it starts; a long
           event is one row with its length, and the hours inside it fold. */}
-      <div className="space-y-1">
+      <div className="space-y-1" ref={timelineRef}>
         {timelineRows.map(({ hour, items, reminders: hourReminders }) => {
           const hasEvents = items.length > 0 || hourReminders.length > 0;
           return (
             <div
               key={hour}
+              data-hour={hour}
               className={`flex gap-3 rounded-xl transition ${
                 hasEvents ? 'bg-slate-50' : 'hover:bg-slate-50/50'
               }`}
