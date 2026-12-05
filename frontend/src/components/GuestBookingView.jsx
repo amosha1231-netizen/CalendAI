@@ -27,7 +27,12 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
   const [slots, setSlots] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [selectedSlotIndex, setSelectedSlotIndex] = useState(null);
+  const [closedInfo, setClosedInfo] = useState(null); // why the link no longer takes answers
+  // One-on-one links: the guest can mark one time (booked right away) or
+  // several (the host then picks one of them). Positions in `slots`.
+  const [picks, setPicks] = useState([]);
+  const selectedSlotIndex = picks.length === 1 ? picks[0] : null;
+  const [hostPicksResult, setHostPicksResult] = useState(null);
   const [guestName, setGuestName] = useState("");
   const [guestEmail, setGuestEmail] = useState("");
   const [guestPhone, setGuestPhone] = useState("");
@@ -43,6 +48,7 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
   const [group, setGroup] = useState(null);
   const [groupPicks, setGroupPicks] = useState([]); // positions in `slots`
   const [groupResult, setGroupResult] = useState(null);
+  const [pendingHost, setPendingHost] = useState(null); // someone already answered with several times
 
   const isRTL = lang === 'he';
   const dayNames = lang === 'he' ? DAY_NAMES_HE : DAY_NAMES_EN;
@@ -53,10 +59,14 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
       try {
         const res = await fetch(`${API_BASE}/api/booking/${bookingId}`);
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Booking not found");
+        if (!res.ok) {
+          if (data && data.code) setClosedInfo({ code: data.code, hostName: data.hostName, subject: data.subject });
+          throw new Error(data.error || "Booking not found");
+        }
         setBooking(data.booking);
         setSlots(Array.isArray(data.slots) ? data.slots : []);
         setGroup(data.group || null);
+        setPendingHost(data.pendingHost || null);
       } catch (err) {
         setError(err.message);
       } finally {
@@ -280,6 +290,34 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
     }
   };
 
+  // Several times marked on a one-on-one link: the host chooses one of them.
+  const handleRespondMany = async () => {
+    if (!guestName.trim() || picks.length < 2) return;
+    setConfirming(true);
+    setConfirmError("");
+    const kind = detectContact(guestContact).type;
+    try {
+      const res = await fetch(`${API_BASE}/api/booking/${bookingId}/respond`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          guestName: guestName.trim(),
+          guestEmail: kind === 'email' ? guestContact.trim() : '',
+          guestPhone: kind === 'phone' ? guestContact.trim() : '',
+          guestNotes: guestNotes.trim(),
+          slotIndexes: picks.map(i => slots[i]?.index ?? i)
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not save your answer");
+      setHostPicksResult(data);
+    } catch (err) {
+      setConfirmError(err.message);
+    } finally {
+      setConfirming(false);
+    }
+  };
+
   // Loading state
   if (loading) {
     return (
@@ -287,6 +325,48 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
         <div className="bg-white rounded-2xl shadow-xl p-8 text-center max-w-sm w-full">
           <Loader2 className="w-8 h-8 text-blue-600 animate-spin mx-auto mb-4" />
           <p className="text-slate-600">{t.bookingAiFinderLoading || 'Loading...'}</p>
+        </div>
+      </div>
+    );
+  }
+
+  // The link was already used (or is being confirmed right now): say so plainly.
+  if (error && closedInfo) {
+    const host = closedInfo.hostName || (isRTL ? 'מי ששלח/ה את הקישור' : 'the person who sent the link');
+    const busy = closedInfo.code === 'processing';
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 flex items-center justify-center p-4" dir={isRTL ? 'rtl' : 'ltr'}>
+        <div className="bg-white rounded-2xl shadow-xl p-8 text-center max-w-sm w-full">
+          <div className="w-14 h-14 bg-amber-100 rounded-full flex items-center justify-center mx-auto mb-4">
+            <Clock className="w-7 h-7 text-amber-600" />
+          </div>
+          <h3 className="text-lg font-bold text-slate-800 mb-2">
+            {busy
+              ? (isRTL ? 'מישהו בדיוק קובע זמן בקישור הזה' : 'Someone is booking this link right now')
+              : (isRTL ? 'הפגישה בקישור הזה כבר נקבעה' : 'This meeting is already set')}
+          </h3>
+          <p className="text-sm text-slate-600 mb-5">
+            {busy
+              ? (isRTL ? 'נסו לרענן את הדף בעוד כמה שניות.' : 'Try refreshing in a few seconds.')
+              : (isRTL
+                  ? `${closedInfo.subject ? `"${closedInfo.subject}" ` : ''}כבר נקבע/ה, כי מישהו אחר בחר זמן לפניך. הקישור מיועד לאדם אחד. אם גם את/ה רוצה להיפגש, בקש/י מ${host} קישור חדש.`
+                  : `${closedInfo.subject ? `"${closedInfo.subject}" ` : 'It '}was already booked: someone picked a time before you. This link is for one person. If you want to meet too, ask ${host} for a new link.`)}
+          </p>
+          {busy ? (
+            <button onClick={() => { try { window.location.reload(); } catch (e) {} }}
+              className="w-full bg-blue-600 hover:bg-blue-700 text-white px-5 py-3 rounded-xl text-sm font-semibold mb-3">
+              {isRTL ? 'רענון' : 'Refresh'}
+            </button>
+          ) : (
+            <a href="https://www.calendai.org" target="_blank" rel="noopener noreferrer"
+              className="w-full inline-flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-5 py-3 rounded-xl text-sm font-semibold mb-3">
+              <Sparkles className="w-4 h-4" />
+              {isRTL ? 'לתאם פגישות משלך ב‑CalendAI' : 'Schedule your own meetings with CalendAI'}
+            </a>
+          )}
+          <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-700 font-medium">
+            {t.bookingClose || 'Close'}
+          </button>
         </div>
       </div>
     );
@@ -669,6 +749,30 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
     );
   }
 
+  // ── ONE-ON-ONE, SEVERAL TIMES MARKED: waiting for the host to choose ──
+  if (hostPicksResult || (pendingHost && !confirmed)) {
+    const host = booking?.hostName || (isRTL ? 'המארח' : 'The host');
+    const n = hostPicksResult ? picks.length : (pendingHost?.count || 0);
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 flex items-center justify-center p-4" dir={isRTL ? 'rtl' : 'ltr'}>
+        <div className="bg-white rounded-2xl shadow-xl p-8 text-center max-w-md w-full">
+          <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4">
+            <Check className="w-8 h-8 text-green-600" />
+          </div>
+          <h3 className="text-xl font-bold text-slate-800 mb-2">
+            {hostPicksResult ? (isRTL ? 'נשלח! 🙌' : 'Sent! 🙌') : (isRTL ? 'כבר ענו על הקישור הזה' : 'This link was already answered')}
+          </h3>
+          <p className="text-sm text-slate-600 mb-6">
+            {isRTL
+              ? `${host} קיבל/ה את ${n} הזמנים ${hostPicksResult ? 'שסימנת' : 'שסומנו'} ויבחר/תבחר אחד מהם.${hostPicksResult && detectContact(guestContact).type === 'email' ? ' כשייקבע, תקבל/י הזמנה ליומן במייל.' : ''}`
+              : `${host} got the ${n} times ${hostPicksResult ? 'you marked' : 'that were marked'} and will choose one.${hostPicksResult && detectContact(guestContact).type === 'email' ? ' Once it is set, a calendar invite will reach your email.' : ''}`}
+          </p>
+          <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-700 font-medium">{t.bookingClose || 'Close'}</button>
+        </div>
+      </div>
+    );
+  }
+
   // ── MULTI-SLOT LEGACY VIEW (same as before) ──
   
   // Confirmed state - Enhanced success screen
@@ -794,19 +898,25 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
             </div>
           ) : (
             <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-3">
+              <label className="block text-sm font-semibold text-slate-700 mb-1">
                 {t.guestViewSelectSlot || 'Select a time slot'}
               </label>
+              <p className="text-xs text-slate-500 mb-3">
+                {isRTL
+                  ? 'אפשר לסמן זמן אחד, או כמה זמנים שמתאימים לך (גם בימים שונים) ואז המארח יבחר אחד מהם.'
+                  : 'Mark one time, or several that work for you (on different days too) and the host will choose one.'}
+              </p>
               {slotGroups.map(group => (
               <div key={group.key} className="mb-3">
               {group.label && <p className="text-xs font-bold text-slate-500 mb-2">{group.label}</p>}
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {group.items.map(({ slot, index }) => {
-                  const isSelected = selectedSlotIndex === index;
+                  const isSelected = picks.includes(index);
                   return (
                     <button
                       key={index}
-                      onClick={() => setSelectedSlotIndex(isSelected ? null : index)}
+                      aria-pressed={isSelected}
+                      onClick={() => setPicks(prev => (prev.includes(index) ? prev.filter(x => x !== index) : [...prev, index]))}
                       className={`flex items-center justify-center px-3 py-3 rounded-xl text-sm font-medium border-2 transition ${
                         isSelected
                           ? 'bg-blue-600 text-white border-blue-600 shadow-md'
@@ -828,7 +938,7 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
           )}
 
           {/* Guest Details Form - shown when a slot is selected */}
-          {selectedSlotIndex !== null && (
+          {picks.length > 0 && (
             <div className="space-y-4 border-t pt-4">
               <h3 className="text-sm font-semibold text-slate-700">{t.bookingDetailsTitle || 'Your Details'}</h3>
 
@@ -899,12 +1009,14 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
 
           {/* Confirm Button */}
           <button
-            onClick={handleConfirm}
-            disabled={selectedSlotIndex === null || !guestName.trim() || !detectContact(guestContact).type || confirming}
+            onClick={picks.length > 1 ? handleRespondMany : handleConfirm}
+            disabled={!picks.length || !guestName.trim() || !detectContact(guestContact).type || confirming}
             className="w-full flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-xl font-semibold transition disabled:bg-blue-400 disabled:cursor-not-allowed shadow-lg"
           >
             {confirming ? (
               <><Loader2 className="w-4 h-4 animate-spin" /> {t.guestViewConfirming || 'Confirming...'}</>
+            ) : picks.length > 1 ? (
+              <><Check className="w-5 h-5" /> {isRTL ? `שליחת ${picks.length} זמנים למארח` : `Send ${picks.length} times to the host`}</>
             ) : (
               <><Check className="w-5 h-5" /> {t.guestViewConfirm || 'Confirm Booking'}</>
             )}
