@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { Calendar, Clock, Loader2, Check, X, Sparkles, ExternalLink, Mail, Phone, MessageSquare, Users } from "lucide-react";
 import MeetLinkCard from "./MeetLinkCard";
+import DeclineBox from "./DeclineBox";
 import ShabbatGate from "./ShabbatGate";
 import { getUserTimeZone, isValidTimeZone, zonedTimeToDate, formatUtcOffset } from "../utils/userLocation";
 import { detectContact } from "../utils/contactDetect";
@@ -48,6 +49,7 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
   const [group, setGroup] = useState(null);
   const [groupPicks, setGroupPicks] = useState([]); // positions in `slots`
   const [groupResult, setGroupResult] = useState(null);
+  const [declined, setDeclined] = useState(false); // told the sender none of the times suit
   const [pendingHost, setPendingHost] = useState(null); // someone already answered with several times
 
   const isRTL = lang === 'he';
@@ -745,6 +747,8 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
             <div className="text-sm text-red-600 bg-red-50 p-3 rounded-lg border border-red-200">{confirmError}</div>
           )}
 
+          <DeclineBox isRTL={isRTL} apiBase={API_BASE} bookingId={bookingId} initialName={guestName} initialContact={guestContact} onDone={() => setDeclined(true)} />
+
           <button onClick={handleGroupRespond}
             disabled={!groupPicks.length || !guestName.trim() || !detectContact(guestContact).type || confirming}
             className="w-full flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-xl font-semibold transition disabled:bg-blue-400 disabled:cursor-not-allowed shadow-lg">
@@ -756,6 +760,25 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
           </button>
         </div>
       </>
+    );
+  }
+
+  // ── "NONE OF THESE SUIT ME" sent ──
+  if (declined) {
+    const host = booking?.hostName || (isRTL ? 'מי ששלח/ה את הקישור' : 'the sender');
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 flex items-center justify-center p-4" dir={isRTL ? 'rtl' : 'ltr'}>
+        <div className="bg-white rounded-2xl shadow-xl p-8 text-center max-w-md w-full">
+          <div className="w-16 h-16 bg-blue-100 rounded-full flex items-center justify-center mx-auto mb-4">
+            <Check className="w-8 h-8 text-blue-600" />
+          </div>
+          <h3 className="text-xl font-bold text-slate-800 mb-2">{isRTL ? 'עדכנו אותו/ה' : 'We let them know'}</h3>
+          <p className="text-sm text-slate-600 mb-6">
+            {isRTL ? `${host} יראה שאף זמן לא התאים לך, ויוכל להציע זמנים חדשים.` : `${host} will see that none of the times suit you, and can suggest new ones.`}
+          </p>
+          <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-700 font-medium">{t.bookingClose || 'Close'}</button>
+        </div>
+      </div>
     );
   }
 
@@ -1031,6 +1054,10 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
               <><Check className="w-5 h-5" /> {t.guestViewConfirm || 'Confirm Booking'}</>
             )}
           </button>
+
+          {slots.length > 0 && !booking?.isLocked && (
+            <DeclineBox isRTL={isRTL} apiBase={API_BASE} bookingId={bookingId} initialName={guestName} initialContact={guestContact} onDone={() => setDeclined(true)} />
+          )}
         </div>
       </div>
     </div>

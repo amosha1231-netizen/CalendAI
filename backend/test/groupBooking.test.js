@@ -153,3 +153,11 @@ test('pendingSummary leaves out booked and past times; nobody answered = nobody 
   assert.deepStrictEqual(sum.times.map(t => t.index), [1, 3, 4]);
   assert.ok(sum.times.every(t => t.votes === 0 && t.everyone === false && t.busy === false));
 });
+
+test('pendingSummary lists declines and they never count as answers', () => {
+  const b = booking({ declines: [{ key: 'n:d', name: 'Dana', note: 'חוזרת בשבוע הבא', at: NOW }] });
+  const sum = pendingSummary(b, { now: NOW });
+  assert.strictEqual(sum.responded, 0);
+  assert.deepStrictEqual(sum.declines.map(d => [d.name, d.note]), [['Dana', 'חוזרת בשבוע הבא']]);
+  assert.deepStrictEqual(pendingSummary(booking(), { now: NOW }).declines, []);
+});
