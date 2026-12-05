@@ -107,6 +107,39 @@ round is one `git log`/`git show` away if it's ever needed.
 
 ## Latest run notes
 
+### Round 141 (2026-12-05): fast verify-only check, no drift
+
+Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
+(frontend): clean. `node --test` (backend): first run showed 319 tests, 302
+pass, 17 fail (one more failure than usual, 2 fewer tests collected, no
+corresponding `not ok` line for the 17th) — the documented
+`accountRoutes.test.js`-style whole-file IPC flake from `AGENTS.md`; re-ran
+immediately and got the stable 321 tests, 305 pass, 16 fail, confirmed by
+exact test name (credit concurrency x4, mutual session claim/cancel races
+x6, provider booking claim/cancel races x3, owner-refill tests x3) to be the
+same documented `mongodb-memory-server` set as every round since 129. Ran
+`test/accountRoutes.test.js` standalone too: 4/4 pass, confirming the flake
+diagnosis directly. `node --check` on all 9 in-scope backend non-JSX files
+plus `server.js`/`aiService.js`: clean. Confirmed the 5 original scope items
+are still present in the code (`setInputText("")` in `frontend/src/App.jsx`;
+`multer` + `parseImageWithVision` + `/api/parse-image` in
+`backend/server.js`/`aiService.js`).
+
+Drift check: `git fetch origin master` — still `bb501a9`, unchanged since
+round 137. `gh api .../pulls?state=all&base=wip/mutual-provider-booking` —
+still empty, no PR open against this branch.
+
+Items 1-4 are unchanged and still open, still blocked on the same human
+decision from round 136 (rebase `wip/mutual-provider-booking` onto master —
+reconciling the Meet-integration changes to the mutual confirm flow itself,
+plus the provider-side payment/closed-days/extra-hours schema drift — or
+close this branch out). Per item 4, continued the reduced verify-only
+cadence: no new master movement this round, so nothing changes the stakes
+of item 1.
+
+No push notification this round: pure re-confirmation of round 136's
+already-sent escalation — no new finding, no drift, no regression.
+
 ### Round 140 (2026-12-04): fast verify-only check, no drift
 
 Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
