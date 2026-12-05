@@ -107,7 +107,7 @@ function openSlots(booking, { schedule = null, now = new Date() } = {}) {
     if (!slot || slot.booked) return;
     if (agreed && !agreed.has(index)) return;
     if (slotIsPast(booking, slot, now)) return;
-    if (slotClashesSchedule(booking, slot, schedule)) return;
+    if (!slot.offeredBusy && slotClashesSchedule(booking, slot, schedule)) return;
     out.push({ ...slot, index });
   });
   return out;
@@ -147,6 +147,40 @@ function groupStatus(booking, opts = {}) {
   };
 }
 
+/**
+ * A host's open link, for the "open meetings" corner: who answered, and every
+ * time not yet past or booked with how many people marked it, whether everyone
+ * who answered can make it, and whether it now clashes with the host's
+ * schedule (the host may still pick it after confirming).
+ */
+function pendingSummary(booking, { schedule = null, now = new Date() } = {}) {
+  const groupSize = normalizeGroupSize(booking.groupSize);
+  const responses = Array.isArray(booking.responses) ? booking.responses : [];
+  const marks = responses.map(r => new Set((r.slotIndexes || []).map(Number)));
+  const slots = Array.isArray(booking.slots) ? booking.slots : [];
+  const times = [];
+  slots.forEach((slot, index) => {
+    if (!slot || slot.booked || slotIsPast(booking, slot, now)) return;
+    const votes = marks.filter(m => m.has(index)).length;
+    times.push({
+      index,
+      date: slotDate(booking, slot),
+      hour: slot.hour,
+      minute: slot.minute,
+      votes,
+      everyone: responses.length > 0 && votes === responses.length,
+      busy: slotClashesSchedule(booking, slot, schedule),
+      offeredBusy: !!slot.offeredBusy
+    });
+  });
+  return {
+    groupSize,
+    responded: responses.length,
+    names: responses.map(r => r.name),
+    times
+  };
+}
+
 module.exports = {
   MAX_GROUP_SIZE,
   normalizeGroupSize,
@@ -156,5 +190,6 @@ module.exports = {
   agreedIndexes,
   openSlots,
   responderKey,
-  groupStatus
+  groupStatus,
+  pendingSummary
 };

@@ -41,7 +41,7 @@ const { getScheduleEventsForDate, isZeroDurationEvent, occurrenceDateOf, nextDat
 const { detectContact } = require('./services/contactDetect');
 const { notifyUser } = require('./services/userNotify');
 const { verifyAppleIdentityToken, isAppleEmailVerified } = require('./services/appleAuth');
-const { normalizeGroupSize, openSlots, groupStatus, responderKey } = require('./services/groupBooking');
+const { normalizeGroupSize, openSlots, groupStatus, responderKey, pendingSummary } = require('./services/groupBooking');
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } }); // 10MB max
 
 dotenv.config({ path: path.join(__dirname, '.env') });
@@ -4458,7 +4458,7 @@ app.post('/api/booking/create-link', async (req, res) => {
       hostTimezone: getRequestTimeZone(req) || resolveLocation(locationId || DEFAULT_LOCATION_ID).timezone,
       slots: isLocked 
         ? [] 
-        : slots.map((s, i) => ({ hour: s.hour, minute: s.minute, ...(slotDates[i] ? { date: slotDates[i] } : {}), booked: false })),
+        : slots.map((s, i) => ({ hour: s.hour, minute: s.minute, ...(slotDates[i] ? { date: slotDates[i] } : {}), ...(s.busy === true ? { offeredBusy: true } : {}), booked: false })),
       inviteeContact: contact.type ? contact.value : null,
       inviteeContactType: contact.type,
       // A locked (single exact time) link has nothing for a group to choose between.
@@ -4510,9 +4510,43 @@ app.get('/api/booking-links/awaiting-choice', async (req, res) => {
 });
 
 /**
- * POST /api/booking-links/:id/choose
- * The host picks one of the times their friend marked; it is booked like a
- * normal confirm (calendar, Google invite to the friend's email, Meet link).
+ * GET /api/booking-links/pending
+ * The host's "open meetings": links they sent that are still waiting, one-on-one
+ * and group. For each, who answered and every time still ahead with how many
+ * people marked it. The host can set one now (POST /choose) or close the link.
+ */
+app.get('/api/booking-links/pending', async (req, res) => {
+  try {
+    const hostId = getAuthenticatedUserId(req);
+    if (!hostId || !mongoose.Types.ObjectId.isValid(hostId)) return res.status(401).json({ error: 'Sign in first.' });
+    const bookings = await Booking.find({ hostId, status: 'active', isLocked: { $ne: true } })
+      .sort({ createdAt: -1 }).limit(30).lean();
+    const host = bookings.length ? await User.findById(hostId).select('schedule').lean().catch(() => null) : null;
+    const items = bookings
+      .map(b => ({
+        bookingId: b.bookingId,
+        link: `${CLIENT_URL}/book/${b.bookingId}`,
+        subject: b.subject,
+        duration: b.duration,
+        createdAt: b.createdAt,
+        ...pendingSummary(b, { schedule: host && host.schedule })
+      }))
+      // A link whose times all passed, with nobody answering, is just stale.
+      .filter(item => item.times.length > 0 || item.responded > 0);
+    res.json({ ok: true, items });
+  } catch (err) {
+    console.error('Pending links error:', err);
+    res.status(500).json({ error: 'Failed to load open meetings.' });
+  }
+});
+
+/**
+ * POST /api/booking-links/:id/choose  { slotIndex, allowBusy? }
+ * The host sets the meeting now, even if not everyone answered: one-on-one,
+ * one of the times the friend marked; group, any time still ahead (everyone
+ * who answered is invited). Booked like a normal confirm (calendar, Google
+ * invite, Meet link). A time that clashes with the host's schedule needs
+ * allowBusy (the app asks first): without it the answer is 409 code 'busy'.
  */
 app.post('/api/booking-links/:id/choose', async (req, res) => {
   let claimed = false;
@@ -4522,13 +4556,22 @@ app.post('/api/booking-links/:id/choose', async (req, res) => {
     const hostId = getAuthenticatedUserId(req);
     if (!hostId || !mongoose.Types.ObjectId.isValid(hostId)) return res.status(401).json({ error: 'Sign in first.' });
     const slotIndex = Number(req.body && req.body.slotIndex);
+    const allowBusy = !!(req.body && req.body.allowBusy === true);
     const booking = await Booking.findOne({ bookingId: id }).lean();
     if (!booking || String(booking.hostId) !== String(hostId)) return res.status(404).json({ error: 'Booking not found.' });
     if (booking.status !== 'active') return res.status(409).json({ error: 'This meeting is already set.' });
-    const answer = normalizeGroupSize(booking.groupSize) <= 1 && Array.isArray(booking.responses) ? booking.responses[0] : null;
-    if (!answer) return res.status(400).json({ error: 'Nobody answered this link yet.' });
-    if (!Number.isInteger(slotIndex) || !(answer.slotIndexes || []).map(Number).includes(slotIndex)) {
+    if (booking.isLocked) return res.status(400).json({ error: 'This link has one fixed time.' });
+    const responses = Array.isArray(booking.responses) ? booking.responses : [];
+    if (!responses.length) return res.status(400).json({ error: 'Nobody answered this link yet.' });
+    const oneOnOne = normalizeGroupSize(booking.groupSize) <= 1;
+    if (oneOnOne && (!Number.isInteger(slotIndex) || !(responses[0].slotIndexes || []).map(Number).includes(slotIndex))) {
       return res.status(400).json({ error: 'Pick one of the times your friend marked.' });
+    }
+    const host = await User.findById(hostId).select('schedule').lean().catch(() => null);
+    const time = pendingSummary(booking, { schedule: host && host.schedule }).times.find(t => t.index === slotIndex);
+    if (!time) return res.status(400).json({ error: 'This time has passed or was already booked.' });
+    if (time.busy && !time.offeredBusy && !allowBusy) {
+      return res.status(409).json({ error: 'This time is busy in your calendar.', code: 'busy' });
     }
     const claimedBooking = await Booking.findOneAndUpdate(
       { bookingId: id, status: 'active' },
@@ -4537,17 +4580,44 @@ app.post('/api/booking-links/:id/choose', async (req, res) => {
     ).lean();
     if (!claimedBooking) return res.status(409).json({ error: 'This booking has already been claimed.' });
     claimed = true;
-    const result = await finalizeClaimedBooking(id, claimedBooking, slotIndex, {
-      name: answer.name,
-      email: answer.email || '',
-      phone: answer.phone || '',
-      notes: answer.notes || ''
-    }, state);
+    const members = claimedBooking.responses || [];
+    const guest = oneOnOne
+      ? { name: members[0].name, email: members[0].email || '', phone: members[0].phone || '', notes: members[0].notes || '' }
+      : {
+          name: members.map(m => m.name).join(', ').slice(0, 300),
+          email: '',
+          attendeeEmails: members.map(m => m.email).filter(Boolean),
+          phone: members.map(m => m.phone).filter(Boolean).join(', ').slice(0, 200),
+          notes: ''
+        };
+    const result = await finalizeClaimedBooking(id, claimedBooking, slotIndex, guest, state, { allowBusy });
     res.json({ ok: true, ...result });
   } catch (err) {
     console.error('Host choose time error:', err);
     await rollbackClaimedBooking(req.params.id, state, claimed);
     res.status(err.status || 500).json({ error: err.message || 'Failed to book this time.' });
+  }
+});
+
+/**
+ * POST /api/booking-links/:id/cancel
+ * The host closes a link that is still waiting. Friends who open it later
+ * are told it was closed.
+ */
+app.post('/api/booking-links/:id/cancel', async (req, res) => {
+  try {
+    const hostId = getAuthenticatedUserId(req);
+    if (!hostId || !mongoose.Types.ObjectId.isValid(hostId)) return res.status(401).json({ error: 'Sign in first.' });
+    const closed = await Booking.findOneAndUpdate(
+      { bookingId: req.params.id, hostId, status: 'active' },
+      { $set: { status: 'cancelled' } },
+      { new: true }
+    ).lean();
+    if (!closed) return res.status(404).json({ error: 'No open link found.' });
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('Cancel link error:', err);
+    res.status(500).json({ error: 'Failed to close the link.' });
   }
 });
 
@@ -4568,9 +4638,10 @@ app.get('/api/booking/:id', async (req, res) => {
     if (booking.status !== 'active') {
       // Say why, so the friend isn't left at a dead end: a one-on-one link
       // closes once someone picked a time (e.g. the first person in a group chat).
+      const code = booking.status === 'processing' ? 'processing' : booking.status === 'cancelled' ? 'cancelled' : 'already-booked';
       return res.status(410).json({
-        error: booking.status === 'processing' ? 'This booking is being confirmed.' : 'This meeting was already set.',
-        code: booking.status === 'processing' ? 'processing' : 'already-booked',
+        error: code === 'processing' ? 'This booking is being confirmed.' : code === 'cancelled' ? 'This link was closed by its sender.' : 'This meeting was already set.',
+        code,
         hostName: booking.hostName || null,
         subject: booking.subject || null,
         groupSize: normalizeGroupSize(booking.groupSize)
@@ -4581,7 +4652,8 @@ app.get('/api/booking/:id', async (req, res) => {
     // added since, and (group links) still possible for everyone who answered.
     // Each keeps its index into booking.slots, which confirm/respond take.
     const host = booking.isLocked ? null : await User.findById(booking.hostId).select('schedule').lean().catch(() => null);
-    const availableSlots = booking.isLocked ? [] : openSlots(booking, { schedule: host && host.schedule });
+    // offeredBusy is the host's own business: the friend just sees a time.
+    const availableSlots = booking.isLocked ? [] : openSlots(booking, { schedule: host && host.schedule }).map(({ offeredBusy, ...slot }) => slot);
     const group = normalizeGroupSize(booking.groupSize) > 1
       ? { ...groupStatus(booking, { schedule: host && host.schedule }), names: (booking.responses || []).map(r => r.name) }
       : null;
@@ -4639,7 +4711,7 @@ const formatTime12 = (h, m) => {
  * guest; group links pass every member's email in `attendeeEmails`.
  * `state` collects what was written so the caller can roll it back.
  */
-async function finalizeClaimedBooking(id, bookingData, slotIndex, guest, state) {
+async function finalizeClaimedBooking(id, bookingData, slotIndex, guest, state, { allowBusy = false } = {}) {
   const hostId = bookingData.hostId.toString();
   state.hostId = hostId;
   let startTimeStr, endTimeStr;
@@ -4671,7 +4743,10 @@ async function finalizeClaimedBooking(id, bookingData, slotIndex, guest, state) 
     const existingEnd = timeToMinutes(event.endTime);
     return existingStart !== null && existingEnd !== null && startMinValue < existingEnd && endMinValue > existingStart;
   });
-  if (conflicts.length) throw Object.assign(new Error('This time is no longer available.'), { status: 409 });
+  // A time the host offered knowing it was busy, or chose anyway after a
+  // warning, is booked on top of what is there.
+  const offeredBusy = !bookingData.isLocked && !!bookingData.slots[Number(slotIndex)]?.offeredBusy;
+  if (conflicts.length && !allowBusy && !offeredBusy) throw Object.assign(new Error('This time is no longer available.'), { status: 409 });
 
   const eventToPersist = {
     title: `${bookingData.subject} - ${guest.name}`,

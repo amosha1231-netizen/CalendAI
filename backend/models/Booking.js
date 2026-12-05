@@ -6,6 +6,9 @@ const bookingSlotSchema = new mongoose.Schema({
   // Per-slot date (YYYY-MM-DD) so one link can offer times on several days.
   // Older links leave it empty and use the booking-level `date`/`day`.
   date: String,
+  // The host offered this time knowing it is busy in their calendar, so it
+  // stays open on the link even though it clashes with their schedule.
+  offeredBusy: { type: Boolean, default: false },
   booked: { type: Boolean, default: false },
   bookedBy: String,
   bookedByEmail: String,
@@ -51,7 +54,7 @@ const bookingSchema = new mongoose.Schema({
   // Add a Google Meet link when the time is set (host can turn it off).
   addMeet: { type: Boolean, default: true },
   meetLink: String,
-  status: { type: String, enum: ['active', 'processing', 'completed'], default: 'active', index: true },
+  status: { type: String, enum: ['active', 'processing', 'completed', 'cancelled'], default: 'active', index: true },
   confirmedBy: String,
   confirmedAt: Date
 }, { timestamps: true });
