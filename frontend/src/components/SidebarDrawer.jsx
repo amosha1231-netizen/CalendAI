@@ -4,6 +4,7 @@ import safeStorage from '../utils/safeStorage';
 import { getDeviceTimeZone, setDetectedLocation, presetLocationForTimeZone } from '../utils/userLocation';
 import { getDailyTipsPrefs, setDailyTipsPrefs } from '../utils/weather';
 import SiriSetupModal from './SiriSetupModal';
+import OutlookCalendarCard from './OutlookCalendarCard';
 import DownloadAppButtons from './DownloadAppButtons';
 import { openCheckout, readCheckoutResponse, notifyCreditsPurchased } from '../utils/lemonCheckout';
 import { isNativeApp } from '../utils/nativeApp';
@@ -890,6 +891,9 @@ export default function SidebarDrawer({ isOpen, onClose, schedule, lang, onLangC
                   {lang === 'he' ? 'חיבור לסירי' : 'Connect to Siri'}
                 </button>
               </div>
+
+              {/* Outlook calendar sync */}
+              <OutlookCalendarCard lang={lang} user={user} />
 
               <button
                 onClick={handleSettingsSave}
