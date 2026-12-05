@@ -61,6 +61,8 @@ function slotDayName(booking, slot) {
 // confirm route: dated (one-time) events only count on their own date.
 function slotClashesSchedule(booking, slot, schedule) {
   if (!schedule || typeof schedule !== 'object') return false;
+  // Offered on purpose over something in the host's calendar.
+  if (slot.offeredBusy) return false;
   const dayName = slotDayName(booking, slot);
   const date = slotDate(booking, slot);
   const start = slot.hour * 60 + slot.minute;

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
-import { Calendar, Clock, X, Loader2, Check, Share2, Sun, Filter, MessageSquare, Mail, Copy, ChevronRight, ChevronLeft } from "lucide-react";
+import { Calendar, Clock, X, Loader2, Check, Share2, Sun, Filter, MessageSquare, Mail, Copy, ChevronRight, ChevronLeft, Plus } from "lucide-react";
 import safeStorage from "../utils/safeStorage";
+import { slotStateFor, overlappingEvents, timeInputToMinutes, minutesToTimeInput, rangeDuration } from "../utils/meetingSlots";
 
 const API_BASE = import.meta.env.VITE_API_URL || "";
 
@@ -13,6 +14,10 @@ const DAY_NAMES_HE = {
 };
 
 const DURATION_OPTIONS = [15, 30, 45, 60, 90, 120];
+const MAX_DURATION = 12 * 60; // a manual length can be anything up to 12 hours
+
+function todayIso() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+function addDaysIso(iso, days) { const [y, m, d] = iso.split('-').map(Number); const dt = new Date(y, m - 1, d + days); return `${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}-${String(dt.getDate()).padStart(2,'0')}`; }
 
 export default function MeetingWizard({ schedule, lang, t, hostName = 'Host', locationId = 'jerusalem', onClose }) {
   const [step, setStep] = useState(1); // 1 = duration+subject, 2 = select slots, 3 = share link
@@ -37,38 +42,59 @@ export default function MeetingWizard({ schedule, lang, t, hostName = 'Host', lo
   const [bookingId, setBookingId] = useState("");
   const [linkCopied, setLinkCopied] = useState(false);
   const [error, setError] = useState("");
+  const [customDuration, setCustomDuration] = useState(false); // "other length" (e.g. over 2 hours)
+  const [manualStart, setManualStart] = useState("");
+  const [manualEnd, setManualEnd] = useState("");
+  const [manualNote, setManualNote] = useState("");
 
   const isRTL = lang === 'he';
+
+  // Free/busy per date, plain code on the server (no AI). The slow part is
+  // reading Google Calendar, so each date is fetched once (whatever the
+  // meeting length: the fit is worked out here), the first days start loading
+  // as soon as the wizard opens, and the next days load in the background.
+  const dayCacheRef = useRef(new Map()); // date -> Promise<data>
+  function loadDay(date) {
+    const cache = dayCacheRef.current;
+    if (cache.has(date)) return cache.get(date);
+    const token = safeStorage.getItem('token') || safeStorage.getItem('calendai-jwt');
+    const promise = fetch(`${API_BASE}/api/schedule/free-slots?date=${date}&duration=15&location=${encodeURIComponent(locationId)}&fullDay=1`, { credentials: 'include', headers: token ? { Authorization: `Bearer ${token}` } : {} })
+      .then(async res => { const data = await res.json(); if (!res.ok) throw new Error(data.error || 'Availability check failed'); return data; })
+      .catch(err => { cache.delete(date); throw err; });
+    cache.set(date, promise);
+    return promise;
+  }
+
+  useEffect(() => { dayCacheRef.current = new Map(); }, [locationId]);
+
+  // Opening the wizard already starts on today and tomorrow.
+  useEffect(() => {
+    const today = todayIso();
+    [today, addDaysIso(today, 1)].forEach(d => loadDay(d).catch(() => {}));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [locationId]);
 
   useEffect(() => {
     if (step !== 2) return;
     let cancelled = false;
     setAvailabilityLoading(true);
     setError("");
-    const token = safeStorage.getItem('token') || safeStorage.getItem('calendai-jwt');
-    fetch(`${API_BASE}/api/schedule/free-slots?date=${selectedDate}&duration=${duration}&location=${encodeURIComponent(locationId)}&fullDay=1`, { credentials: 'include', headers: token ? { Authorization: `Bearer ${token}` } : {} })
-      .then(async res => { const data = await res.json(); if (!res.ok) throw new Error(data.error || 'Availability check failed'); return data; })
+    loadDay(selectedDate)
       .then(data => { if (!cancelled) { setAvailableRanges(data.freeSlots || []); setBusyEvents(Array.isArray(data.busy) ? data.busy : []); setSlotWindow(data.window || null); setSelectedDay(data.day); } })
       .catch(err => { if (!cancelled) { setAvailableRanges([]); setBusyEvents([]); setSlotWindow(null); setError(err.message); } })
       .finally(() => { if (!cancelled) setAvailabilityLoading(false); });
+    // The next two days, so tapping them is instant.
+    [1, 2].forEach(n => loadDay(addDaysIso(selectedDate, n)).catch(() => {}));
     return () => { cancelled = true; };
-  }, [step, selectedDate, duration, locationId]);
-
-  const parseClock = value => { const m = String(value || '').match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i); if (!m) return 0; let h = Number(m[1]) % 12; if (m[3].toUpperCase() === 'PM') h += 12; return h * 60 + Number(m[2]); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, selectedDate, locationId]);
 
   // 'loading' | 'closed' (past, Shabbat, can't be offered) | 'free' | 'busy'
   // (something in the calendar takes it; can still be offered on purpose).
+  // To the minute: an event at 17:15 makes 17:00 busy, never rounded.
   function slotState(hour, minute) {
     if (availabilityLoading || availableRanges === null) return 'loading';
-    const start = hour * 60 + minute;
-    const end = start + duration;
-    if (!slotWindow || start < slotWindow.startMinutes || end > slotWindow.endMinutes) return 'closed';
-    const free = availableRanges.some(range => {
-      const rs = Number.isFinite(range.startMinutes) ? range.startMinutes : parseClock(range.startTime);
-      const re = Number.isFinite(range.endMinutes) ? range.endMinutes : parseClock(range.endTime);
-      return start >= rs && end <= re;
-    });
-    return free ? 'free' : 'busy';
+    return slotStateFor(hour * 60 + minute, duration, availableRanges, slotWindow);
   }
 
   // Free slots can always be picked; busy ones only once the person chose
@@ -170,9 +196,59 @@ export default function MeetingWizard({ schedule, lang, t, hostName = 'Host', lo
   // The events that make a slot busy (Google Calendar ones included), so the
   // grid can say *what* takes the time instead of a bare "busy".
   function busyEventsFor(hour, minute) {
-    const start = hour * 60 + minute;
-    return busyEvents.filter(ev => ev.startMinutes < start + duration && ev.endMinutes > start);
+    return overlappingEvents(hour * 60 + minute, duration, busyEvents);
   }
+
+  // A time typed by hand ("from 17:15 to 20:00"): any minute, any length.
+  // Every time on one link has the same length, so a different length here
+  // becomes the meeting length.
+  function addManualSlot() {
+    setManualNote("");
+    const start = timeInputToMinutes(manualStart);
+    if (start === null) { setManualNote(isRTL ? 'בחר שעת התחלה' : 'Pick a start time'); return; }
+    const end = manualEnd ? timeInputToMinutes(manualEnd) : start + duration;
+    const length = manualEnd ? rangeDuration(manualStart, manualEnd) : duration;
+    if (!length || end > 1440) { setManualNote(isRTL ? 'שעת הסיום צריכה להיות אחרי שעת ההתחלה, באותו יום' : 'The end must be after the start, on the same day'); return; }
+    if (length > MAX_DURATION) { setManualNote(isRTL ? 'פגישה יכולה להיות עד 12 שעות' : 'A meeting can be up to 12 hours'); return; }
+    const state = slotStateFor(start, length, availableRanges, slotWindow);
+    if (state === 'closed') { setManualNote(isRTL ? 'אי אפשר להציע את הזמן הזה (עבר, שבת או אחרי חצות)' : "This time can't be offered (past, Shabbat or after midnight)"); return; }
+    const hour = Math.floor(start / 60);
+    const minute = start % 60;
+    if (length !== duration) {
+      setDuration(length);
+      setCustomDuration(!DURATION_OPTIONS.includes(length));
+      if (selectedSlots.length) setManualNote(isRTL ? `אורך הפגישה עודכן ל-${formatLength(length)} לכל הזמנים שבחרת` : `Meeting length is now ${formatLength(length)} for all chosen times`);
+    }
+    if (state === 'busy') {
+      setManualNote(isRTL ? 'שים לב: יש ביומן שלך משהו בזמן הזה. נשאל אותך שוב לפני שליחת הקישור.' : 'Note: something in your calendar takes this time. You will be asked again before the link is made.');
+    }
+    setSelectedSlots(prev => prev.some(s => s.hour === hour && s.minute === minute) ? prev : [...prev, { hour, minute }]);
+    setManualStart("");
+    setManualEnd("");
+  }
+
+  function removeSlot(hour, minute) {
+    setSelectedSlots(prev => prev.filter(s => s.hour !== hour || s.minute !== minute));
+  }
+
+  function formatLength(minutes) {
+    const h = Math.floor(minutes / 60);
+    const m = minutes % 60;
+    if (isRTL) {
+      const hours = h === 0 ? '' : h === 1 ? 'שעה' : h === 2 ? 'שעתיים' : `${h} שעות`;
+      if (!m) return hours;
+      return hours ? `${hours} ו-${m} דק׳` : `${m} דק׳`;
+    }
+    if (!h) return `${m} min`;
+    return m ? `${h}h ${m}m` : `${h}h`;
+  }
+
+  function formatRange(s) {
+    const start = s.hour * 60 + s.minute;
+    return `${formatTimeDisplay(s.hour, s.minute)}–${formatMinutes(start + duration)}`;
+  }
+
+  const sortedSelected = [...selectedSlots].sort((a, b) => (a.hour * 60 + a.minute) - (b.hour * 60 + b.minute));
 
   function formatMinutes(total) {
     const normalized = ((total % 1440) + 1440) % 1440;
@@ -234,7 +310,8 @@ export default function MeetingWizard({ schedule, lang, t, hostName = 'Host', lo
         body: JSON.stringify({
           subject: subject || "Meeting",
           duration,
-          slots: selectedSlots,
+          // Busy times offered on purpose stay on the link for the guest.
+          slots: selectedSlots.map(s => (slotState(s.hour, s.minute) === 'busy' ? { ...s, busy: true } : s)),
           day: selectedDay,
           date: selectedDate,
           hostName,
@@ -329,9 +406,9 @@ export default function MeetingWizard({ schedule, lang, t, hostName = 'Host', lo
                 {DURATION_OPTIONS.map(m => (
                   <button
                     key={m}
-                    onClick={() => setDuration(m)}
+                    onClick={() => { setDuration(m); setCustomDuration(false); }}
                     className={`px-4 py-2 rounded-lg text-sm font-medium border transition ${
-                      duration === m 
+                      duration === m && !customDuration
                         ? 'bg-blue-600 text-white border-blue-600' 
                         : 'bg-white text-slate-600 border-slate-300 hover:border-blue-400'
                     }`}
@@ -340,7 +417,40 @@ export default function MeetingWizard({ schedule, lang, t, hostName = 'Host', lo
                      m === 90 ? t.wizardDuration90 : t.wizardDuration120}
                   </button>
                 ))}
+                <button
+                  onClick={() => setCustomDuration(true)}
+                  className={`px-4 py-2 rounded-lg text-sm font-medium border transition ${
+                    customDuration
+                      ? 'bg-blue-600 text-white border-blue-600'
+                      : 'bg-white text-slate-600 border-slate-300 hover:border-blue-400'
+                  }`}
+                >
+                  {t.wizardDurationOther || (isRTL ? 'אורך אחר…' : 'Other…')}
+                </button>
               </div>
+              {customDuration && (
+                <div className="mt-3 flex items-center gap-2 flex-wrap text-sm text-slate-700">
+                  <select
+                    aria-label={isRTL ? 'שעות' : 'Hours'}
+                    value={Math.floor(duration / 60)}
+                    onChange={e => { const h = Number(e.target.value); const m = duration % 60; setDuration(Math.max(15, Math.min(MAX_DURATION, h * 60 + m))); }}
+                    className="px-2 py-2 border border-slate-300 rounded-lg bg-white"
+                  >
+                    {Array.from({ length: 13 }, (_, h) => <option key={h} value={h}>{h}</option>)}
+                  </select>
+                  <span>{isRTL ? 'שעות' : 'hours'}</span>
+                  <select
+                    aria-label={isRTL ? 'דקות' : 'Minutes'}
+                    value={duration % 60}
+                    onChange={e => { const m = Number(e.target.value); const h = Math.floor(duration / 60); setDuration(Math.max(15, Math.min(MAX_DURATION, h * 60 + m))); }}
+                    className="px-2 py-2 border border-slate-300 rounded-lg bg-white"
+                  >
+                    {[0, 15, 30, 45].map(m => <option key={m} value={m}>{m}</option>)}
+                  </select>
+                  <span>{t.wizardDurationMinutes}</span>
+                  <span className="text-xs text-slate-500">({formatLength(duration)})</span>
+                </div>
+              )}
             </div>
 
             <div>
@@ -525,10 +635,52 @@ export default function MeetingWizard({ schedule, lang, t, hostName = 'Host', lo
               </div>
             )}
 
+            {/* Pick a time by hand: any minute (17:15) and any length */}
+            <div className="border border-slate-200 rounded-lg p-3 bg-slate-50 space-y-2">
+              <div className="text-sm font-semibold text-slate-700 flex items-center gap-1.5"><Clock className="w-4 h-4 text-blue-500" /> {t.wizardManualTitle || (isRTL ? 'או בחר שעה ידנית' : 'Or pick a time yourself')}</div>
+              <div className="flex items-end gap-2 flex-wrap">
+                <label className="text-xs text-slate-600 flex flex-col gap-1">
+                  {isRTL ? 'מ-' : 'From'}
+                  <input type="time" step="300" value={manualStart} dir="ltr"
+                    onChange={e => { setManualStart(e.target.value); setManualNote(""); const s = timeInputToMinutes(e.target.value); if (s !== null && !manualEnd) setManualEnd(minutesToTimeInput(Math.min(s + duration, 1439))); }}
+                    className="px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-sm text-slate-800" />
+                </label>
+                <label className="text-xs text-slate-600 flex flex-col gap-1">
+                  {isRTL ? 'עד' : 'To'}
+                  <input type="time" step="300" value={manualEnd} dir="ltr"
+                    onChange={e => { setManualEnd(e.target.value); setManualNote(""); }}
+                    className="px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-sm text-slate-800" />
+                </label>
+                <button type="button" onClick={addManualSlot} disabled={!manualStart || availabilityLoading}
+                  className="flex items-center gap-1 px-3 py-2 rounded-lg text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 disabled:bg-blue-300">
+                  <Plus className="w-4 h-4" /> {isRTL ? 'הוסף' : 'Add'}
+                </button>
+                {manualStart && rangeDuration(manualStart, manualEnd) && (
+                  <span className="text-xs text-slate-500 pb-2">{formatLength(rangeDuration(manualStart, manualEnd))}</span>
+                )}
+              </div>
+              {manualNote && <p className="text-xs text-amber-800">{manualNote}</p>}
+            </div>
+
+            {/* What the link will offer */}
+            {sortedSelected.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {sortedSelected.map(s => {
+                  const busy = slotState(s.hour, s.minute) === 'busy';
+                  return (
+                    <span key={`${s.hour}-${s.minute}`} className={`inline-flex items-center gap-1 ps-2.5 pe-1 py-1 rounded-full text-xs font-medium border ${busy ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-blue-50 border-blue-200 text-blue-800'}`}>
+                      <span dir="ltr" className="tabular-nums">{formatRange(s)}</span>
+                      <button type="button" aria-label={isRTL ? 'הסר' : 'Remove'} onClick={() => removeSlot(s.hour, s.minute)} className="p-0.5 rounded-full hover:bg-white/80"><X className="w-3 h-3" /></button>
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+
             {/* Selected Count */}
             <div className="text-xs text-slate-500 text-center">
               {selectedSlots.length > 0
-                ? `${selectedSlots.length} ${t.wizardSelectSlots || 'slots selected'} (${duration} ${t.wizardDurationMinutes})${busySelections().length ? ` · ${busySelections().length} ${t.wizardBusyCount || 'busy in your calendar'}` : ''}`
+                ? `${selectedSlots.length} ${t.wizardSelectSlots || 'slots selected'} (${formatLength(duration)})${busySelections().length ? ` · ${busySelections().length} ${t.wizardBusyCount || 'busy in your calendar'}` : ''}`
                 : (t.wizardLongPressHint || (isRTL ? 'טיפ: לחיצה ארוכה + החלקה בוחרת כמה זמנים בבת אחת' : 'Tip: press & hold, then drag to select multiple times at once'))}
             </div>
 
@@ -607,13 +759,13 @@ export default function MeetingWizard({ schedule, lang, t, hostName = 'Host', lo
               <div className="flex items-center gap-2 text-sm">
                 <Calendar className="w-4 h-4 text-blue-500" />
                 <span className="font-medium text-slate-700">
-                  {selectedDate} · {duration} {t.wizardDurationMinutes}
+                  {selectedDate} · {formatLength(duration)}
                 </span>
               </div>
               <div className="flex items-center gap-2 text-sm">
                 <Clock className="w-4 h-4 text-blue-500" />
                 <span className="text-slate-600">
-                  {selectedSlots.map(s => formatTimeDisplay(s.hour, s.minute)).join(', ')}
+                  <span dir="ltr" className="tabular-nums">{sortedSelected.map(formatRange).join(', ')}</span>
                 </span>
               </div>
               {offeredBusy.length > 0 && (
