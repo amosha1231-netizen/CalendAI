@@ -49,6 +49,8 @@ const CITY_HE = {
 /** "ירושלים" / "Jerusalem" for a time-zone location, or the GPS city. */
 export function placeLabel(loc, lang) {
   if (loc && loc.city) return loc.city;
+  // A GPS fix without a looked-up city name is still the user's spot, not the zone's city.
+  if (loc && loc.source === 'gps') return lang === 'he' ? 'המיקום שלך' : 'Your location';
   const last = String((loc && loc.timeZone) || '').split('/').pop() || '';
   if (lang === 'he' && CITY_HE[last]) return CITY_HE[last];
   return last.replace(/_/g, ' ');

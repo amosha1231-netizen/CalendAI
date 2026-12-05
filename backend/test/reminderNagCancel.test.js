@@ -124,3 +124,14 @@ test('"cancel all reminders" lists reminders and tasks, not every event', () => 
   const items = c.findCancelTargets({ intent: c.parseCancelIntent('בטל את כל התזכורות'), schedule, reminders, todayIso: '2026-12-02' });
   assert.deepEqual(items.map(i => i.title), ['כדור']);
 });
+
+test('preview card choice (nag) survives confirm and reaches the reminder spec', () => {
+  const { sanitizeConfirmedEvents } = require('../services/parsedEvents');
+  const [ev] = sanitizeConfirmedEvents([{ title: 'לשלוח הודעה ליעל', day: 'Sunday', startTime: '07:30', isReminder: true, nag: false }]);
+  assert.equal(ev.nag, false);
+  const { reminders } = s.reminderSpecsFromEvents([ev], { timeZone: IL, todayName: 'Saturday', now: new Date('2026-12-05T20:00:00Z') });
+  assert.equal(reminders[0].nag, false);
+  const [plain] = sanitizeConfirmedEvents([{ title: 'פגישה', day: 'Sunday', startTime: '10:00', nag: false }]);
+  assert.equal(plain.nag, undefined);
+  assert.ok(isSinglePingText('התראה להיום בשבע וחצי בבוקר לשלוח הודעה ליעל'));
+});

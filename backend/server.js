@@ -614,6 +614,7 @@ const routineRoutes = require('./routes/routineRoutes');
 const reminderRoutes = require('./routes/reminderRoutes');
 const { createReminders } = reminderRoutes;
 const { reminderSpecsFromEvents } = require('./services/reminderSchedule');
+const { isSinglePingText } = require('./services/reminderNag');
 const { applyTaskIntent, taskPingEvents, scheduleHasTask } = require('./services/taskPings');
 const { applyRelativeTime } = require('./services/relativeTime');
 const { createDispatcher } = require('./services/reminderDispatcher');
@@ -2498,7 +2499,7 @@ function locationDayOptions(locationId) {
  * stored shape plus the existing activities it overlaps. Shabbat events are
  * left out, as the save would drop them too.
  */
-function buildParsePreview(parsedEvents, schedule, { remindersAsPings, ...prepareOptions }) {
+function buildParsePreview(parsedEvents, schedule, { remindersAsPings, sourceText, ...prepareOptions }) {
   const workingSchedule = JSON.parse(JSON.stringify(schedule));
   const locationOptions = locationDayOptions(prepareOptions.locationId);
   const todayIso = getTodayIso();
@@ -2508,7 +2509,8 @@ function buildParsePreview(parsedEvents, schedule, { remindersAsPings, ...prepar
     if (isShabbatEvent(prepared.day, prepared.startTime, prepared.targetDate)) continue;
     // Reminders become pings, not calendar blocks, so they never clash.
     if (remindersAsPings && prepared.isReminder === true) {
-      previewEvents.push({ ...prepared, conflicts: [] });
+      // "התראה" = one ping; "תזכורת" = repeats until "done". The card shows which.
+      previewEvents.push({ ...prepared, nag: !isSinglePingText(sourceText), conflicts: [] });
       continue;
     }
     const candidates = conflictCandidatesFor(workingSchedule, prepared, todayIso);
@@ -2895,7 +2897,7 @@ app.post('/api/parse-schedule', aiLimiter, async (req, res) => {
     // client shows it for confirmation and saves it via /api/parse-schedule/confirm.
     if (preview === true) {
       const previewEvents = buildParsePreview(parsedEvents, schedule, {
-        todayName, recurrence, locationId, eventType, duration,
+        todayName, recurrence, locationId, eventType, duration, sourceText: text,
         remindersAsPings: mongoose.Types.ObjectId.isValid(userId)
       });
       const body = { preview: true, events: previewEvents, replyMessage, aiCredits: remainingCredits };

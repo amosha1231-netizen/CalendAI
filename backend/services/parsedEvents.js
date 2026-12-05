@@ -106,6 +106,8 @@ function sanitizeConfirmedEvents(events) {
       isSleep: ev.isSleep === true
     };
     if (ev.isTask === true) out.isTask = true;
+    // Reminder (repeats until "done") vs notification (one ping), as chosen on the card.
+    if (out.isReminder && typeof ev.nag === 'boolean') out.nag = ev.nag;
     if (typeof ev.targetDate === 'string' && /^\d{4}-\d{2}-\d{2}/.test(ev.targetDate)) out.targetDate = ev.targetDate.slice(0, 10);
     if (typeof ev.emoji === 'string') out.emoji = ev.emoji.slice(0, 8);
     if (typeof ev.description === 'string') out.description = ev.description.slice(0, 1000);
