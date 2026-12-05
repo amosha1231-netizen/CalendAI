@@ -4,6 +4,7 @@ import safeStorage from "../utils/safeStorage";
 import { detectContact } from "../utils/contactDetect";
 import { motzashStartMinutes, motzashStartClock } from "../utils/shabbatHelper";
 import MeetLinkCard, { MeetToggle } from "./MeetLinkCard";
+import OpenMeetings from "./OpenMeetings";
 
 const API_BASE = import.meta.env.VITE_API_URL || "";
 
@@ -166,6 +167,9 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
   }, []);
   const [activeDayIso, setActiveDayIso] = useState(() => isoOf(days[0] || new Date()));
   const [picked, setPicked] = useState([]); // [{ date: 'YYYY-MM-DD', start: minutes }]
+  // Busy times can be offered too, after turning this on and confirming before sending.
+  const [showBusy, setShowBusy] = useState(false);
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
   const [shareLink, setShareLink] = useState("");
@@ -240,46 +244,6 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
   }, []);
   useEffect(() => { loadRequests(); }, [loadRequests]);
 
-  // My links where the friend marked several times: I choose one.
-  const [awaitingChoice, setAwaitingChoice] = useState([]);
-  const [choosing, setChoosing] = useState(null); // `${bookingId}:${index}` while booking
-  const [chooseError, setChooseError] = useState("");
-  const [chosenNotice, setChosenNotice] = useState("");
-  const loadAwaitingChoice = useCallback(async () => {
-    try {
-      const res = await fetch(`${API_BASE}/api/booking-links/awaiting-choice`, { headers: authHeaders(), credentials: "include" });
-      if (!res.ok) return;
-      const data = await res.json();
-      setAwaitingChoice(Array.isArray(data.items) ? data.items : []);
-    } catch {
-      // not signed in / offline: nothing to show
-    }
-  }, []);
-  useEffect(() => { loadAwaitingChoice(); }, [loadAwaitingChoice]);
-  const chooseTime = async (item, time) => {
-    if (choosing) return;
-    setChoosing(`${item.bookingId}:${time.index}`);
-    setChooseError("");
-    try {
-      const res = await fetch(`${API_BASE}/api/booking-links/${item.bookingId}/choose`, {
-        method: "POST",
-        headers: authHeaders(),
-        credentials: "include",
-        body: JSON.stringify({ slotIndex: time.index })
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || L('לא הצלחנו לקבוע את הזמן', 'Could not book this time'));
-      setChosenNotice(L(`נקבע: ${item.subject} עם ${item.guestName}, ${formatPicked({ date: time.date, start: time.hour * 60 + time.minute })}`,
-        `Booked: ${item.subject} with ${item.guestName}, ${formatPicked({ date: time.date, start: time.hour * 60 + time.minute })}`));
-      if (onMeetingConfirmed) onMeetingConfirmed();
-    } catch (err) {
-      setChooseError(err.message);
-    } finally {
-      setChoosing(null);
-      loadAwaitingChoice();
-    }
-  };
-
   const answerRequest = async (sid, approve) => {
     setAnswering(sid);
     try {
@@ -341,7 +305,7 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
     if (isToday && start <= nowMin) return { disabled: true, reason: 'past' };
     const end = start + duration;
     const clash = busy.find(([bs, be]) => start < be && end > bs);
-    if (clash) return { disabled: true, reason: 'busy', title: clash[2] };
+    if (clash) return { disabled: !showBusy, reason: 'busy', title: clash[2] };
     return { disabled: false };
   };
 
@@ -464,7 +428,7 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
   };
 
   // Quick picks: all free times in a part of the day (tap again to clear them).
-  const partStarts = (from, to) => startTimes.filter(s => s >= from && s < to && !slotState(s).disabled);
+  const partStarts = (from, to) => startTimes.filter(s => s >= from && s < to && !slotState(s).reason);
   const partIsOn = (from, to) => {
     const list = partStarts(from, to);
     return list.length > 0 && list.every(s => isPicked(activeDayIso, s));
@@ -483,9 +447,18 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
       const end = p.start + duration;
       const win = dayWindowFor(date);
       if (p.start < win.start || end > win.end) return false;
-      return !busyFor(date).some(([bs, be]) => p.start < be && end > bs);
+      return showBusy || !busyFor(date).some(([bs, be]) => p.start < be && end > bs);
     }));
-  }, [duration, busyFor]);
+  }, [duration, busyFor, showBusy]);
+
+  // Picked times that clash with the host's calendar: [{ ...pick, title }].
+  const busyPicks = useMemo(() => picked.map(p => {
+    const [y, m, d] = p.date.split('-').map(Number);
+    const end = p.start + duration;
+    const clash = busyFor(new Date(y, m - 1, d)).find(([bs, be]) => p.start < be && end > bs);
+    return clash ? { ...p, title: clash[2] } : null;
+  }).filter(Boolean), [picked, duration, busyFor]);
+  const isBusyPick = (p) => busyPicks.some(b => b.date === p.date && b.start === p.start);
 
   const meetingTitle = subject.trim() || L('פגישה', 'Meeting');
 
@@ -494,8 +467,11 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
     [shareLink, picked, lang, meetingTitle, duration, groupSize]
   );
 
-  const handleCreateLink = async () => {
+  const handleCreateLink = async (busyOk = false) => {
     if (!picked.length || creating) return;
+    // Busy times picked on purpose: say so once more before sending.
+    if (busyPicks.length && !busyOk) { setConfirmBusy(true); return; }
+    setConfirmBusy(false);
     setCreating(true);
     setCreateError("");
     try {
@@ -506,7 +482,7 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
         body: JSON.stringify({
           subject: meetingTitle,
           duration,
-          slots: picked.map(p => ({ date: p.date, hour: Math.floor(p.start / 60), minute: p.start % 60 })),
+          slots: picked.map(p => ({ date: p.date, hour: Math.floor(p.start / 60), minute: p.start % 60, ...(isBusyPick(p) ? { busy: true } : {}) })),
           locationId,
           groupSize,
           addMeet: wantsMeet,
@@ -719,36 +695,8 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
 
     return shell(
       <>
-        {chosenNotice && (
-          <div className="mx-4 mb-2 rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-800 flex items-center gap-1.5">
-            <Check className="w-4 h-4 shrink-0" /><span>{chosenNotice}</span>
-          </div>
-        )}
-        {awaitingChoice.length > 0 && (
-          <div className="mx-4 mb-2 space-y-2">
-            {awaitingChoice.map(item => (
-              <div key={item.bookingId} className="rounded-xl border border-blue-200 bg-blue-50 p-3">
-                <p className="text-sm font-semibold text-blue-900">
-                  {L(`${item.guestName} סימן/ה ${item.times.length} זמנים ל"${item.subject}". בחר/י אחד:`, `${item.guestName} marked ${item.times.length} times for "${item.subject}". Choose one:`)}
-                </p>
-                {item.times.length === 0 ? (
-                  <p className="text-xs text-blue-700 mt-1">{L('כל הזמנים שסומנו כבר עברו או נתפסו ביומן שלך. שלח/י זמנים חדשים.', 'All the marked times have passed or are now busy. Send new times.')}</p>
-                ) : (
-                  <div className="flex flex-wrap gap-1.5 mt-2">
-                    {item.times.map(time => (
-                      <button key={time.index} type="button" onClick={() => chooseTime(item, time)} disabled={!!choosing}
-                        className="inline-flex items-center gap-1 rounded-full bg-white border border-blue-300 px-3 py-1.5 text-xs font-semibold text-blue-800 disabled:opacity-60">
-                        {choosing === `${item.bookingId}:${time.index}` && <Loader2 className="w-3 h-3 animate-spin" />}
-                        {formatPicked({ date: time.date, start: time.hour * 60 + time.minute })}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ))}
-            {chooseError && <p className="text-xs text-red-600">{chooseError}</p>}
-          </div>
-        )}
+        <OpenMeetings lang={lang} apiBase={API_BASE} authHeaders={authHeaders} formatPicked={formatPicked}
+          onBooked={() => { if (onMeetingConfirmed) onMeetingConfirmed(); }} />
         {requests.length > 0 && (
           <div className="mx-4 mb-2 space-y-2">
             {requests.map(r => (
@@ -938,6 +886,7 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
               const iso = activeDayIso;
               const state = slotState(s);
               const on = isPicked(iso, s);
+              const busyOpen = state.reason === 'busy' && !state.disabled;
               return (
                 <button key={s} data-slot-start={s} disabled={state.disabled && !on} onClick={() => onSlotClick(iso, s)}
                   onPointerDown={e => { if (e.pointerType === 'mouse' && e.button === 0) dragBegin(s); }}
@@ -945,17 +894,30 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
                   title={state.reason === 'busy' ? state.title : undefined}
                   aria-pressed={on}
                   className={`rounded-lg border py-2 text-sm font-medium transition ${on
-                    ? 'bg-blue-600 border-blue-600 text-white shadow'
+                    ? (state.reason === 'busy' ? 'bg-amber-500 border-amber-500 text-white shadow' : 'bg-blue-600 border-blue-600 text-white shadow')
                     : state.disabled
                       ? 'bg-slate-100 border-slate-100 text-slate-300 line-through'
-                      : 'bg-white border-slate-200 text-slate-700 hover:border-blue-400'}`}>
+                      : busyOpen
+                        ? 'bg-amber-50 border-amber-200 text-amber-800 hover:border-amber-400'
+                        : 'bg-white border-slate-200 text-slate-700 hover:border-blue-400'}`}>
                   {hhmm(s)}
+                  {state.reason === 'busy' && (busyOpen || on) && state.title && (
+                    <span className="block text-[10px] font-normal leading-tight truncate px-1 opacity-90">{state.title}</span>
+                  )}
                 </button>
               );
             })}
           </div>
           <p className="text-[11px] text-slate-500 mb-0.5">{L('טיפ: לחיצה ארוכה על שעה וגרירה בוחרת כמה שעות ברצף.', 'Tip: press and hold a time, then drag to pick several in a row.')}</p>
-          <p className="text-[11px] text-slate-400 mb-2">{L('שעות מחוקות תפוסות ביומן שלך.', 'Crossed-out times are busy in your calendar.')}</p>
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <p className="text-[11px] text-slate-400">{showBusy
+              ? L('שעות בכתום תפוסות ביומן שלך, ואפשר לבחור גם אותן.', 'Orange times are busy in your calendar; you can pick them too.')
+              : L('שעות מחוקות תפוסות ביומן שלך.', 'Crossed-out times are busy in your calendar.')}</p>
+            <label className="shrink-0 inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-800 cursor-pointer">
+              <input type="checkbox" checked={showBusy} onChange={e => { setShowBusy(e.target.checked); setConfirmBusy(false); }} className="accent-amber-500" />
+              {L('אפשר לבחור גם זמן תפוס', 'Let me pick busy times')}
+            </label>
+          </div>
         </div>
 
         {picked.length > 0 && (
@@ -963,9 +925,9 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
             <p className="text-xs font-semibold text-blue-800 mb-2">{L(`בחרת ${picked.length} זמנים`, `${picked.length} times picked`)}</p>
             <div className="flex flex-wrap gap-1.5">
               {picked.map(p => (
-                <button key={`${p.date}-${p.start}`} onClick={() => togglePick(p.date, p.start)}
-                  className="inline-flex items-center gap-1 rounded-full bg-white border border-blue-200 px-2.5 py-1 text-xs text-blue-800">
-                  {formatPicked(p)} <X className="w-3 h-3" />
+                <button key={`${p.date}-${p.start}`} onClick={() => { setConfirmBusy(false); togglePick(p.date, p.start); }}
+                  className={`inline-flex items-center gap-1 rounded-full bg-white border px-2.5 py-1 text-xs ${isBusyPick(p) ? 'border-amber-300 text-amber-800' : 'border-blue-200 text-blue-800'}`}>
+                  {formatPicked(p)}{isBusyPick(p) ? ` · ${L('תפוס', 'busy')}` : ''} <X className="w-3 h-3" />
                 </button>
               ))}
             </div>
@@ -976,8 +938,28 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
           <div className="booking-slot-error"><AlertCircle className="w-4 h-4" /><span>{createError}</span></div>
         )}
 
+        {confirmBusy && busyPicks.length > 0 && (
+          <div ref={el => { try { if (el && el.scrollIntoView) el.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) {} }} className="mx-4 mb-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" role="alertdialog">
+            <p className="font-semibold mb-1.5 flex items-center gap-1.5"><AlertCircle className="w-4 h-4 shrink-0" />
+              {L(`${busyPicks.length === 1 ? 'זמן אחד שבחרת תפוס' : `${busyPicks.length} זמנים שבחרת תפוסים`} ביומן שלך:`, `${busyPicks.length === 1 ? 'One time you picked is' : `${busyPicks.length} times you picked are`} busy in your calendar:`)}
+            </p>
+            <ul className="text-xs space-y-0.5 mb-2">
+              {busyPicks.map(b => <li key={`${b.date}-${b.start}`}>• {formatPicked(b)}{b.title ? ` (${b.title})` : ''}</li>)}
+            </ul>
+            <p className="text-xs mb-2.5">{L('אם החבר יבחר אחד מהם, הפגישה תיכנס ליומן שלך על מה שכבר יש שם. לשלוח בכל זאת?', 'If your friend picks one, the meeting goes into your calendar on top of what is there. Send anyway?')}</p>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => handleCreateLink(true)} disabled={creating}
+                className="inline-flex items-center gap-1 rounded-full bg-amber-600 text-white px-3 py-1.5 text-xs font-semibold disabled:opacity-60">
+                {creating && <Loader2 className="w-3 h-3 animate-spin" />}{L('כן, ידוע לי שזה תפוס. לשלוח', 'Yes, I know it is busy. Send')}
+              </button>
+              <button type="button" onClick={() => setConfirmBusy(false)} disabled={creating}
+                className="rounded-full bg-white border border-amber-300 px-3 py-1.5 text-xs font-semibold">{L('חזרה לבחירה', 'Back to picking')}</button>
+            </div>
+          </div>
+        )}
+
         <div className="booking-footer">
-          <button onClick={handleCreateLink} disabled={!picked.length || creating} className="booking-confirm-btn">
+          <button onClick={() => handleCreateLink(false)} disabled={!picked.length || creating} className="booking-confirm-btn">
             {creating
               ? <><Loader2 className="w-4 h-4 animate-spin" /> {L('מכין קישור…', 'Creating link…')}</>
               : <><Send className="w-5 h-5" /> {picked.length ? L(`המשך לשליחה (${picked.length})`, `Continue (${picked.length})`) : L('בחר לפחות זמן אחד', 'Pick at least one time')}</>}

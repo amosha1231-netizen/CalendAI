@@ -334,6 +334,8 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
   if (error && closedInfo) {
     const host = closedInfo.hostName || (isRTL ? 'מי ששלח/ה את הקישור' : 'the person who sent the link');
     const busy = closedInfo.code === 'processing';
+    const closedByHost = closedInfo.code === 'cancelled';
+    const group = (closedInfo.groupSize || 1) > 1;
     return (
       <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 flex items-center justify-center p-4" dir={isRTL ? 'rtl' : 'ltr'}>
         <div className="bg-white rounded-2xl shadow-xl p-8 text-center max-w-sm w-full">
@@ -343,13 +345,21 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
           <h3 className="text-lg font-bold text-slate-800 mb-2">
             {busy
               ? (isRTL ? 'מישהו בדיוק קובע זמן בקישור הזה' : 'Someone is booking this link right now')
-              : (isRTL ? 'הפגישה בקישור הזה כבר נקבעה' : 'This meeting is already set')}
+              : closedByHost
+                ? (isRTL ? 'הקישור הזה נסגר' : 'This link was closed')
+                : (isRTL ? 'הפגישה בקישור הזה כבר נקבעה' : 'This meeting is already set')}
           </h3>
           <p className="text-sm text-slate-600 mb-5">
             {busy
               ? (isRTL ? 'נסו לרענן את הדף בעוד כמה שניות.' : 'Try refreshing in a few seconds.')
+              : closedByHost
+                ? (isRTL ? `${host} סגר/ה את הקישור. אם עדיין רוצים להיפגש, בקשו קישור חדש.` : `${host} closed this link. If you still want to meet, ask for a new link.`)
+              : group
+                ? (isRTL
+                    ? `${closedInfo.subject ? `"${closedInfo.subject}" ` : 'הפגישה '}כבר נקבע/ה על ידי ${host}. הפרטים נשלחו למי שענה. אם לא קיבלת אותם, פנה/י ל-${host}.`
+                    : `${closedInfo.subject ? `"${closedInfo.subject}" ` : 'The meeting '}was already set by ${host}. Everyone who answered got the details. If you didn't, ask ${host}.`)
               : (isRTL
-                  ? `${closedInfo.subject ? `"${closedInfo.subject}" ` : ''}כבר נקבע/ה, כי מישהו אחר בחר זמן לפניך. הקישור מיועד לאדם אחד. אם גם את/ה רוצה להיפגש, בקש/י מ${host} קישור חדש.`
+                  ? `${closedInfo.subject ? `"${closedInfo.subject}" ` : ''}כבר נקבע/ה, כי מישהו אחר בחר זמן לפניך. הקישור מיועד לאדם אחד. אם גם את/ה רוצה להיפגש, בקש/י מ-${host} קישור חדש.`
                   : `${closedInfo.subject ? `"${closedInfo.subject}" ` : 'It '}was already booked: someone picked a time before you. This link is for one person. If you want to meet too, ask ${host} for a new link.`)}
           </p>
           {busy ? (
