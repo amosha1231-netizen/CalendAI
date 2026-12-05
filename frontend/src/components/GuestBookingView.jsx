@@ -1,7 +1,18 @@
 import React, { useState, useEffect } from "react";
-import { Calendar, Clock, Loader2, Check, X, Sparkles, ExternalLink, Mail, Phone, MessageSquare, Users } from "lucide-react";
+import { Calendar, Clock, Loader2, Check, X, Sparkles, Mail, Phone, MessageSquare, Users } from "lucide-react";
 import MeetLinkCard from "./MeetLinkCard";
 import DeclineBox from "./DeclineBox";
+import AfterBookingCta from "./AfterBookingCta";
+
+// A line from the host ("I prefer Sunday at 6"), shown above the times.
+function HostNote({ note, host, isRTL }) {
+  if (!note) return null;
+  return (
+    <div className="mt-3 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-sm text-amber-900" data-testid="host-note">
+      <span className="font-semibold">{host ? (isRTL ? `${host} כותב/ת: ` : `${host} writes: `) : ''}</span>{note}
+    </div>
+  );
+}
 import ShabbatGate from "./ShabbatGate";
 import { getUserTimeZone, isValidTimeZone, zonedTimeToDate, formatUtcOffset } from "../utils/userLocation";
 import { detectContact } from "../utils/contactDetect";
@@ -23,7 +34,7 @@ export default function GuestBookingView(props) {
   );
 }
 
-function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
+function GuestBookingViewScreen({ bookingId, lang, t, onClose, isLoggedIn }) {
   const [booking, setBooking] = useState(null);
   const [slots, setSlots] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -435,28 +446,7 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
               </div>
             </div>
 
-            {/* Referral Banner */}
-            <div className="bg-gradient-to-br from-indigo-50 to-blue-50 border border-indigo-200 rounded-xl p-5 mb-6">
-              <div className="flex items-center gap-2 mb-2">
-                <Sparkles className="w-5 h-5 text-indigo-500" />
-                <span className="text-sm font-bold text-indigo-800">{t.referralBannerTitle || t.referralBannerSubtitle || 'Want to manage your time with AI too?'}</span>
-              </div>
-              <p className="text-xs text-indigo-600 mb-3">{t.referralBannerDesc || 'Join CalendAI and start getting the most out of your time!'}</p>
-              <a
-                href="https://www.calendai.org"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-lg text-sm font-semibold transition shadow-md"
-              >
-                <Sparkles className="w-4 h-4" />
-                {t.referralBannerButton || 'Start Free'}
-                <ExternalLink className="w-3 h-3" />
-              </a>
-            </div>
-
-            <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-700 font-medium">
-              {t.bookingClose || 'Close'}
-            </button>
+            <AfterBookingCta lang={lang} isLoggedIn={!!isLoggedIn} onClose={onClose} />
           </div>
         </div>
       );
@@ -662,7 +652,7 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
                     : `We’ll wait for the rest of the group (${left} more). Once everyone answers we’ll book the time that suits all${detectContact(guestContact).type === 'email' ? ' and email you a calendar invite' : ''}.`)}
           </p>
           {booked && <MeetLinkCard link={groupResult.googleCalendar?.meetLink} lang={lang} className="mb-6" />}
-          <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-700 font-medium">{t.bookingClose || 'Close'}</button>
+          <AfterBookingCta lang={lang} isLoggedIn={!!isLoggedIn} onClose={onClose} />
         </div>
       );
     }
@@ -689,6 +679,7 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
             </div>
           </div>
           {timeZoneNote && <p className="mt-2 text-xs text-blue-700 bg-blue-50 rounded-lg px-3 py-2">{timeZoneNote}</p>}
+          <HostNote note={booking.note} host={host} isRTL={isRTL} />
         </div>
 
         <div className="p-6 space-y-5">
@@ -776,7 +767,7 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
           <p className="text-sm text-slate-600 mb-6">
             {isRTL ? `${host} יראה שאף זמן לא התאים לך, ויוכל להציע זמנים חדשים.` : `${host} will see that none of the times suit you, and can suggest new ones.`}
           </p>
-          <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-700 font-medium">{t.bookingClose || 'Close'}</button>
+          <AfterBookingCta lang={lang} isLoggedIn={!!isLoggedIn} onClose={onClose} />
         </div>
       </div>
     );
@@ -800,7 +791,7 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
               ? `${host} קיבל/ה את ${n} הזמנים ${hostPicksResult ? 'שסימנת' : 'שסומנו'} ויבחר/תבחר אחד מהם.${hostPicksResult && detectContact(guestContact).type === 'email' ? ' כשייקבע, תקבל/י הזמנה ליומן במייל.' : ''}`
               : `${host} got the ${n} times ${hostPicksResult ? 'you marked' : 'that were marked'} and will choose one.${hostPicksResult && detectContact(guestContact).type === 'email' ? ' Once it is set, a calendar invite will reach your email.' : ''}`}
           </p>
-          <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-700 font-medium">{t.bookingClose || 'Close'}</button>
+          <AfterBookingCta lang={lang} isLoggedIn={!!isLoggedIn} onClose={onClose} />
         </div>
       </div>
     );
@@ -860,28 +851,7 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
               : `${booking?.hostName || 'The host'} has been notified and has it in their calendar.${detectContact(guestContact).type === 'email' ? ' A calendar invite is on its way to your email.' : ''}`}
           </p>
 
-          {/* Referral Banner */}
-          <div className="bg-gradient-to-br from-indigo-50 to-blue-50 border border-indigo-200 rounded-xl p-5 mb-6">
-            <div className="flex items-center gap-2 mb-2">
-              <Sparkles className="w-5 h-5 text-indigo-500" />
-              <span className="text-sm font-bold text-indigo-800">{t.referralBannerTitle || t.referralBannerSubtitle || 'Want to manage your time with AI too?'}</span>
-            </div>
-            <p className="text-xs text-indigo-600 mb-3">{t.referralBannerDesc || 'Join CalendAI and start getting the most out of your time!'}</p>
-            <a
-              href="https://www.calendai.org"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-lg text-sm font-semibold transition shadow-md"
-            >
-              <Sparkles className="w-4 h-4" />
-              {t.referralBannerButton || 'Start Free'}
-              <ExternalLink className="w-3 h-3" />
-            </a>
-          </div>
-
-          <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-700 font-medium">
-            {t.bookingClose || 'Close'}
-          </button>
+          <AfterBookingCta lang={lang} isLoggedIn={!!isLoggedIn} onClose={onClose} />
         </div>
       </div>
     );
@@ -921,6 +891,7 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
             </div>
           )}
           {timeZoneNote && <p className="mt-2 text-xs text-blue-700 bg-blue-50 rounded-lg px-3 py-2">{timeZoneNote}</p>}
+          <HostNote note={booking?.note} host={booking?.hostName} isRTL={isRTL} />
         </div>
 
         <div className="p-6 space-y-5">

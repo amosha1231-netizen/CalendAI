@@ -44,6 +44,8 @@ const bookingSchema = new mongoose.Schema({
   hostId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
   hostName: { type: String, default: 'Host' },
   subject: { type: String, default: 'Meeting' },
+  // A line from the host to the friend ("I prefer Sunday at 6"), shown on the link.
+  note: { type: String, default: '' },
   meetingType: String,
   duration: { type: Number, required: true, min: 1, max: 1440 },
   day: { type: String, required: true },

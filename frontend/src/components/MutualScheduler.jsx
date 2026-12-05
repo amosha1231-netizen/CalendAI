@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect, useRef, useMemo } from "react";
-import { Calendar, Clock, Loader2, X, Check, Mail, AlertCircle, Users, Sparkles, Phone, Send, Copy, MessageCircle, ShieldCheck, ArrowRight, UserCheck } from "lucide-react";
+import { Calendar, Clock, Loader2, X, Check, Mail, AlertCircle, Users, Sparkles, Phone, Send, Copy, MessageCircle, ShieldCheck, ArrowRight, ArrowLeft, UserCheck } from "lucide-react";
 import safeStorage from "../utils/safeStorage";
 import { detectContact } from "../utils/contactDetect";
 import { motzashStartMinutes, motzashStartClock } from "../utils/shabbatHelper";
@@ -17,36 +17,39 @@ const DAY_SHORT_HE = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'מוצ״�
 const DAY_SHORT_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat night'];
 
 const PICK_DAYS = 14;          // how far ahead the host can offer times
-const DAY_START_MIN = 8 * 60;  // first start time offered
-const DAY_END_MIN = 22 * 60;   // meetings must end by then
-const MOTZASH_END_MIN = 23 * 60; // Saturday night runs a bit later
+const DAY_START_MIN = 6 * 60;  // first start time shown by default (night hours open on request)
+const DAY_END_MIN = 24 * 60;   // meetings must end by midnight
+const MOTZASH_END_MIN = 24 * 60;
 
 /**
  * The window of start times offered on a day. Saturday only opens at motzei
  * Shabbat (havdalah where the user is), rounded up to the next half hour.
  */
-function dayWindowFor(date) {
+function dayWindowFor(date, night = false) {
   if (date && date.getDay() === 6) {
     const from = Math.ceil(motzashStartMinutes(date) / STEP_MIN) * STEP_MIN;
-    return { start: Math.max(DAY_START_MIN, from), end: MOTZASH_END_MIN };
+    return { start: Math.max(night ? 0 : DAY_START_MIN, from), end: MOTZASH_END_MIN };
   }
-  return { start: DAY_START_MIN, end: DAY_END_MIN };
+  return { start: night ? 0 : DAY_START_MIN, end: DAY_END_MIN };
 }
+// Anything from midnight on is allowed (a typed time, or after "show night hours");
+// only Saturday still waits for motzei Shabbat.
+const dayBoundsFor = (date) => dayWindowFor(date, true);
 const STEP_MIN = 30;
 const MAX_SLOTS = 30;          // matches the server's cap
 const MAX_GROUP = 10;          // friends besides the host (server allows up to 20)
 const LONG_PRESS_MS = 350;     // hold this long, then drag to pick several times
 // Quick picks for a whole part of the day: [label he, label en, from, to] in minutes.
 const DAY_PARTS = [
-  ['בוקר', 'Morning', 8 * 60, 12 * 60],
+  ['בוקר', 'Morning', 6 * 60, 12 * 60],
   ['צהריים', 'Afternoon', 12 * 60, 16 * 60],
-  ['ערב', 'Evening', 16 * 60, 22 * 60]
+  ['ערב', 'Evening', 16 * 60, 24 * 60]
 ];
 
 // The short message sent on WhatsApp / SMS / email. Lists the times only when
 // there are a few; otherwise sums them up, so the friend opens the link (which
 // also stays up to date when a time is no longer free).
-export function buildShareMessage({ lang, picked, link, title, duration, groupSize = 1 }) {
+export function buildShareMessage({ lang, picked, link, title, duration, groupSize = 1, note = '' }) {
   if (!link) return '';
   const he = lang === 'he';
   const dayOf = (iso) => {
@@ -66,14 +69,15 @@ export function buildShareMessage({ lang, picked, link, title, duration, groupSi
       ? `הצעתי ${n} זמנים בין ${dayOf(dates[0])} ל${dayOf(dates[dates.length - 1])}.`
       : `I offered ${n} times between ${dayOf(dates[0])} and ${dayOf(dates[dates.length - 1])}.`;
   }
+  const noteLine = note && note.trim() ? `\n📝 ${note.trim()}` : '';
   if (groupSize > 1) {
     return he
-      ? `היי לכולם! 👋 בואו נקבע ${title} (${duration} דק׳).\n${times}\nכל אחד מסמן מה מתאים לו, ונקבע את הזמן שמתאים לכולם 👇\n${link}`
-      : `Hi all! 👋 Let's set up ${title} (${duration} min).\n${times}\nEveryone marks what works, and we'll book the time that suits all of us 👇\n${link}`;
+      ? `היי לכולם! 👋 בואו נקבע ${title} (${duration} דק׳).\n${times}${noteLine}\nכל אחד מסמן מה מתאים לו, ונקבע את הזמן שמתאים לכולם 👇\n${link}`
+      : `Hi all! 👋 Let's set up ${title} (${duration} min).\n${times}${noteLine}\nEveryone marks what works, and we'll book the time that suits all of us 👇\n${link}`;
   }
   return he
-    ? `היי! 👋 בוא/י נקבע ${title} (${duration} דק׳).\n${times}\nבחר/י מה שנוח לך 👇\n${link}`
-    : `Hi! 👋 Let's set up ${title} (${duration} min).\n${times}\nPick what suits you 👇\n${link}`;
+    ? `היי! 👋 בוא/י נקבע ${title} (${duration} דק׳).\n${times}${noteLine}\nבחר/י מה שנוח לך 👇\n${link}`
+    : `Hi! 👋 Let's set up ${title} (${duration} min).\n${times}${noteLine}\nPick what suits you 👇\n${link}`;
 }
 
 function authHeaders() {
@@ -173,6 +177,9 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
   const [shareLink, setShareLink] = useState("");
+  const [shareBookingId, setShareBookingId] = useState("");
+  const [hostNote, setHostNote] = useState("");
+  const [sizeError, setSizeError] = useState("");
   const [copied, setCopied] = useState(false);
 
   // ── Requests from friends who want to compare calendars with me ──
@@ -293,13 +300,18 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
   const nowMin = (() => { const n = new Date(); return n.getHours() * 60 + n.getMinutes(); })();
   const isToday = activeDay && isoOf(activeDay) === isoOf(new Date());
 
-  const activeWindow = dayWindowFor(activeDay);
+  const [showNight, setShowNight] = useState(false);
+  const activeWindow = dayWindowFor(activeDay, showNight);
   const isMotzash = !!activeDay && activeDay.getDay() === 6;
   const startTimes = useMemo(() => {
     const out = [];
     for (let s = activeWindow.start; s + duration <= activeWindow.end; s += STEP_MIN) out.push(s);
     return out;
   }, [duration, activeWindow.start, activeWindow.end]);
+
+  // A time typed by hand (any minute, any hour of the day).
+  const [manualTime, setManualTime] = useState("");
+  const [manualError, setManualError] = useState("");
 
   const slotState = (start) => {
     if (isToday && start <= nowMin) return { disabled: true, reason: 'past' };
@@ -439,13 +451,32 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
     partStarts(from, to).forEach(s => setPick(activeDayIso, s, on));
   };
 
+  const addManualTime = () => {
+    setManualError("");
+    const m = /^(\d{1,2}):(\d{2})$/.exec(manualTime.trim());
+    if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) { setManualError(L('כתוב/י שעה כמו 18:15', 'Type a time like 18:15')); return; }
+    const start = Number(m[1]) * 60 + Number(m[2]);
+    const win = dayBoundsFor(activeDay);
+    if (start < win.start) { setManualError(L('בשבת אפשר להציע מצאת השבת בלבד', 'On Saturday only after Shabbat ends')); return; }
+    if (start + duration > win.end) { setManualError(L('הפגישה חייבת להסתיים עד חצות', 'The meeting must end by midnight')); return; }
+    if (isToday && start <= nowMin) { setManualError(L('השעה הזאת כבר עברה', 'That time has passed')); return; }
+    const clash = busy.find(([bs, be]) => start < be && start + duration > bs);
+    if (clash && !showBusy) { setManualError(L(`השעה תפוסה ביומן שלך${clash[2] ? ` (${clash[2]})` : ''}. סמן/י "אפשר לבחור גם זמן תפוס" כדי להוסיף אותה.`, `That time is busy in your calendar${clash[2] ? ` (${clash[2]})` : ''}. Tick "Let me pick busy times" to add it.`)); return; }
+    if (isPicked(activeDayIso, start)) { setManualError(L('כבר בחרת את השעה הזאת', 'You already picked that time')); return; }
+    if (picked.length >= MAX_SLOTS) { setManualError(L('אפשר להציע עד 30 זמנים', 'You can offer up to 30 times')); return; }
+    setCreateError("");
+    setConfirmBusy(false);
+    setPick(activeDayIso, start, true);
+    setManualTime("");
+  };
+
   // Changing the duration can make picked times overlap the host's events; drop those.
   useEffect(() => {
     setPicked(prev => prev.filter(p => {
       const [y, m, d] = p.date.split('-').map(Number);
       const date = new Date(y, m - 1, d);
       const end = p.start + duration;
-      const win = dayWindowFor(date);
+      const win = dayBoundsFor(date);
       if (p.start < win.start || end > win.end) return false;
       return showBusy || !busyFor(date).some(([bs, be]) => p.start < be && end > bs);
     }));
@@ -463,8 +494,8 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
   const meetingTitle = subject.trim() || L('פגישה', 'Meeting');
 
   const shareMessage = useMemo(
-    () => buildShareMessage({ lang, picked, link: shareLink, title: meetingTitle, duration, groupSize }),
-    [shareLink, picked, lang, meetingTitle, duration, groupSize]
+    () => buildShareMessage({ lang, picked, link: shareLink, title: meetingTitle, duration, groupSize, note: hostNote }),
+    [shareLink, picked, lang, meetingTitle, duration, groupSize, hostNote]
   );
 
   const handleCreateLink = async (busyOk = false) => {
@@ -485,6 +516,7 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
           slots: picked.map(p => ({ date: p.date, hour: Math.floor(p.start / 60), minute: p.start % 60, ...(isBusyPick(p) ? { busy: true } : {}) })),
           locationId,
           groupSize,
+          note: hostNote.trim() || undefined,
           addMeet: wantsMeet,
           inviteeContact: contact.type ? contactInput.trim() : undefined
         })
@@ -492,12 +524,44 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || L('לא הצלחנו ליצור קישור.', 'Could not create the link.'));
       setShareLink(data.link);
+      setShareBookingId(data.bookingId || '');
+      setSizeError("");
       setStep('share');
     } catch (err) {
       setCreateError(err.message);
     } finally {
       setCreating(false);
     }
+  };
+
+  // Change how many people the link is for, on the share screen (no starting over).
+  const changeGroupSize = async (next) => {
+    const size = Math.max(1, Math.min(MAX_GROUP, next));
+    if (size === groupSize || !shareBookingId) return;
+    setSizeError("");
+    try {
+      const res = await fetch(`${API_BASE}/api/booking-links/${shareBookingId}/group-size`, {
+        method: "POST", headers: authHeaders(), credentials: "include", body: JSON.stringify({ groupSize: size })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || L('לא הצלחנו לשנות', 'Could not change it'));
+      setGroupSize(size);
+    } catch (err) {
+      setSizeError(err.message);
+    }
+  };
+
+  // Back to the time picker: the link already made is closed (the times may change),
+  // and everything picked so far stays.
+  const backToPick = async () => {
+    const id = shareBookingId;
+    setShareLink("");
+    setShareBookingId("");
+    setStep('pick');
+    if (!id) return;
+    try {
+      await fetch(`${API_BASE}/api/booking-links/${id}/cancel`, { method: "POST", headers: authHeaders(), credentials: "include" });
+    } catch { /* an unused link left open is harmless: it drops off when its times pass */ }
   };
 
   const openExternal = (url) => {
@@ -665,12 +729,17 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
 
   // ===================== Render =====================
   const title = t.mutualTitle || L('תיאום פגישה עם חבר', 'Meet a friend');
-  const shell = (children, { onBack, icon, heading, sub, backDisabled } = {}) => (
+  const shell = (children, { onBack, backArrow, icon, heading, sub, backDisabled } = {}) => (
     <div className="booking-container" dir={isRTL ? 'rtl' : 'ltr'} role="dialog" aria-modal="true" aria-label={title}>
       <div className="booking-header">
         <button onClick={onBack || onClose} className="booking-close-btn" disabled={backDisabled} aria-label={L('סגור', 'Close')}>
           <X className="w-5 h-5" />
         </button>
+        {backArrow && (
+          <button onClick={backArrow} className="booking-close-btn" disabled={backDisabled} aria-label={L('חזרה', 'Back')}>
+            {isRTL ? <ArrowRight className="w-5 h-5" /> : <ArrowLeft className="w-5 h-5" />}
+          </button>
+        )}
         <div className="booking-header-content">
           {icon || <Users className="w-6 h-6 text-blue-600" />}
           <div>
@@ -919,6 +988,31 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
               {L('אפשר לבחור גם זמן תפוס', 'Let me pick busy times')}
             </label>
           </div>
+
+          <div className="mb-3">
+            <button type="button" onClick={() => setShowNight(v => !v)} aria-pressed={showNight}
+              className="text-[11px] font-semibold text-blue-700 underline underline-offset-2">
+              {showNight ? L('הסתר שעות הלילה (00:00–06:00)', 'Hide night hours (00:00–06:00)') : L('הצג גם שעות הלילה (00:00–06:00)', 'Show night hours too (00:00–06:00)')}
+            </button>
+          </div>
+
+          <div className="mb-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <label className="block text-xs font-semibold text-slate-600 mb-1.5" htmlFor="manual-time">{L('שעה אחרת, ביום שנבחר', 'Another time, on the chosen day')}</label>
+            <div className="flex gap-2" dir="ltr">
+              <input id="manual-time" type="time" step="300" value={manualTime} onChange={e => { setManualTime(e.target.value); setManualError(""); }}
+                className="flex-1 min-w-0 px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800" />
+              <button type="button" onClick={addManualTime} disabled={!manualTime}
+                className="shrink-0 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold disabled:opacity-40">{L('הוסף', 'Add')}</button>
+            </div>
+            {manualError && <p className="text-xs text-red-600 mt-1.5">{manualError}</p>}
+          </div>
+
+          <div className="mb-3">
+            <label className="block text-xs font-semibold text-slate-600 mb-1.5" htmlFor="host-note">{L('הערה לחבר (לא חובה)', 'Note for your friend (optional)')}</label>
+            <textarea id="host-note" value={hostNote} onChange={e => setHostNote(e.target.value.slice(0, 300))} rows={2}
+              placeholder={L('למשל: עדיפות לראשון בשש', 'e.g. I prefer Sunday at six')}
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 resize-none" dir={isRTL ? 'rtl' : 'ltr'} />
+          </div>
         </div>
 
         {picked.length > 0 && (
@@ -967,7 +1061,7 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
           </button>
         </div>
       </>,
-      { onBack: () => setStep('start'), backDisabled: creating, heading: L('מתי נוח לך?', 'When suits you?'), sub: `${meetingTitle} · ${duration} ${L('דק׳', 'min')}`, icon: <Calendar className="w-6 h-6 text-blue-600" /> }
+      { backArrow: () => setStep('start'), backDisabled: creating, heading: L('מתי נוח לך?', 'When suits you?'), sub: `${meetingTitle} · ${duration} ${L('דק׳', 'min')}`, icon: <Calendar className="w-6 h-6 text-blue-600" /> }
     );
   }
 
@@ -1013,13 +1107,23 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
           </button>
         </div>
 
-        {groupSize <= 1 && (
-          <div className="mx-4 mb-2 rounded-xl bg-amber-50 border border-amber-100 p-3 text-xs text-amber-900 flex gap-2">
-            <Users className="w-4 h-4 shrink-0" />
-            <span>{L('הקישור הזה לאדם אחד: הראשון שבוחר זמן סוגר אותו. שולח/ת לקבוצה? חזור/י להתחלה ובחר/י כמה אנשים.',
-              'This link is for one person: the first to pick a time closes it. Sending to a group? Go back and set how many people.')}</span>
+        <div className="mx-4 mb-2 rounded-xl bg-amber-50 border border-amber-100 p-3 text-xs text-amber-900" data-testid="share-group-size">
+          <div className="flex items-center justify-between gap-3">
+            <span className="flex gap-2 items-start"><Users className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{groupSize <= 1
+                ? L('הקישור הזה לאדם אחד: הראשון שבוחר זמן סוגר אותו. שולח/ת לכמה אנשים? שנה/י כאן.', 'This link is for one person: the first to pick a time closes it. Sending to several people? Change it here.')
+                : L(`הקישור הזה ל‑${groupSize} אנשים: הפגישה תיקבע כשכולם יענו.`, `This link is for ${groupSize} people: the meeting is set once everyone answers.`)}</span>
+            </span>
+            <span className="flex items-center gap-1.5 shrink-0" dir="ltr">
+              <button type="button" onClick={() => changeGroupSize(groupSize - 1)} disabled={groupSize <= 1} aria-label={L('פחות', 'Fewer')}
+                className="w-8 h-8 rounded-full border border-amber-200 bg-white text-lg font-bold text-slate-700 disabled:opacity-40">−</button>
+              <span className="min-w-[1.5rem] text-center text-base font-bold text-slate-800" aria-live="polite">{groupSize}</span>
+              <button type="button" onClick={() => changeGroupSize(groupSize + 1)} disabled={groupSize >= MAX_GROUP} aria-label={L('יותר', 'More')}
+                className="w-8 h-8 rounded-full border border-amber-200 bg-white text-lg font-bold text-slate-700 disabled:opacity-40">+</button>
+            </span>
           </div>
-        )}
+          {sizeError && <p className="text-red-600 mt-1.5">{sizeError}</p>}
+        </div>
         <div className="mx-4 mb-4 rounded-xl bg-emerald-50 border border-emerald-100 p-3 text-xs text-emerald-800 flex gap-2">
           <Sparkles className="w-4 h-4 shrink-0" />
           <span>{groupSize > 1
@@ -1035,7 +1139,7 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
           <button onClick={onClose} className="booking-success-close-btn">{t.bookingClose || L('סיום', 'Done')}</button>
         </div>
       </>,
-      { onBack: () => setStep('pick'), heading: L('שלח לחבר', 'Send to your friend'), icon: <Send className="w-6 h-6 text-blue-600" /> }
+      { backArrow: backToPick, heading: L('שלח לחבר', 'Send to your friend'), icon: <Send className="w-6 h-6 text-blue-600" /> }
     );
   }
 
