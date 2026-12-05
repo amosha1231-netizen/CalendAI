@@ -817,15 +817,33 @@ function getUserSchedule(userId) {
 // ──────────────────────────────────────────────
 // Helper: Save schedule to MongoDB for logged-in users
 // ──────────────────────────────────────────────
-async function saveScheduleToMongo(userId, schedule) {
+// Edits, moves and deletions also reach the Google Calendar copies of the
+// events (services/googleEventSync.js). Pass { syncGoogle: false } where the
+// save must not touch Google (clearing the schedule, storing new Google ids).
+async function saveScheduleToMongo(userId, schedule, { syncGoogle = true } = {}) {
   if (!mongoose.Types.ObjectId.isValid(userId)) return;
+  let previous = null;
+  if (syncGoogle) {
+    try {
+      previous = await User.findById(userId).select('schedule googleAccessToken').lean();
+      if (previous && previous.schedule) carryOverIds(previous.schedule, schedule, 'googleEventId');
+    } catch (err) {
+      console.error('[GCal sync] could not read the previous schedule:', err.message);
+      previous = null;
+    }
+  }
   const result = await User.updateOne({ _id: userId }, { $set: { schedule }, $inc: { scheduleRevision: 1 } });
   if (!result.matchedCount) throw new Error('Could not save schedule: user not found.');
+  if (previous && previous.googleAccessToken && previous.schedule) {
+    googleEventSync.syncScheduleChange(userId, previous.schedule, JSON.parse(JSON.stringify(schedule)), { timeZone: getCurrentRequestTimeZone() });
+  }
 }
 
 // ──────────────────────────────────────────────
 // Shabbat Service (accurate astronomical calculation)
 // ──────────────────────────────────────────────
+const googleEventSync = require('./services/googleEventSync');
+const { carryOverIds } = require('./services/scheduleSyncDiff');
 const shabbatService = require('./services/shabbatService');
 
 /**
@@ -2597,6 +2615,14 @@ async function commitParsedEvents(req, userId, schedule, parsedEvents, { text, t
   const googleSyncResults = await Promise.allSettled(
     addedEvents.map(ev => syncEventToGoogleCalendar(userId, ev, locationId))
   );
+  // The sync put each Google id on its event (googleEventId): save them, so a
+  // later edit or delete in CalendAI reaches Google too.
+  if (mongoose.Types.ObjectId.isValid(userId) && googleSyncResults.some(r => r.status === 'fulfilled' && r.value.success && r.value.eventId)) {
+    syncTodayWithCurrentDay(schedule);
+    saveSchedulesNow();
+    await saveScheduleToMongo(userId, schedule, { syncGoogle: false }).catch(err =>
+      console.error('[GCal sync] could not store Google ids:', err.message));
+  }
   const googleSyncSuccessCount = googleSyncResults.filter(r => r.status === 'fulfilled' && r.value.success).length;
   const googleSyncFailedCount = googleSyncResults.filter(r => r.status === 'fulfilled' && !r.value.success).length;
 
@@ -3276,6 +3302,14 @@ async function runQuickAdd(userId, userData, text, source = 'quick-add') {
   const googleSyncResults = await Promise.allSettled(
     addedEvents.map(ev => syncEventToGoogleCalendar(userId, ev, DEFAULT_LOCATION_ID))
   );
+  // The sync put each Google id on its event (googleEventId): save them, so a
+  // later edit or delete in CalendAI reaches Google too.
+  if (mongoose.Types.ObjectId.isValid(userId) && googleSyncResults.some(r => r.status === 'fulfilled' && r.value.success && r.value.eventId)) {
+    syncTodayWithCurrentDay(schedule);
+    saveSchedulesNow();
+    await saveScheduleToMongo(userId, schedule, { syncGoogle: false }).catch(err =>
+      console.error('[GCal sync] could not store Google ids:', err.message));
+  }
   const googleSyncSuccessCount = googleSyncResults.filter(r => r.status === 'fulfilled' && r.value.success).length;
   const googleSyncFailedCount = googleSyncResults.filter(r => r.status === 'fulfilled' && !r.value.success).length;
 
@@ -3664,6 +3698,9 @@ async function syncEventToGoogleCalendar(userId, event, locationId, timeZoneOver
     });
 
     const gcalEventId = gcalEvent.id || null;
+    // Remembered on the CalendAI event, so later edits, moves and deletions
+    // reach this Google event too (services/googleEventSync.js).
+    if (gcalEventId) event.googleEventId = gcalEventId;
     return { success: true, eventId: gcalEventId, meetLink };
   } catch (error) {
     // Log but never crash - event is already saved locally
@@ -4281,7 +4318,8 @@ app.delete('/api/schedule/clear', async (req, res) => {
   
   // Save to MongoDB for logged-in users
   if (mongoose.Types.ObjectId.isValid(userId)) {
-    await saveScheduleToMongo(userId, getDefaultSchedule());
+    // Clearing CalendAI never empties the user's Google calendar.
+    await saveScheduleToMongo(userId, getDefaultSchedule(), { syncGoogle: false });
   }
   
   res.json({ ok: true, message: 'Schedule cleared.' });
