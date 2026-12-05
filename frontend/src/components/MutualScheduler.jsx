@@ -240,6 +240,46 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
   }, []);
   useEffect(() => { loadRequests(); }, [loadRequests]);
 
+  // My links where the friend marked several times: I choose one.
+  const [awaitingChoice, setAwaitingChoice] = useState([]);
+  const [choosing, setChoosing] = useState(null); // `${bookingId}:${index}` while booking
+  const [chooseError, setChooseError] = useState("");
+  const [chosenNotice, setChosenNotice] = useState("");
+  const loadAwaitingChoice = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/booking-links/awaiting-choice`, { headers: authHeaders(), credentials: "include" });
+      if (!res.ok) return;
+      const data = await res.json();
+      setAwaitingChoice(Array.isArray(data.items) ? data.items : []);
+    } catch {
+      // not signed in / offline: nothing to show
+    }
+  }, []);
+  useEffect(() => { loadAwaitingChoice(); }, [loadAwaitingChoice]);
+  const chooseTime = async (item, time) => {
+    if (choosing) return;
+    setChoosing(`${item.bookingId}:${time.index}`);
+    setChooseError("");
+    try {
+      const res = await fetch(`${API_BASE}/api/booking-links/${item.bookingId}/choose`, {
+        method: "POST",
+        headers: authHeaders(),
+        credentials: "include",
+        body: JSON.stringify({ slotIndex: time.index })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || L('לא הצלחנו לקבוע את הזמן', 'Could not book this time'));
+      setChosenNotice(L(`נקבע: ${item.subject} עם ${item.guestName}, ${formatPicked({ date: time.date, start: time.hour * 60 + time.minute })}`,
+        `Booked: ${item.subject} with ${item.guestName}, ${formatPicked({ date: time.date, start: time.hour * 60 + time.minute })}`));
+      if (onMeetingConfirmed) onMeetingConfirmed();
+    } catch (err) {
+      setChooseError(err.message);
+    } finally {
+      setChoosing(null);
+      loadAwaitingChoice();
+    }
+  };
+
   const answerRequest = async (sid, approve) => {
     setAnswering(sid);
     try {
@@ -679,6 +719,36 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
 
     return shell(
       <>
+        {chosenNotice && (
+          <div className="mx-4 mb-2 rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-800 flex items-center gap-1.5">
+            <Check className="w-4 h-4 shrink-0" /><span>{chosenNotice}</span>
+          </div>
+        )}
+        {awaitingChoice.length > 0 && (
+          <div className="mx-4 mb-2 space-y-2">
+            {awaitingChoice.map(item => (
+              <div key={item.bookingId} className="rounded-xl border border-blue-200 bg-blue-50 p-3">
+                <p className="text-sm font-semibold text-blue-900">
+                  {L(`${item.guestName} סימן/ה ${item.times.length} זמנים ל"${item.subject}". בחר/י אחד:`, `${item.guestName} marked ${item.times.length} times for "${item.subject}". Choose one:`)}
+                </p>
+                {item.times.length === 0 ? (
+                  <p className="text-xs text-blue-700 mt-1">{L('כל הזמנים שסומנו כבר עברו או נתפסו ביומן שלך. שלח/י זמנים חדשים.', 'All the marked times have passed or are now busy. Send new times.')}</p>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5 mt-2">
+                    {item.times.map(time => (
+                      <button key={time.index} type="button" onClick={() => chooseTime(item, time)} disabled={!!choosing}
+                        className="inline-flex items-center gap-1 rounded-full bg-white border border-blue-300 px-3 py-1.5 text-xs font-semibold text-blue-800 disabled:opacity-60">
+                        {choosing === `${item.bookingId}:${time.index}` && <Loader2 className="w-3 h-3 animate-spin" />}
+                        {formatPicked({ date: time.date, start: time.hour * 60 + time.minute })}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+            {chooseError && <p className="text-xs text-red-600">{chooseError}</p>}
+          </div>
+        )}
         {requests.length > 0 && (
           <div className="mx-4 mb-2 space-y-2">
             {requests.map(r => (
@@ -778,7 +848,7 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
           <p className="text-xs text-slate-500 text-center mt-2">
             {groupSize > 1
               ? L('כשכולם יענו, נקבע את הזמן שמתאים לכולם ותקבלו את פרטי הפגישה.', 'Once everyone answers, we book the time that suits all and you all get the details.')
-              : L('החבר יבחר אחד מהם, ושניכם תקבלו את פרטי הפגישה.', 'Your friend picks one and you both get the meeting details.')}
+              : L('החבר יבחר זמן אחד (ייקבע מיד) או יסמן כמה, ואז תבחר/י ביניהם כאן.', 'Your friend picks one time (booked right away) or marks several, and you choose among them here.')}
           </p>
         </div>
 
@@ -960,6 +1030,13 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
           </button>
         </div>
 
+        {groupSize <= 1 && (
+          <div className="mx-4 mb-2 rounded-xl bg-amber-50 border border-amber-100 p-3 text-xs text-amber-900 flex gap-2">
+            <Users className="w-4 h-4 shrink-0" />
+            <span>{L('הקישור הזה לאדם אחד: הראשון שבוחר זמן סוגר אותו. שולח/ת לקבוצה? חזור/י להתחלה ובחר/י כמה אנשים.',
+              'This link is for one person: the first to pick a time closes it. Sending to a group? Go back and set how many people.')}</span>
+          </div>
+        )}
         <div className="mx-4 mb-4 rounded-xl bg-emerald-50 border border-emerald-100 p-3 text-xs text-emerald-800 flex gap-2">
           <Sparkles className="w-4 h-4 shrink-0" />
           <span>{groupSize > 1

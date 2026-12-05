@@ -4483,6 +4483,75 @@ app.post('/api/booking/create-link', async (req, res) => {
 });
 
 /**
+ * GET /api/booking-links/awaiting-choice
+ * The host's one-on-one links where the friend marked several times and the
+ * host still has to choose one. Only times still open are listed.
+ */
+app.get('/api/booking-links/awaiting-choice', async (req, res) => {
+  try {
+    const hostId = getAuthenticatedUserId(req);
+    if (!hostId || !mongoose.Types.ObjectId.isValid(hostId)) return res.status(401).json({ error: 'Sign in first.' });
+    const bookings = await Booking.find({ hostId, status: 'active', isLocked: { $ne: true }, groupSize: { $lte: 1 }, 'responses.0': { $exists: true } })
+      .sort({ updatedAt: -1 }).limit(20).lean();
+    const host = bookings.length ? await User.findById(hostId).select('schedule').lean().catch(() => null) : null;
+    const items = bookings.map(b => {
+      const answer = b.responses[0];
+      const marked = new Set((answer.slotIndexes || []).map(Number));
+      const times = openSlots(b, { schedule: host && host.schedule })
+        .filter(s => marked.has(s.index))
+        .map(s => ({ index: s.index, date: s.date || b.date || null, hour: s.hour, minute: s.minute }));
+      return { bookingId: b.bookingId, subject: b.subject, duration: b.duration, guestName: answer.name, times };
+    });
+    res.json({ ok: true, items });
+  } catch (err) {
+    console.error('Awaiting-choice error:', err);
+    res.status(500).json({ error: 'Failed to load answers.' });
+  }
+});
+
+/**
+ * POST /api/booking-links/:id/choose
+ * The host picks one of the times their friend marked; it is booked like a
+ * normal confirm (calendar, Google invite to the friend's email, Meet link).
+ */
+app.post('/api/booking-links/:id/choose', async (req, res) => {
+  let claimed = false;
+  const state = {};
+  try {
+    const { id } = req.params;
+    const hostId = getAuthenticatedUserId(req);
+    if (!hostId || !mongoose.Types.ObjectId.isValid(hostId)) return res.status(401).json({ error: 'Sign in first.' });
+    const slotIndex = Number(req.body && req.body.slotIndex);
+    const booking = await Booking.findOne({ bookingId: id }).lean();
+    if (!booking || String(booking.hostId) !== String(hostId)) return res.status(404).json({ error: 'Booking not found.' });
+    if (booking.status !== 'active') return res.status(409).json({ error: 'This meeting is already set.' });
+    const answer = normalizeGroupSize(booking.groupSize) <= 1 && Array.isArray(booking.responses) ? booking.responses[0] : null;
+    if (!answer) return res.status(400).json({ error: 'Nobody answered this link yet.' });
+    if (!Number.isInteger(slotIndex) || !(answer.slotIndexes || []).map(Number).includes(slotIndex)) {
+      return res.status(400).json({ error: 'Pick one of the times your friend marked.' });
+    }
+    const claimedBooking = await Booking.findOneAndUpdate(
+      { bookingId: id, status: 'active' },
+      { $set: { status: 'processing' } },
+      { new: true }
+    ).lean();
+    if (!claimedBooking) return res.status(409).json({ error: 'This booking has already been claimed.' });
+    claimed = true;
+    const result = await finalizeClaimedBooking(id, claimedBooking, slotIndex, {
+      name: answer.name,
+      email: answer.email || '',
+      phone: answer.phone || '',
+      notes: answer.notes || ''
+    }, state);
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    console.error('Host choose time error:', err);
+    await rollbackClaimedBooking(req.params.id, state, claimed);
+    res.status(err.status || 500).json({ error: err.message || 'Failed to book this time.' });
+  }
+});
+
+/**
  * GET /api/booking/:id
  * Returns the booking data for a given dynamic booking ID.
  * Used by the guest view. Supports two modes:
@@ -4497,7 +4566,15 @@ app.get('/api/booking/:id', async (req, res) => {
       return res.status(404).json({ error: 'Booking not found.' });
     }
     if (booking.status !== 'active') {
-      return res.status(410).json({ error: booking.status === 'processing' ? 'This booking is being confirmed.' : 'This booking link has expired.' });
+      // Say why, so the friend isn't left at a dead end: a one-on-one link
+      // closes once someone picked a time (e.g. the first person in a group chat).
+      return res.status(410).json({
+        error: booking.status === 'processing' ? 'This booking is being confirmed.' : 'This meeting was already set.',
+        code: booking.status === 'processing' ? 'processing' : 'already-booked',
+        hostName: booking.hostName || null,
+        subject: booking.subject || null,
+        groupSize: normalizeGroupSize(booking.groupSize)
+      });
     }
 
     // Only times still open: not past, not clashing with something the host
@@ -4508,9 +4585,13 @@ app.get('/api/booking/:id', async (req, res) => {
     const group = normalizeGroupSize(booking.groupSize) > 1
       ? { ...groupStatus(booking, { schedule: host && host.schedule }), names: (booking.responses || []).map(r => r.name) }
       : null;
+    // One-on-one link where the friend marked several times: the host picks one.
+    const firstAnswer = normalizeGroupSize(booking.groupSize) <= 1 && Array.isArray(booking.responses) ? booking.responses[0] : null;
+    const pendingHost = firstAnswer ? { count: (firstAnswer.slotIndexes || []).length } : null;
 
     res.json({
       ok: true,
+      pendingHost,
       booking: {
         id: booking.bookingId,
         hostName: booking.hostName,
@@ -4758,14 +4839,19 @@ app.post('/api/booking/:id/respond', async (req, res) => {
     const rawIndexes = Array.isArray(req.body.slotIndexes) ? req.body.slotIndexes : [];
     const booking = await Booking.findOne({ bookingId: id }).lean();
     if (!booking) return res.status(404).json({ error: 'Booking not found.' });
-    if (normalizeGroupSize(booking.groupSize) <= 1) return res.status(400).json({ error: 'This link books one time: use confirm.' });
+    if (booking.isLocked) return res.status(400).json({ error: 'This link books one time: use confirm.' });
     if (booking.status !== 'active') return res.status(409).json({ error: 'This meeting is already set.' });
     const slotIndexes = [...new Set(rawIndexes.map(Number))]
       .filter(i => Number.isInteger(i) && i >= 0 && i < booking.slots.length);
     if (!slotIndexes.length) return res.status(400).json({ error: 'Pick at least one time.' });
+    const oneOnOne = normalizeGroupSize(booking.groupSize) <= 1;
+    if (oneOnOne && slotIndexes.length < 2) return res.status(400).json({ error: 'For one time, use confirm.' });
 
     const key = responderKey(guest);
-    const response = { key, name: guest.name, email: guest.email, phone: guest.phone, slotIndexes, at: new Date() };
+    const response = {
+      key, name: guest.name, email: guest.email, phone: guest.phone, slotIndexes, at: new Date(),
+      ...(oneOnOne && typeof req.body.guestNotes === 'string' ? { notes: req.body.guestNotes.slice(0, 1000) } : {})
+    };
     const already = (booking.responses || []).some(r => r.key === key);
     const groupSize = normalizeGroupSize(booking.groupSize);
     const saved = already
@@ -4780,7 +4866,18 @@ app.post('/api/booking/:id/respond', async (req, res) => {
           { $push: { responses: response } },
           { new: true }
         ).lean();
-    if (!saved) return res.status(409).json({ error: 'Everyone in the group already answered.' });
+    if (!saved) return res.status(409).json({ error: oneOnOne ? 'Someone already answered this link.' : 'Everyone in the group already answered.' });
+
+    if (oneOnOne) {
+      // The friend marked several times: the host chooses one in the app.
+      notifyUser(saved.hostId.toString(), {
+        title: `🗓️ ${guest.name} marked ${slotIndexes.length} times`,
+        body: `${saved.subject}: choose the one that suits you best`,
+        url: '/?mutual=1',
+        tag: `booking-${id}`
+      });
+      return res.json({ ok: true, state: 'host-picks', count: slotIndexes.length });
+    }
 
     const host = await User.findById(saved.hostId).select('schedule').lean();
     const status = groupStatus(saved, { schedule: host && host.schedule });

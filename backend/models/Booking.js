@@ -21,6 +21,7 @@ const bookingResponseSchema = new mongoose.Schema({
   email: String,
   phone: String,
   slotIndexes: { type: [Number], default: [] },
+  notes: String, // one-on-one links: the friend's note, kept for when the host chooses
   at: { type: Date, default: Date.now }
 }, { _id: false });
 
