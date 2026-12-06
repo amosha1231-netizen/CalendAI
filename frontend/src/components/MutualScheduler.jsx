@@ -551,17 +551,12 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
     }
   };
 
-  // Back to the time picker: the link already made is closed (the times may change),
-  // and everything picked so far stays.
-  const backToPick = async () => {
-    const id = shareBookingId;
+  // Back to the time picker. The link already made stays open (it may already be
+  // sent to a friend); the host can close it on purpose from "open meetings".
+  const backToPick = () => {
     setShareLink("");
     setShareBookingId("");
     setStep('pick');
-    if (!id) return;
-    try {
-      await fetch(`${API_BASE}/api/booking-links/${id}/cancel`, { method: "POST", headers: authHeaders(), credentials: "include" });
-    } catch { /* an unused link left open is harmless: it drops off when its times pass */ }
   };
 
   const openExternal = (url) => {
