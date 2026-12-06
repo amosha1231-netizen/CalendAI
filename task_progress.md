@@ -117,6 +117,37 @@ round is one `git log`/`git show` away if it's ever needed.
 
 ## Latest run notes
 
+### Round 148 (2026-12-06): fast verify-only check, no drift
+
+Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
+(frontend): clean. `node --test` (backend): 321 tests, 305 pass, 16 fail —
+confirmed by exact test name to be the same documented `mongodb-memory-server`
+set as every round since 129 (credit concurrency x4, mutual session
+claim/cancel races x6, provider booking claim/cancel races x3, owner-refill
+tests x3); no `accountRoutes.test.js` whole-file flake this run. `node
+--check` on all 9 in-scope backend non-JSX files plus `server.js`/
+`aiService.js`: clean. Confirmed the 5 original scope items are still
+present in the code (`setInputText("")` in `frontend/src/App.jsx`; `multer`
++ `parseImageWithVision` + `/api/parse-image` in
+`backend/server.js`/`aiService.js`).
+
+Drift check: `git fetch origin master` — still `8b2c440`, unchanged since
+round 147. `gh api .../pulls?state=open&base=master` — 6 open PRs (#119,
+#107, #106, #69, #59, #30), none merged, so no new drift reaches this
+branch. `gh api .../pulls?state=all&base=wip/mutual-provider-booking` —
+still empty, no PR open against this branch.
+
+Items 1-4 are unchanged and still open, still blocked on the same human
+decision from round 117/136/145 (rebase `wip/mutual-provider-booking` onto
+master — reconciling this branch's mutual-session hardening with master's
+shipped Meet-integration, payment/closed-days/extra-hours provider schema,
+and `MutualScheduler.jsx` rewrite — or close this branch out). Per item 4,
+continued the reduced verify-only cadence: no new master movement this
+round, so nothing changes the stakes of item 1.
+
+No push notification this round: pure re-confirmation of round 145's
+already-sent escalation — no new finding, no relevant drift, no regression.
+
 ### Round 147 (2026-12-06): fast verify-only check, no drift relevant to in-scope files
 
 Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
