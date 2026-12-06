@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
-import { LogIn, Mail, Bot, Link2, Bell, BarChart3, Check, Mic, Sparkles, ShieldCheck, Smartphone } from "lucide-react";
+import { LogIn, Mail, Bot, Link2, Bell, BarChart3, Check, Mic, Sparkles, ShieldCheck, Smartphone, Gift } from "lucide-react";
+import { captureInviteFromUrl, checkInvite } from "../utils/friendInvite";
 import { isShabbatNow } from "../utils/shabbatHelper";
 import ShabbatBanner from "./ShabbatBanner";
 import AppleLogo from "./AppleLogo";
@@ -117,6 +118,19 @@ export default function LandingPage({ t, lang, onLogin, onMicrosoftLogin, onAppl
     } catch (e) {}
   }, [authError]);
 
+  // ── Friend invite (?invite=CODE): show the gift before sign-in ──
+  const [invite, setInvite] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    let code = '';
+    try { code = captureInviteFromUrl(); } catch (e) {}
+    if (!code) return undefined;
+    checkInvite(code).then(info => {
+      if (!cancelled && info && info.valid) setInvite(info);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+
   if (shabbatActive) {
     return <ShabbatBanner t={t} lang={lang} />;
   }
@@ -132,6 +146,19 @@ export default function LandingPage({ t, lang, onLogin, onMicrosoftLogin, onAppl
           <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex items-start gap-3">
             <p className="flex-1">{authErrorMessage(authError, lang)}</p>
             <button onClick={() => setAuthErrorVisible(false)} aria-label={lang === 'he' ? 'סגירה' : 'Close'} className="text-rose-400 hover:text-rose-600 px-2 -mx-2">✕</button>
+          </div>
+        </div>
+      )}
+
+      {invite && (
+        <div className="relative z-20 bg-aurora text-white text-sm">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex items-center gap-3">
+            <Gift className="w-5 h-5 shrink-0" />
+            <p className="flex-1 leading-snug">
+              {lang === 'he'
+                ? `${invite.inviterName ? `${invite.inviterName} הזמין אותך` : 'הוזמנת'} ל-CalendAI: חודש Pro מתנה, בלי כרטיס אשראי. היכנס עם Google או Apple והמתנה תחכה לך.`
+                : `${invite.inviterName ? `${invite.inviterName} invited you` : 'You were invited'} to CalendAI: a free Pro month, no card needed. Sign in with Google or Apple and the gift will be waiting.`}
+            </p>
           </div>
         </div>
       )}
