@@ -69,7 +69,7 @@ round is one `git log`/`git show` away if it's ever needed.
     master` still at `28f1406`); no PR open against `wip/mutual-provider-
     booking` (only closed #17, #28).
 
-## Open items (as of round 145 — escalated again, see below)
+## Open items (as of round 146 — unchanged from round 145's escalation)
 
 1. **Needs a human decision**: rebase `wip/mutual-provider-booking` onto
    current master (reconciling this branch's mutual-session hardening with
@@ -116,6 +116,64 @@ round is one `git log`/`git show` away if it's ever needed.
    still caught promptly.
 
 ## Latest run notes
+
+### Round 146 (2026-12-06): fast verify-only check, minor master drift, no change to item 1's stakes
+
+Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
+(frontend): clean. `node --test` (backend): 321 tests, 305 pass, 16 fail —
+confirmed by exact test name to be the same documented `mongodb-memory-server`
+set as every round since 129 (credit concurrency x4, mutual session
+claim/cancel races x6, provider booking claim/cancel races x3, owner-refill
+tests x3); no `accountRoutes.test.js` whole-file flake this run. `node
+--check` on all 9 in-scope backend non-JSX files plus `server.js`/
+`aiService.js`: clean. Confirmed the 5 original scope items are still
+present in the code (`setInputText("")` in `frontend/src/App.jsx`; `multer`
++ `parseImageWithVision` + `/api/parse-image` in
+`backend/server.js`/`aiService.js`).
+
+Drift check: `git fetch origin master` — moved from `91f1d5d` (round 145's
+recorded head) to `c64f51b`, 3 new merged PRs: #111 (Terms-of-service
+checkbox required for users and business owners), #117 (going back from the
+mutual share screen no longer cancels/closes the already-created link),
+#116 (notification-vs-reminder choice on the AI card; weather follows real
+location). `git diff 91f1d5d..c64f51b --stat` against the in-scope files
+plus shared dependents: touches `backend/models/User.js` (+4 — new
+`termsAcceptedAt`/`termsVersion` fields, both top-level and inside
+`providerProfile`, purely additive), `backend/routes/providerRoutes.js`
+(+24 — `PUT /api/providers/me` now requires `acceptTerms: true` the first
+time a business is opened under a new Terms version, gated behind
+`enabled === true`), `backend/server.js` (+27, unrelated notification/
+reminder routes), `frontend/src/App.jsx` (+24, unrelated), `frontend/src/
+components/MutualScheduler.jsx` (+11/-16 — `backToPick()` simplified to a
+synchronous state reset; it no longer calls `POST /booking-links/:id/cancel`
+when the host backs out of a share screen, per #117's intentional UX
+change), `frontend/src/components/ProviderProfileEditor.jsx` (+28 — new
+Terms checkbox UI gating the "enabled" toggle, wired to the new
+`acceptTerms`/`currentTermsVersion` fields). `gh api .../pulls?state=all&base=
+wip/mutual-provider-booking` — still empty, no PR open against this branch.
+
+Unlike rounds 125/133/136/145, this round's overlap is comparatively small
+and purely additive/isolated: the Terms-gating addition to `providerRoutes.js`
+/`ProviderProfileEditor.jsx`/`User.js` doesn't touch any logic this branch
+has hardened (slot-claim atomicity, desync guards, error leakage), and the
+`MutualScheduler.jsx` change is an 11-line simplification of one function
+(`backToPick`), not a rewrite of booking-claim logic. It adds to the pile a
+rebase will eventually have to reconcile, but doesn't change the stakes of
+item 1 the way rounds 125/133/136/145 did — those already established this
+as a schema-incompatible, logic-level divergence; this round is incremental
+growth of the same already-escalated situation, not a new category of risk.
+
+Per item 4's established reasoning, did not spend this round on a fresh
+adversarial review of the 10 in-scope files — same justification as every
+reduced-cadence round since 125: hardening logic that may be redone or
+discarded by a pending rebase decision is low-value, and nothing this round
+changes that calculus.
+
+No push notification this round: this round's drift doesn't materially
+change the decision blocked on item 1 (still the same rebase-vs-close-out
+choice, still open since round 117) — round 145's escalation already covers
+the current state, and sending another one for an incremental, non-conflicting
+addition would just be noise.
 
 ### Round 145 (2026-12-06): master drift reached into MutualScheduler.jsx's actual code — re-escalated
 
