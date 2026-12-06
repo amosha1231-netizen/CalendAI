@@ -2,6 +2,8 @@
 name: iOS list certificates
 on:
   workflow_dispatch:
+  push:
+    branches: [claude/project-thread-xratnx]
 jobs:
   list:
     runs-on: ubuntu-latest
