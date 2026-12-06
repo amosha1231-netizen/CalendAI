@@ -69,7 +69,7 @@ round is one `git log`/`git show` away if it's ever needed.
     master` still at `28f1406`); no PR open against `wip/mutual-provider-
     booking` (only closed #17, #28).
 
-## Open items (as of round 136 — escalated again, see below)
+## Open items (as of round 145 — escalated again, see below)
 
 1. **Needs a human decision**: rebase `wip/mutual-provider-booking` onto
    current master (reconciling this branch's mutual-session hardening with
@@ -77,15 +77,25 @@ round is one `git log`/`git show` away if it's ever needed.
    `User.providerProfile` schema change), or close this branch out and let
    master's line be the only one that continues. Open since round 117;
    materially higher-stakes since round 125 (schema-incompatible, not just
-   stylistically different); **higher-stakes again since round 136** —
-   master's PR #105 now changes the *mutual*-booking core files themselves
-   (`MutualBooking.js`, `mutualRoutes.js`, `googleCalendar.js`,
-   `MutualScheduler.jsx`), not just provider-side schema, adding Google Meet
-   support (`addMeet`/`meetLink` fields, `insertEventWithOptionalMeet`) to
-   the exact confirm-flow code this branch has been hardening for 136
-   rounds. **Recommend deciding this soon** — every round of delay compounds
-   the eventual merge cost in both directions, and this round's finding
-   means the compounding is no longer confined to the provider side.
+   stylistically different); higher-stakes again since round 136 (master's
+   PR #105 changed the *mutual*-booking core files themselves —
+   `MutualBooking.js`, `mutualRoutes.js`, `googleCalendar.js`,
+   `MutualScheduler.jsx` — adding Google Meet support to the exact
+   confirm-flow code this branch has been hardening); **higher-stakes again
+   since round 145** — master's PRs #110/#112/#113/#115 (merged between
+   round 144 and this round) rewrote large parts of
+   `frontend/src/components/MutualScheduler.jsx` itself (+234/-50 lines: a
+   new "open meetings" inbox view/component, a typed-time input, a
+   busy-time-with-confirmation picker, in-place group-size changes, a
+   back-to-pick flow, wider default hours, Hebrew/English copy changes) —
+   this is no longer schema or an adjacent helper, it is a substantial
+   rewrite of the actual component file this branch's hardening work lives
+   in. `backend/routes/providerRoutes.js` also picked up a small unrelated
+   change (persist `googleEventId` onto the booking schedule entry after
+   sync) in the same round. **Recommend deciding this soon** — a rebase now
+   has to reconcile hand-written logic in `MutualScheduler.jsx`, not just
+   re-apply a diff; every further round of delay makes that reconciliation
+   larger and more error-prone.
 2. Should mutual/provider booking gain motzei-Shabbat support to match
    master's PR #78? Open since round 109, entangled with #1.
 3. `PUT /api/providers/me` has no concurrency guard on `providerProfile` (two
@@ -106,6 +116,57 @@ round is one `git log`/`git show` away if it's ever needed.
    still caught promptly.
 
 ## Latest run notes
+
+### Round 145 (2026-12-06): master drift reached into MutualScheduler.jsx's actual code — re-escalated
+
+Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
+(frontend): clean. `node --test` (backend): 321 tests, 305 pass, 16 fail —
+first run also showed the whole-file `test/accountRoutes.test.js` failure;
+re-ran it standalone and got 4/4 pass, confirming the documented test-runner
+IPC flake from `AGENTS.md` (not a regression). The other 16 failures
+confirmed by exact test name to be the same documented
+`mongodb-memory-server` set as every round since 129 (credit concurrency x4,
+mutual session claim/cancel races x6, provider booking claim/cancel races
+x3, owner-refill tests x3). `node --check` on all 9 in-scope backend
+non-JSX files plus `server.js`/`aiService.js`: clean.
+
+Drift check: `git fetch origin master` — moved from `bb501a9` (round 144's
+recorded head) to `91f1d5d`, 6 new merged PRs (#109 Paddle webhook price-id
+guard, #110/#112/#113/#115 meeting-links/wizard UX work, #114 calendar
+sync/Outlook). `git diff bb501a9..91f1d5d --stat` against the in-scope files
+plus shared dependents: touches `backend/models/User.js` (+2, unrelated),
+`backend/routes/providerRoutes.js` (+8 — persists `googleEventId` onto the
+booking's mirrored schedule entry right after a successful Google Calendar
+sync, so a later move/delete in CalendAI can also move/delete it in
+Google), `backend/server.js` (+463, mostly meeting-link/calendar-sync
+routes outside this branch's 10 in-scope files), `frontend/src/App.jsx`
+(+49), and — the material one — `frontend/src/components/
+MutualScheduler.jsx` (+234/-50): a new `OpenMeetings` sub-component (an
+inbox of open meeting links), a hand-typed time input (`addManualTime`),
+letting the host deliberately pick a time that clashes with their own
+calendar (`showBusy`/`confirmBusy`/`busyPicks`), in-place group-size
+changes on the share screen (`changeGroupSize`, new
+`POST /booking-links/:id/group-size`), a "back to pick" flow that cancels
+the just-created link (`backToPick`), wider default hours (6:00-24:00
+instead of 8:00-22:00, with a new `showNight` toggle for Shabbat), and
+assorted copy/UX changes. `gh api .../pulls?state=all` (116 PRs) — still
+none with `base.ref == wip/mutual-provider-booking`.
+
+Per item 4's established reasoning, did not spend this round on a fresh
+adversarial review of the 10 in-scope files: this round's drift raises
+exactly the risk that reasoning was guarding against — any hardening inside
+`MutualScheduler.jsx` right now sits on code master has now substantially
+rewritten out from under it, so it would likely need to be redone by hand
+after a rebase rather than just carried over. Spent the round on
+verification + this drift analysis only. Confirmed the 5 original scope
+items are still present in the code (`setInputText("")` in
+`frontend/src/App.jsx`; `multer` + `parseImageWithVision` +
+`/api/parse-image` in `backend/server.js`/`aiService.js`).
+
+**Sent a push notification this round**: like rounds 133/136, this is a
+real, new change to the situation (drift has now reached actual
+hand-written logic inside an in-scope component file, not just schema or an
+adjacent helper), not a re-confirmation of a standing state.
 
 ### Round 144 (2026-12-05): fast verify-only check, no drift
 
