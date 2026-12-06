@@ -24,6 +24,8 @@ const userSchema = new mongoose.Schema({
   displayName: { type: String },
   communityMuted: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }], // authors whose challenge posts this user hid
   communityRulesAcceptedAt: { type: Date }, // agreed to the community rules before first post
+  termsAcceptedAt: { type: Date }, // ticked "I have read and agree to the Terms"
+  termsVersion: { type: String }, // which Terms version (config/legal.js TERMS_VERSION)
   photo: { type: String },
   googleAccessToken: { type: String },
   googleRefreshToken: { type: String },
@@ -66,6 +68,8 @@ const userSchema = new mongoose.Schema({
     address: { type: String, default: '' },
     minNoticeMinutes: { type: Number, default: 60 }, // no booking that starts sooner than this
     maxDaysAhead: { type: Number, default: 60 }, // how far ahead customers can book
+    termsAcceptedAt: { type: Date }, // owner agreed to the Terms (business part) before opening the business
+    termsVersion: { type: String },
     services: { type: [providerServiceSchema], default: [] },
     availability: { type: [providerAvailabilitySchema], default: [] },
     closedDates: { type: [String], default: [] }, // YYYY-MM-DD days off (holiday, vacation)

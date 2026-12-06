@@ -14,6 +14,7 @@ import Privacy from "./components/Privacy";
 import ErrorBoundary from "./components/ErrorBoundary";
 import SidebarDrawer from "./components/SidebarDrawer";
 import FirstRunGuide, { shouldAutoShowGuide, markGuideDone } from "./components/FirstRunGuide";
+import TermsAcceptModal, { TermsCheckbox } from "./components/TermsAcceptModal";
 import { installOverlayScrollLock } from "./utils/overlayScrollLock";
 import BottomNav, { NavSheet, getNavLabels } from "./components/BottomNav";
 import MeetingWizard from "./components/MeetingWizard";
@@ -642,6 +643,7 @@ function AppRoutes() {
   const [authPassword, setAuthPassword] = useState('');
   const [showAuthPassword, setShowAuthPassword] = useState(false);
   const [authName, setAuthName] = useState('');
+  const [authAcceptTerms, setAuthAcceptTerms] = useState(false);
   const [emailAuthLoading, setEmailAuthLoading] = useState(false);
   const [authError, setAuthError] = useState('');
   const [appleLoginBusy, setAppleLoginBusy] = useState(false);
@@ -2051,6 +2053,9 @@ function AppRoutes() {
               </button>
             </div>
           </div>
+          {authMode === 'register' && (
+            <TermsCheckbox lang={lang} checked={authAcceptTerms} onChange={setAuthAcceptTerms} />
+          )}
           <button onClick={async () => {
             setEmailAuthLoading(true);
             setAuthError('');
@@ -2058,7 +2063,7 @@ function AppRoutes() {
               const endpoint = authMode === 'login' ? '/api/auth/login' : '/api/auth/register';
               const body = authMode === 'login'
                 ? { email: authEmail, password: authPassword }
-                : { email: authEmail, password: authPassword, name: authName };
+                : { email: authEmail, password: authPassword, name: authName, acceptTerms: authAcceptTerms === true };
               const res = await fetch(`${API_BASE}${endpoint}`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -2070,12 +2075,13 @@ function AppRoutes() {
               setAuthEmail('');
               setAuthPassword('');
               setAuthName('');
+              setAuthAcceptTerms(false);
             } catch (err) {
               setAuthError(err.message);
             } finally {
               setEmailAuthLoading(false);
             }
-          }} disabled={emailAuthLoading || !authEmail || !authPassword}
+          }} disabled={emailAuthLoading || !authEmail || !authPassword || (authMode === 'register' && !authAcceptTerms)}
             className="w-full px-4 py-3 bg-blue-600 text-white rounded-xl font-medium hover:bg-blue-700 transition shadow-lg disabled:bg-blue-400 disabled:cursor-not-allowed flex items-center justify-center gap-2">
             {emailAuthLoading ? <><Loader2 className="w-4 h-4 animate-spin" /> {lang === 'he' ? 'מתחבר...' : 'Loading...'}</> : (authMode === 'login' ? (lang === 'he' ? 'התחבר' : 'Login') : (lang === 'he' ? 'הירשם' : 'Register'))}
           </button>
@@ -3444,6 +3450,20 @@ function AppRoutes() {
       />
 
       {showGuide && <FirstRunGuide lang={lang} onClose={closeGuide} />}
+
+      {/* Signed in but has not ticked the current Terms yet (Google/Microsoft/Apple sign-up, or Terms changed) */}
+      {isAuthenticated && user?.currentTermsVersion && user.termsVersion !== user.currentTermsVersion && (
+        <TermsAcceptModal
+          lang={lang}
+          version={user.currentTermsVersion}
+          onAccepted={(data) => {
+            const next = { ...user, termsVersion: data.termsVersion, termsAcceptedAt: data.termsAcceptedAt };
+            if (setUser) setUser(next);
+            try { safeStorage.setItem('calendai-user', JSON.stringify(next)); } catch (e) {}
+          }}
+          onSignOut={handleLogoutToLanding}
+        />
+      )}
 
       {/* Smart alarm: always mounted so it can ring from any screen */}
       <SmartAlarm

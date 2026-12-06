@@ -28,6 +28,7 @@ const mongoose = require('mongoose');
 
 const providerRoutesPath = require.resolve('../routes/providerRoutes');
 const User = require('../models/User');
+const { TERMS_VERSION } = require('../config/legal');
 const ProviderBooking = require('../models/ProviderBooking');
 const mutualAvailability = require('../services/mutualAvailability');
 const { winsOverlapRace } = require('../routes/providerRoutes');
@@ -215,7 +216,7 @@ test('PUT /me: a valid payload reaches User.findByIdAndUpdate and round-trips th
   try {
     const res = await fetch(`${base}/api/providers/me`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ enabled: true, services: [{ name: 'Haircut', duration: 30, price: 50 }] })
+      body: JSON.stringify({ enabled: true, acceptTerms: true, services: [{ name: 'Haircut', duration: 30, price: 50 }] })
     });
     const data = await res.json();
     assert.equal(res.status, 200);
@@ -337,7 +338,7 @@ test('GET /me: a signed-in user with no provider profile yet gets null, not a 50
     const res = await fetch(`${base}/api/providers/me`);
     const data = await res.json();
     assert.equal(res.status, 200);
-    assert.deepEqual(data, { ok: true, providerProfile: null });
+    assert.deepEqual(data, { ok: true, providerProfile: null, currentTermsVersion: TERMS_VERSION });
   } finally {
     server.close();
   }
@@ -1276,11 +1277,61 @@ test('PUT /me: enabling a business without an address gives it one from its name
   const { server, base } = startApp(freshProviderRoutes(), { userId: new mongoose.Types.ObjectId() });
   try {
     const res = await fetch(`${base}/api/providers/me`, {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: true, businessName: 'Dana Hair' })
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: true, acceptTerms: true, businessName: 'Dana Hair' })
     });
     assert.equal(res.status, 200);
     assert.equal((await res.json()).providerProfile.slug, 'dana-hair');
     assert.equal(update.mock.callCount(), 1);
+  } finally {
+    server.close();
+  }
+});
+
+// Opening a business needs the owner's tick on the current Terms, once.
+test('PUT /me: opening a business without ticking the Terms is refused and nothing is saved', async (t) => {
+  t.mock.method(User, 'findById', () => ({ select: () => ({ lean: async () => ({ providerProfile: {} }) }) }));
+  const update = t.mock.method(User, 'findByIdAndUpdate', () => { throw new Error('must not be reached'); });
+  const { server, base } = startApp(freshProviderRoutes(), { userId: new mongoose.Types.ObjectId() });
+  try {
+    const res = await fetch(`${base}/api/providers/me`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: true, businessName: 'Dana Hair' })
+    });
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).code, 'business_terms_required');
+    assert.equal(update.mock.callCount(), 0);
+  } finally {
+    server.close();
+  }
+});
+
+test('PUT /me: ticking the Terms when opening stores the time and version', async (t) => {
+  t.mock.method(User, 'findById', () => ({ select: () => ({ lean: async () => ({ providerProfile: { slug: 'dana-hair' } }) }) }));
+  let captured = null;
+  t.mock.method(User, 'findByIdAndUpdate', (id, u) => { captured = u; return { select: () => ({ lean: async () => ({ providerProfile: { enabled: true } }) }) }; });
+  const { server, base } = startApp(freshProviderRoutes(), { userId: new mongoose.Types.ObjectId() });
+  try {
+    const res = await fetch(`${base}/api/providers/me`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: true, acceptTerms: true })
+    });
+    assert.equal(res.status, 200);
+    assert.equal(captured.$set['providerProfile.termsVersion'], TERMS_VERSION);
+    assert.ok(captured.$set['providerProfile.termsAcceptedAt'] instanceof Date);
+  } finally {
+    server.close();
+  }
+});
+
+test('PUT /me: an owner who already accepted this version is not asked again', async (t) => {
+  t.mock.method(User, 'findById', () => ({ select: () => ({ lean: async () => ({ providerProfile: { slug: 'dana-hair', termsVersion: TERMS_VERSION } }) }) }));
+  let captured = null;
+  t.mock.method(User, 'findByIdAndUpdate', (id, u) => { captured = u; return { select: () => ({ lean: async () => ({ providerProfile: { enabled: true } }) }) }; });
+  const { server, base } = startApp(freshProviderRoutes(), { userId: new mongoose.Types.ObjectId() });
+  try {
+    const res = await fetch(`${base}/api/providers/me`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: true, bio: 'x' })
+    });
+    assert.equal(res.status, 200);
+    assert.equal(captured.$set['providerProfile.termsVersion'], undefined);
   } finally {
     server.close();
   }
