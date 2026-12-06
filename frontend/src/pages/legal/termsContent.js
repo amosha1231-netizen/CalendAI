@@ -162,7 +162,7 @@ const en = {
     {
       id: 'standards', icon: Flag, color: 'text-rose-500', title: 'Content Standards and the Spirit of the Service',
       blocks: [
-        { p: 'CalendAI is built on values of modesty, respect, and Torah values, and we want it to be a clean and pleasant place for everyone. Anything shown to other people through CalendAI (business pages, community posts, names, images, booking pages, and invitations) must fit that spirit. For example, the following are not allowed:' },
+        { p: 'CalendAI is built on values of modesty and respect, and we want it to be a clean and pleasant place for everyone. Anything shown to other people through CalendAI (business pages, community posts, names, images, booking pages, and invitations) must fit that spirit. For example, the following are not allowed:' },
         { ul: [
           'Immodest images, text, or services, and any sexual or suggestive content.',
           'Content or businesses whose nature contradicts the spirit of the Service, as we judge it.',
@@ -415,7 +415,7 @@ const he = {
     {
       id: 'standards', icon: Flag, color: 'text-rose-500', title: 'כללי תוכן ורוח השירות',
       blocks: [
-        { p: 'CalendAI בנויה על ערכים של צניעות, כבוד וערכי תורה, ואנחנו רוצים שתהיה מקום נקי ונעים לכולם. כל דבר שמוצג לאנשים אחרים דרך CalendAI (עמודי עסקים, פוסטים בקהילה, שמות, תמונות, דפי תיאום והזמנות) צריך להתאים לרוח הזו. למשל, אסור:' },
+        { p: 'CalendAI בנויה על ערכים של צניעות וכבוד, ואנחנו רוצים שתהיה מקום נקי ונעים לכולם. כל דבר שמוצג לאנשים אחרים דרך CalendAI (עמודי עסקים, פוסטים בקהילה, שמות, תמונות, דפי תיאום והזמנות) צריך להתאים לרוח הזו. למשל, אסור:' },
         { ul: [
           'תמונות, טקסטים או שירותים שאינם צנועים, וכל תוכן מיני או רמז מיני.',
           'תוכן או עסקים שאופיים סותר את רוח השירות, לפי שיקול דעתנו.',

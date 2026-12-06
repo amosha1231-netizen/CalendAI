@@ -362,8 +362,8 @@ export default function ProviderProfileEditor({ lang, user, onClose, onBookingCa
               <div className="rounded-xl border border-amber-200 bg-amber-50 dark:bg-amber-900/20 dark:border-amber-800 p-3 space-y-2">
                 <p className="text-xs text-amber-900 dark:text-amber-100">
                   {lang === "he"
-                    ? "עסקים ב-CalendAI צריכים להתאים לרוח השירות (צניעות וערכי תורה). אנחנו רשאים לא לאשר או להסיר עסק או תוכן שאינו ראוי. השירות אינו פעיל בשבת, ולא ניתן לקבוע בו תורים לשבת."
-                    : "Businesses on CalendAI must fit the spirit of the service (modesty and Torah values). We may refuse or remove a business or content that is not appropriate. The service is not active on Shabbat, and no appointments can be booked for Shabbat."}
+                    ? "עסקים ב-CalendAI צריכים להתאים לרוח השירות (צניעות וכבוד). אנחנו רשאים לא לאשר או להסיר עסק או תוכן שאינו ראוי. השירות אינו פעיל בשבת, ולא ניתן לקבוע בו תורים לשבת."
+                    : "Businesses on CalendAI must fit the spirit of the service (modesty and respect). We may refuse or remove a business or content that is not appropriate. The service is not active on Shabbat, and no appointments can be booked for Shabbat."}
                 </p>
                 <TermsCheckbox lang={lang} checked={acceptTerms} onChange={setAcceptTerms} business />
               </div>

@@ -90,8 +90,8 @@ export default function TermsAcceptModal({ lang, version, onAccepted, onSignOut 
         <ul className="text-sm text-slate-600 space-y-1.5 mb-4 list-disc ps-5">
           <li>{he ? "השירות אינו פעיל בשבת." : "The service is not active on Shabbat."}</li>
           <li>{he
-            ? "תוכן ועסקים צריכים להתאים לרוח השירות (צניעות וערכי תורה). אנחנו רשאים לא לאשר או להסיר תוכן או עסק שאינו ראוי."
-            : "Content and businesses must fit the spirit of the service (modesty and Torah values). We may refuse or remove content or a business that is not appropriate."}</li>
+            ? "תוכן ועסקים צריכים להתאים לרוח השירות (צניעות וכבוד). אנחנו רשאים לא לאשר או להסיר תוכן או עסק שאינו ראוי."
+            : "Content and businesses must fit the spirit of the service (modesty and respect). We may refuse or remove content or a business that is not appropriate."}</li>
           <li>{he ? "בינה מלאכותית יכולה לטעות: כדאי לבדוק אירועים שנוצרו." : "AI can make mistakes: check the events it creates."}</li>
         </ul>
         <TermsCheckbox lang={lang} checked={checked} onChange={setChecked} className="mb-4" />
