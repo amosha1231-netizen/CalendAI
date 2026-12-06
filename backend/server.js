@@ -5782,6 +5782,9 @@ app.use('/api/account', accountRoutes);
 const adminRoutes = require('./routes/adminRoutes');
 app.use('/api/admin', adminRoutes);
 
+// Friend invites: a free Pro month for close friends (routes/friendInviteRoutes.js)
+app.use('/api/friend-invites', require('./routes/friendInviteRoutes'));
+
 // In-app purchases (Apple / Google via RevenueCat) -> AI credits
 const revenuecatRoutes = require('./routes/revenuecatRoutes');
 app.use('/api/payments/revenuecat-webhook', revenuecatRoutes);

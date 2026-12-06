@@ -35,7 +35,9 @@ const userSchema = new mongoose.Schema({
   outlookCalendarEmail: { type: String }, // the Outlook account whose calendar is connected (shown in settings)
   isPro: { type: Boolean, default: false }, // mirror of proExpiresAt > now; read through isProActive()
   proExpiresAt: { type: Date }, // Pro is active until this time (see services/subscriptions.js)
-  proSource: { type: String }, // 'paddle' | 'lemonsqueezy' | 'app_store' | 'play_store'
+  proSource: { type: String }, // 'paddle' | 'lemonsqueezy' | 'app_store' | 'play_store' | 'friend'
+  friendInviteRedeemedAt: { type: Date }, // when this account used a friend invite (once per account; services/friendInvites.js)
+  friendProEndsAt: { type: Date }, // end of the free friend month; Pro checkout offers the friend discount after it
   paddleSubscriptionId: { type: String, index: true, sparse: true },
   lemonSubscriptionId: { type: String, index: true, sparse: true },
   lemonCustomerPortalUrl: { type: String },
