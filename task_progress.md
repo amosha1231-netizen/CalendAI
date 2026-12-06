@@ -117,6 +117,37 @@ round is one `git log`/`git show` away if it's ever needed.
 
 ## Latest run notes
 
+### Round 147 (2026-12-06): fast verify-only check, no drift relevant to in-scope files
+
+Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
+(frontend): clean. `node --test` (backend): 321 tests, 305 pass, 16 fail —
+confirmed by exact test name to be the same documented `mongodb-memory-server`
+set as every round since 129 (credit concurrency x4, mutual session
+claim/cancel races x6, provider booking claim/cancel races x3, owner-refill
+tests x3); no `accountRoutes.test.js` whole-file flake this run. `node
+--check` on all 9 in-scope backend non-JSX files plus `server.js`/
+`aiService.js`: clean. Confirmed the 5 original scope items are still
+present in the code (`setInputText("")` in `frontend/src/App.jsx`; `multer`
++ `parseImageWithVision` + `/api/parse-image` in
+`backend/server.js`/`aiService.js`).
+
+Drift check: `git fetch origin master` — moved from `c64f51b` (round 146's
+recorded head) to `8b2c440`, one new merged PR: #118 ("iOS build: clear old
+CI development certificates"). `git diff c64f51b..8b2c440 --stat` against
+the 10 in-scope files plus shared dependents (`User.js`, `server.js`,
+`App.jsx`): empty — the commit is CI-config only and touches none of them.
+`gh api .../pulls?state=all&base=wip/mutual-provider-booking` — still empty,
+no PR open against this branch.
+
+Per item 4's established reasoning, did not spend this round on a fresh
+adversarial review of the 10 in-scope files: item 1 (rebase vs. close-out)
+is unchanged and this round's drift doesn't touch any in-scope or shared
+file, so there's nothing new to reconcile and nothing that changes the
+calculus against further hardening right now.
+
+No push notification this round: pure re-confirmation of round 145's
+already-sent escalation — no new finding, no relevant drift, no regression.
+
 ### Round 146 (2026-12-06): fast verify-only check, minor master drift, no change to item 1's stakes
 
 Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
