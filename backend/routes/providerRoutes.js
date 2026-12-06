@@ -1047,6 +1047,14 @@ router.post('/:id/book', bookLimiter, async (req, res) => {
       }
       syncedEventId = syncResult.eventId;
       googleCalendar = { success: true, eventId: syncedEventId };
+      // Kept on the calendar event too, so moving or deleting it in CalendAI
+      // also moves or deletes it in Google.
+      if (syncedEventId) {
+        const idSet = { [`${schedulePath}.$[e].googleEventId`]: syncedEventId };
+        if (isBookingToday) idSet['schedule.Today.$[e].googleEventId'] = syncedEventId;
+        await User.updateOne({ _id: provider._id }, { $set: idSet }, { arrayFilters: [{ 'e.providerBookingId': eventToPersist.providerBookingId }] })
+          .catch(err => console.error('Failed to store the Google event id on the booking event:', err.message));
+      }
     }
 
     // Atomic confirm (findOneAndUpdate conditioned on status still being

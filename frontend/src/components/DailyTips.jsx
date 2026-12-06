@@ -6,7 +6,7 @@ import {
   getDailyTipsPrefs, DAILY_TIPS_PREFS_EVENT, locationAlreadyAllowed, detectPreciseLocation
 } from '../utils/weather';
 import { buildDailyTips } from '../utils/dailyTips';
-import { getUserTimeZone, getUserLocation } from '../utils/userLocation';
+import { getUserTimeZone, getUserLocation, hasDetectedLocation } from '../utils/userLocation';
 import { formatClock } from '../utils/timeFormat';
 import { getShabbatWindow } from '../utils/shabbatHelper';
 import { loadDailyTasks, loadTodayStatuses, buildTodayItems, TASKS_CHANGED_EVENT } from '../utils/dailyTasks';
@@ -14,6 +14,8 @@ import { toBody } from './TasksToday';
 
 const DISMISS_KEY = 'calendai-tips-dismissed';
 const REFRESH_MS = 30 * 60 * 1000;
+const GPS_STALE_MS = 3 * 60 * 60 * 1000;
+let langRef = 'he';
 
 // ── Shared state: one fetch for the chip, the sheet and the tips card ──────
 let shared = { data: null, at: 0, promise: null };
@@ -54,9 +56,16 @@ function useWeather(enabled) {
     (async () => {
       // Use the precise location silently when it was already allowed.
       try {
-        if (!triedSilentGps && getUserLocation().source !== 'gps') {
+        // Refresh when there is no fix, when it has no place name yet, or when it is
+        // older than a few hours (the user may have moved: Jerusalem → Netanya).
+        const loc = getUserLocation();
+        const stale = loc.source !== 'gps' || !loc.city || Date.now() - (loc.at || 0) > GPS_STALE_MS;
+        if (!triedSilentGps && stale) {
           triedSilentGps = true;
-          const ok = (await locationAlreadyAllowed()) && await detectPreciseLocation().then(() => true, () => false);
+          // Some app web views have no Permissions API; an earlier saved fix means
+          // location was allowed, so asking again shows no prompt.
+          const allowed = (await locationAlreadyAllowed()) || hasDetectedLocation();
+          const ok = allowed && await detectPreciseLocation({ lang: langRef }).then(() => true, () => false);
           if (ok && alive) { await loadShared(true); return; }
         }
       } catch (e) {}
@@ -78,6 +87,7 @@ function nowHourIndex(weather) {
 
 /** Small "🌧️ 14°" button in the header. Tap opens the forecast. */
 export function WeatherChip({ lang = 'he', onOpen }) {
+  langRef = lang;
   const prefs = useDailyTipsPrefs();
   const weather = useWeather(prefs.weather);
   if (!prefs.weather || !weather || !weather.current) return null;
@@ -121,7 +131,7 @@ export function WeatherSheet({ lang = 'he', onClose }) {
     setLocBusy(true);
     setLocError('');
     try {
-      await detectPreciseLocation();
+      await detectPreciseLocation({ lang });
       await loadShared(true);
     } catch (e) {
       setLocError(he ? 'לא הצלחנו לזהות מיקום. אפשר לאשר גישה למיקום בהגדרות המכשיר.' : "Couldn't get your location. You can allow location access in your device settings.");
@@ -149,7 +159,10 @@ export function WeatherSheet({ lang = 'he', onClose }) {
             {weather && (
               <div className="text-xs text-[#6E7189] flex items-center gap-1 mt-0.5">
                 <MapPin className="w-3 h-3" />
-                {placeLabel(weather.location, lang)}{weather.location?.source === 'gps' ? (he ? ' · המיקום שלך' : ' · your location') : ''}
+                {placeLabel(weather.location, lang)}
+                {weather.location?.source === 'gps'
+                  ? (weather.location?.city ? (he ? ' · המיקום שלך' : ' · your location') : '')
+                  : (he ? ' (לפי אזור הזמן, לא המיקום שלך)' : ' (by time zone, not your location)')}
               </div>
             )}
           </div>
@@ -304,6 +317,7 @@ const ACTION_LABEL = {
  * Shows 3, the rest behind "more". Each can be hidden for today.
  */
 export function DailyTipsCard({ lang = 'he', user, todayEvents, tomorrowEvents, onOpenForecast, onOpenAlarm, onOpenTasks }) {
+  langRef = lang;
   const he = lang === 'he';
   const prefs = useDailyTipsPrefs();
   const weather = useWeather(prefs.tips && prefs.weather);

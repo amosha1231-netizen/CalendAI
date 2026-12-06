@@ -107,8 +107,27 @@ export async function locationAlreadyAllowed() {
   }
 }
 
+/** City name for coordinates (OpenStreetMap Nominatim), or '' when unknown. */
+export async function reverseGeocodeCity(lat, lng, lang = 'he') {
+  try {
+    if (typeof fetch !== 'function') return '';
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=json&zoom=10&lat=${lat.toFixed(4)}&lon=${lng.toFixed(4)}&accept-language=${lang === 'he' ? 'he' : 'en'}`,
+      ctrl ? { signal: ctrl.signal } : undefined
+    );
+    if (timer) clearTimeout(timer);
+    if (!res.ok) return '';
+    const a = (await res.json())?.address || {};
+    return String(a.city || a.town || a.village || a.municipality || a.county || '').slice(0, 60);
+  } catch (e) {
+    return '';
+  }
+}
+
 /** Ask for the device location and keep it for weather and Shabbat times. */
-export function detectPreciseLocation() {
+export function detectPreciseLocation({ lang = 'he' } = {}) {
   return new Promise((resolve, reject) => {
     try {
       if (typeof navigator === 'undefined' || !navigator.geolocation) { reject(new Error('unsupported')); return; }
@@ -118,7 +137,11 @@ export function detectPreciseLocation() {
           const lng = pos.coords.longitude;
           // Keep the chosen time zone so getUserLocation() uses this fix.
           setDetectedLocation({ city: undefined, timezone: getUserTimeZone(), lat, lng });
-          resolve({ lat, lng });
+          // Name the place ("נתניה") for the label. Best effort, never blocks the forecast.
+          reverseGeocodeCity(lat, lng, lang).then(city => {
+            if (city) setDetectedLocation({ city, timezone: getUserTimeZone(), lat, lng });
+            resolve({ lat, lng, city });
+          }, () => resolve({ lat, lng }));
         },
         err => reject(err),
         { enableHighAccuracy: false, timeout: 10000, maximumAge: 60 * 60 * 1000 }

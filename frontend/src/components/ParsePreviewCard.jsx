@@ -1,5 +1,5 @@
-import React from "react";
-import { Bell, Check, CheckSquare, Loader2, Trash2, AlertTriangle, X } from "lucide-react";
+import React, { useState } from "react";
+import { Bell, BellRing, Check, CheckSquare, Loader2, Trash2, AlertTriangle, X, HelpCircle } from "lucide-react";
 
 const DAY_KEYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
 const RECURRENCES = ['once', 'daily', 'weekly', 'monthly', 'yearly'];
@@ -34,6 +34,7 @@ export function toPreviewItem(ev, index) {
 
 export default function ParsePreviewCard({ preview, onChange, onConfirm, onCancel, saving, t, dayTranslations, isRTL }) {
   const { items } = preview;
+  const [showKinds, setShowKinds] = useState(false);
 
   const updateItem = (index, patch) => {
     const next = items.map((item, i) => {
@@ -97,6 +98,30 @@ export default function ParsePreviewCard({ preview, onChange, onConfirm, onCance
                 {RECURRENCES.map(r => <option key={r} value={r}>{t[RECURRENCE_LABEL_KEYS[r]] || r}</option>)}
               </select>
             </div>
+            {item.isReminder && (
+              <div className="mt-2">
+                <div className="flex gap-1.5" role="radiogroup" aria-label={t.previewReminder || 'Reminder'}>
+                  {[false, true].map(nag => {
+                    const on = (item.nag !== false) === nag;
+                    return (
+                      <button key={String(nag)} type="button" role="radio" aria-checked={on} disabled={saving}
+                        onClick={() => updateItem(index, { nag })}
+                        className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium border transition ${on ? 'bg-amber-100 border-amber-300 text-amber-900' : 'bg-white border-slate-200 text-slate-500'}`}>
+                        {nag ? <BellRing className="w-3.5 h-3.5" /> : <Bell className="w-3.5 h-3.5" />}
+                        {nag ? (t.pingKindNag || 'Reminder') : (t.pingKindNotify || 'Notification')}
+                      </button>
+                    );
+                  })}
+                  <button type="button" onClick={() => setShowKinds(v => !v)} aria-expanded={showKinds}
+                    className="flex items-center gap-1 px-2 py-1 text-xs text-indigo-600 hover:underline">
+                    <HelpCircle className="w-3.5 h-3.5" />{t.pingKindsHelp || "What's the difference?"}
+                  </button>
+                </div>
+                <p className="mt-1 text-xs text-amber-800">
+                  {(item.nag !== false ? (t.pingKindNagSub || 'Rings at {time} and repeats until you tap "Done"') : (t.pingKindNotifySub || 'One short ring at {time}')).replace('{time}', item.startTime)}
+                </p>
+              </div>
+            )}
             {item.isTask && (
               <div className="flex items-center gap-1.5 mt-2 text-xs text-emerald-700">
                 <Bell className="w-3.5 h-3.5 shrink-0" />
@@ -112,6 +137,12 @@ export default function ParsePreviewCard({ preview, onChange, onConfirm, onCance
           </div>
         ))}
       </div>
+
+      {showKinds && (
+        <p className="mt-2 text-xs leading-5 text-slate-600 bg-white border border-slate-200 rounded-xl p-2.5 whitespace-pre-line">
+          {t.pingKindsExplain}
+        </p>
+      )}
 
       <div className="flex gap-2 mt-3">
         <button onClick={onConfirm} disabled={!canConfirm}
