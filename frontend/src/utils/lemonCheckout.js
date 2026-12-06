@@ -143,6 +143,8 @@ export async function openPaddleCheckout(paddle, { onSuccess } = {}) {
     items: [{ priceId: paddle.priceId, quantity: 1 }],
     customer: paddle.email ? { email: paddle.email } : undefined,
     customData: paddle.customData,
+    // Friend discount (backend services/friendInvites.js), when this buyer has one.
+    ...(paddle.discountCode ? { discountCode: paddle.discountCode } : {}),
     settings: {
       displayMode: 'overlay',
       successUrl: paddle.successUrl || undefined

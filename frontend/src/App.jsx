@@ -14,6 +14,9 @@ import Privacy from "./components/Privacy";
 import ErrorBoundary from "./components/ErrorBoundary";
 import SidebarDrawer from "./components/SidebarDrawer";
 import FirstRunGuide, { shouldAutoShowGuide, markGuideDone } from "./components/FirstRunGuide";
+import FriendGiftModal from "./components/FriendGiftModal";
+import { captureInviteFromUrl, redeemPendingInvite, friendInviteMessage } from "./utils/friendInvite";
+import AdminInvitesPage from "./pages/AdminInvites";
 import TermsAcceptModal, { TermsCheckbox } from "./components/TermsAcceptModal";
 import { installOverlayScrollLock } from "./utils/overlayScrollLock";
 import BottomNav, { NavSheet, getNavLabels } from "./components/BottomNav";
@@ -917,6 +920,21 @@ function AppRoutes() {
     window.addEventListener(CREDITS_PURCHASED_EVENT, refreshSoon);
     return () => window.removeEventListener(CREDITS_PURCHASED_EVENT, refreshSoon);
   }, [hasUser]);
+
+  // ── Friend invite (?invite=CODE): once signed in, redeem the free Pro month ──
+  const [friendGift, setFriendGift] = useState(null);
+  useEffect(() => {
+    if (!isAuthenticated) return undefined;
+    let cancelled = false;
+    try { captureInviteFromUrl(); } catch (e) {}
+    redeemPendingInvite().then(result => {
+      if (cancelled || !result) return;
+      setFriendGift(friendInviteMessage(result, lang));
+      if (result.ok) [0, 2500].forEach(delay => setTimeout(() => refreshUserCreditsRef.current(), delay));
+    }).catch(() => {});
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated]);
 
   const saveScheduleState = useCallback(() => {
     scheduleHistoryRef.current.push(JSON.parse(JSON.stringify(schedule)));
@@ -1945,6 +1963,10 @@ function AppRoutes() {
 
   if (typeof window !== 'undefined' && window.location.pathname === '/admin/costs') {
     return <AdminCostsPage />;
+  }
+
+  if (typeof window !== 'undefined' && window.location.pathname === '/admin/invites') {
+    return <AdminInvitesPage />;
   }
 
   if (typeof window !== 'undefined' && window.location.pathname === '/terms') {
@@ -3450,6 +3472,8 @@ function AppRoutes() {
       />
 
       {showGuide && <FirstRunGuide lang={lang} onClose={closeGuide} />}
+
+      {friendGift && <FriendGiftModal lang={lang} title={friendGift.title} body={friendGift.body} onClose={() => setFriendGift(null)} />}
 
       {/* Signed in but has not ticked the current Terms yet (Google/Microsoft/Apple sign-up, or Terms changed) */}
       {isAuthenticated && user?.currentTermsVersion && user.termsVersion !== user.currentTermsVersion && (

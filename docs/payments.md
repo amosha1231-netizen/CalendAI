@@ -119,3 +119,8 @@ packs keep their own path. A store refund of the subscription
 (`CANCELLATION` with `cancel_reason: CUSTOMER_SUPPORT`) ends Pro at once.
 
 Test with sandbox testers (Apple) and license testers (Play) before release.
+
+## Friend invites (free Pro month, then a friend discount)
+
+- The owner (OWNER_EMAILS) makes personal links at `/admin/invites`. Each link gives one friend 30 days of Pro (no card), is valid 30 days, and works once. Only Google / Apple accounts can redeem, once per account (`backend/services/friendInvites.js`).
+- Optional env on Render: `PADDLE_FRIEND_DISCOUNT_CODE` — the code of a Paddle discount (Catalog → Discounts; e.g. 50%, recurring for 3 billing periods, restricted to the Pro price). Friends who have not paid yet get it on the Pro checkout until 60 days after their free month ends.
