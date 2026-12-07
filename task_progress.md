@@ -117,6 +117,71 @@ round is one `git log`/`git show` away if it's ever needed.
 
 ## Latest run notes
 
+### Round 150 (2026-12-07): found and fixed 3 more test-date-rot bugs in providerRoutesValidation.test.js
+
+Fresh `npm install` in both `frontend/` and `backend/`. `npm run build` (frontend):
+clean. `node --test` (backend) first run showed **21** failures, 5 more than
+the documented 16 (319 tests collected, 298 pass — 2 fewer tests than the
+usual 321, consistent with the documented `accountRoutes.test.js` whole-file
+IPC flake eating one file's worth of tests that run). Of the extra ones, one
+(`test/accountRoutes.test.js` at the whole-file level) was that already-
+documented flake. The other **4 were real**, all in
+`test/providerRoutesValidation.test.js`, all the same root cause: this is the
+exact `date`-literal-rot class round 129 first found, but a new sub-case of
+it — these four tests hardcode `date: '2026-12-07'` (today, no `mock.timers`)
+with a mocked 09:00-11:00 AM provider availability window. It's not a
+*past*-date check this time; it's `computeAvailableSlots`' own same-day
+"never offer an already-started slot" filter
+(`routes/providerRoutes.js:249-256`) — once real time passes 11:00 AM
+Asia/Jerusalem (it's 11:05 there right now), that filter empties
+`candidates` and the function returns at line 258, *before* ever reaching
+the `ProviderBooking.find()` call these tests' mocks depend on being hit.
+Three failure shapes from the same cause: (1) "an unanticipated error... returns
+a generic message" expected a 500 from the mocked DB-error throw, got 200
+(the throw was never reached); (2) "a booking that slips in between the
+availability read and this request's own insert" expected `findCallCount`
+2, got 0; (3) "two concurrent requests for different, overlapping
+startTimes" expected `[200, 409]`, got `[409, 409]` (both requests now see
+the slot as already gone rather than racing for it); (4) "the schedule push
+losing its optimistic-concurrency race" expected the schedule-changed 409
+message, got the plain "slot no longer available" 409 instead (a different,
+earlier code path). Fixed all four by moving their `date` from `2026-12-07`
+to a fixed far-future Monday (`2099-12-07`, verified via
+`new Date(...).getUTCDay()`), with matching `createdAt` literals bumped the
+same way, and added a comment on each explaining why (unlike this file's
+`mock.timers`-driven siblings a few lines below, which fake `Date` to a
+fixed instant and are immune to this). Re-ran `test/providerRoutesValidation.test.js`
+standalone: 60/60 pass. Re-ran the full suite: back to the documented 321
+tests, 305 pass, 16 fail, confirmed by exact test name to be only the
+`mongodb-memory-server` set (credit concurrency x2, booking-link claim race
+x1, mutual session claim/cancel races x6, provider booking claim/cancel
+races x3, owner-refill tests x3, webhook idempotency x1). `node --check` on
+all 10 in-scope backend files plus `server.js`/`aiService.js`/the edited
+test file: clean. Confirmed the 5 original scope items are still present in
+the code (`setInputText("")` in `frontend/src/App.jsx`; `multer` +
+`parseImageWithVision` + `/api/parse-image` in
+`backend/server.js`/`aiService.js`).
+
+Worth flagging for whenever item 1 is resolved and real hardening resumes
+(same note round 129 left, now reinforced): this file still has several
+`mock.timers`-free tests hardcoding `2026-12-07` as a stand-in for "a
+Monday" rather than actually meaning "today" — a shared `farFutureIsoDate()`
+(or just importing a fixed `2099-12-07` constant) would remove this whole
+recurring flake class instead of patching one literal at a time as each one
+happens to cross whatever real-time threshold it's sensitive to (a past-date
+check, or — as found this round — a same-day "already started" filter).
+
+Drift check: `git fetch origin master` — still `7e3b7a1`, unchanged since
+round 149. No PR open against `wip/mutual-provider-booking`. Items 1-4 are
+unchanged and still open, still blocked on the same human decision from
+round 117/136/145 (rebase `wip/mutual-provider-booking` onto master, or
+close this branch out).
+
+No push notification this round: the only thing found was a self-contained
+test bug (fixed within the run, same class as round 129's), not a change to
+the standing item-1 escalation — round 145's already-sent escalation still
+covers the current state.
+
 ### Round 149 (2026-12-07): fast verify-only check, minor master drift, no change to item 1's stakes
 
 Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`

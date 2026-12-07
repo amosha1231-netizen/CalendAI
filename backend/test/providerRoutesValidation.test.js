@@ -582,9 +582,15 @@ test('GET /:id/availability: an unanticipated error with no .status (e.g. a raw 
   t.mock.method(ProviderBooking, 'find', () => { throw new Error('MongoNetworkError: connection 3 to 10.0.0.2:27017 closed'); });
   const { server, base } = startApp(freshProviderRoutes());
   try {
-    // 2026-12-07 is a Monday.
+    // A fixed far-future Monday, not "today" — using today's actual date
+    // works only until real time passes the mocked 09:00-11:00 AM
+    // availability window, at which point the route's own "don't offer an
+    // already-started slot" filter (computeAvailableSlots, same-day branch)
+    // empties `candidates` and returns before ever reaching the mocked
+    // ProviderBooking.find() this test depends on throwing (see round 129's
+    // task_progress.md note for the sibling case with a past-date check).
     const id = new mongoose.Types.ObjectId();
-    const res = await fetch(`${base}/api/providers/${id}/availability?date=2026-12-07&serviceId=${serviceId}`);
+    const res = await fetch(`${base}/api/providers/${id}/availability?date=2099-12-07&serviceId=${serviceId}`);
     const data = await res.json();
     assert.equal(res.status, 500);
     assert.equal(data.error, 'שגיאה בטעינת הזמינות.');
@@ -788,11 +794,18 @@ test('POST /:id/book: a booking that slips in between the availability read and 
   // below returns nothing, so 09:00 AM is offered as free) — only landing by
   // the time the post-insert recheck runs (2nd find() call). Different
   // startTime/duration than this request, so the unique index never caught it.
+  // Date fixed far in the future (still a Monday), not "today" — using
+  // today's real date makes the route's own same-day "don't offer an
+  // already-started slot" filter eventually swallow the whole 09:00-11:00 AM
+  // window as real time passes it, which empties `candidates` before the
+  // route ever reaches find() at all (see providerRoutesValidation.test.js's
+  // "unexpected error" test fix in task_progress.md round 150 for the same
+  // class of bug).
   const conflictingOther = {
     _id: new mongoose.Types.ObjectId(),
     startTime: '09:15 AM',
     endTime: '09:45 AM',
-    createdAt: new Date('2026-12-07T09:00:00.000Z')
+    createdAt: new Date('2099-12-07T09:00:00.000Z')
   };
   let findCallCount = 0;
   t.mock.method(ProviderBooking, 'find', () => {
@@ -802,7 +815,7 @@ test('POST /:id/book: a booking that slips in between the availability read and 
   });
   const createdBooking = {
     _id: new mongoose.Types.ObjectId(),
-    createdAt: new Date('2026-12-07T09:00:01.000Z'), // after the conflict above
+    createdAt: new Date('2099-12-07T09:00:01.000Z'), // after the conflict above
   };
   t.mock.method(ProviderBooking, 'create', () => Promise.resolve(createdBooking));
   const deleteMock = t.mock.method(ProviderBooking, 'deleteOne', () => Promise.resolve({ deletedCount: 1 }));
@@ -811,7 +824,7 @@ test('POST /:id/book: a booking that slips in between the availability read and 
   try {
     const res = await fetch(`${base}/api/providers/${providerId}/book`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ serviceId: serviceId.toString(), date: '2026-12-07', startTime: '09:00 AM', guestName: 'Guest' })
+      body: JSON.stringify({ serviceId: serviceId.toString(), date: '2099-12-07', startTime: '09:00 AM', guestName: 'Guest' })
     });
     assert.equal(res.status, 409);
     assert.equal(findCallCount, 2, 'expected one find() for availability and one for the post-insert overlap recheck');
@@ -929,7 +942,7 @@ test('POST /:id/book: two concurrent requests for different, overlapping startTi
   t.mock.method(ProviderBooking, 'create', async (doc) => {
     // 09:30 AM: earlier createdAt, slower commit. 09:45 AM: later createdAt,
     // faster commit — the inversion described above.
-    const createdAt = doc.startTime === '09:30 AM' ? new Date(2026, 11, 7, 9, 0, 0) : new Date(2026, 11, 7, 9, 0, 5);
+    const createdAt = doc.startTime === '09:30 AM' ? new Date(2099, 11, 7, 9, 0, 0) : new Date(2099, 11, 7, 9, 0, 5);
     const delay = doc.startTime === '09:30 AM' ? 20 : 3;
     await new Promise(resolve => setTimeout(resolve, delay));
     const record = { _id: new mongoose.Types.ObjectId(), ...doc, createdAt };
@@ -951,9 +964,13 @@ test('POST /:id/book: two concurrent requests for different, overlapping startTi
 
   const { server, base } = startApp(freshProviderRoutes());
   try {
+    // Date fixed far in the future (still a Monday), not "today" — see the
+    // comment on the sibling test above for why a real-today date drifts
+    // this test into failure once real time passes the mocked availability
+    // window.
     const book = (serviceId, startTime, guestName) => fetch(`${base}/api/providers/${providerId}/book`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ serviceId: serviceId.toString(), date: '2026-12-07', startTime, guestName })
+      body: JSON.stringify({ serviceId: serviceId.toString(), date: '2099-12-07', startTime, guestName })
     });
     const [resA, resB] = await Promise.all([
       book(serviceAId, '09:30 AM', 'Guest A'),
@@ -1168,7 +1185,11 @@ test('POST /:id/book: the schedule push losing its optimistic-concurrency race d
     }
   }));
   t.mock.method(ProviderBooking, 'find', () => ({ select: () => ({ lean: async () => [] }) }));
-  const createdBooking = { _id: new mongoose.Types.ObjectId(), day: 'Monday', createdAt: new Date('2026-12-07T09:00:00.000Z') };
+  // Date fixed far in the future (still a Monday), not "today" — a real
+  // today's date drifts this test into failure once real time passes the
+  // mocked 09:00-11:00 AM availability window (see the sibling tests above
+  // for the same class of bug).
+  const createdBooking = { _id: new mongoose.Types.ObjectId(), day: 'Monday', createdAt: new Date('2099-12-07T09:00:00.000Z') };
   t.mock.method(ProviderBooking, 'create', () => Promise.resolve(createdBooking));
   const deleteMock = t.mock.method(ProviderBooking, 'deleteOne', () => Promise.resolve({ deletedCount: 1 }));
   // The provider's schedule changed (another write bumped scheduleRevision)
@@ -1180,7 +1201,7 @@ test('POST /:id/book: the schedule push losing its optimistic-concurrency race d
   try {
     const res = await fetch(`${base}/api/providers/${providerId}/book`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ serviceId: serviceId.toString(), date: '2026-12-07', startTime: '09:00 AM', guestName: 'Guest' })
+      body: JSON.stringify({ serviceId: serviceId.toString(), date: '2099-12-07', startTime: '09:00 AM', guestName: 'Guest' })
     });
     const data = await res.json();
     assert.equal(res.status, 409);
