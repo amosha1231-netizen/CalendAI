@@ -117,6 +117,44 @@ round is one `git log`/`git show` away if it's ever needed.
 
 ## Latest run notes
 
+### Round 149 (2026-12-07): fast verify-only check, minor master drift, no change to item 1's stakes
+
+Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
+(frontend): clean. `node --test` (backend): 321 tests, 305 pass, 16 fail —
+confirmed by exact test name to be the same documented `mongodb-memory-server`
+set as every round since 129 (credit concurrency x2, mutual session
+claim/cancel races x6, provider booking claim/cancel races x3, owner-refill
+tests x3, webhook idempotency x1); no `accountRoutes.test.js` whole-file
+flake this run. `node --check` on all 9 in-scope backend non-JSX files plus
+`server.js`/`aiService.js`: clean. Confirmed the 5 original scope items are
+still present in the code (`setInputText("")` in `frontend/src/App.jsx`;
+`multer` + `parseImageWithVision` + `/api/parse-image` in
+`backend/server.js`/`aiService.js`).
+
+Drift check: `git fetch origin master` — moved from `8b2c440` (round 148's
+recorded head) to `7e3b7a1`, one new merged PR: #119 ("Friend invites:
+personal link gives a close friend a free Pro month, then a Paddle friend
+discount"). `git diff 8b2c440..7e3b7a1 --stat` against the 10 in-scope files
+plus shared dependents (`User.js`, `server.js`, `App.jsx`): touches
+`backend/models/User.js` (+3 — new `friendInviteRedeemedAt`/
+`friendProEndsAt` fields and a `'friend'` value added to `proSource`, all
+top-level, none inside `providerProfile`), `backend/server.js` (+3 — mounts
+`routes/friendInviteRoutes.js`), `frontend/src/App.jsx` (+24, unrelated
+invite-UI wiring). Pure payments/referral feature — no overlap with any
+in-scope mutual/provider-booking file, and doesn't touch `providerProfile`
+(so it doesn't add to the schema gap items 1/3 already track). `gh api
+.../pulls?state=all` (120 PRs) — none with `base.ref ==
+wip/mutual-provider-booking`.
+
+Per item 4's established reasoning, did not spend this round on a fresh
+adversarial review of the 10 in-scope files: item 1 (rebase vs. close-out)
+is unchanged and this round's drift doesn't touch any in-scope or shared
+schema, so there's nothing new to reconcile and nothing that changes the
+calculus against further hardening right now.
+
+No push notification this round: pure re-confirmation of round 145's
+already-sent escalation — no new finding, no relevant drift, no regression.
+
 ### Round 148 (2026-12-06): fast verify-only check, no drift
 
 Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
