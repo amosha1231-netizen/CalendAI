@@ -117,6 +117,32 @@ round is one `git log`/`git show` away if it's ever needed.
 
 ## Latest run notes
 
+### Round 155 (2026-12-08): fast verify-only check, no drift
+
+Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
+(frontend): clean. `node --test` (backend): 321 tests, 305 pass, 16 fail —
+confirmed by exact test name to be the same documented `mongodb-memory-server`
+set as every round since 129 (credit concurrency x2, webhook idempotency x1,
+booking-link claim race x1, mutual session claim/cancel races x6, provider
+booking claim/cancel races x3, owner-refill tests x3). `node --check` on all
+9 in-scope backend non-JSX files plus `server.js`/`aiService.js`: clean.
+Confirmed the 5 original scope items are still present in the code
+(`setInputText("")` in `frontend/src/App.jsx`; `multer` +
+`parseImageWithVision` + `/api/parse-image` in
+`backend/server.js`/`aiService.js`).
+
+Drift check: `git fetch origin master` — still `7e3b7a1`, unchanged since
+round 149-154. `gh api .../pulls?state=all` (120 PRs, checked in full) —
+none with `base.ref == wip/mutual-provider-booking`.
+
+Items 1-4 are unchanged and still open, still blocked on the same human
+decision from round 117/136/145 (rebase `wip/mutual-provider-booking` onto
+master, or close this branch out). No response to that decision has arrived
+since round 145's escalation.
+
+No push notification this round: pure re-confirmation of round 145's
+already-sent escalation — no new finding, no drift, no regression.
+
 ### Round 154 (2026-12-08): fast verify-only check, no drift
 
 Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
