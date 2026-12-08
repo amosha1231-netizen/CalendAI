@@ -678,7 +678,8 @@ test('POST /:id/book: a slot that is no longer available is a 409, not a silent 
     schedule: {},
     providerProfile: {
       locationId: 'jerusalem',
-      // Monday 2026-12-07 availability 09:00-09:30 only — the client asks for 10:00, which can't match.
+      // Monday 2099-12-07 (fixed far-future date, not "today" — see providerRoutesValidation.test.js
+      // round-150/153 note) availability 09:00-09:30 only — the client asks for 10:00, which can't match.
       services: [{ _id: serviceId, name: 'Haircut', duration: 30, active: true }],
       availability: [{ day: 'Monday', startTime: '09:00 AM', endTime: '09:30 AM' }]
     }
@@ -691,7 +692,7 @@ test('POST /:id/book: a slot that is no longer available is a 409, not a silent 
     const id = new mongoose.Types.ObjectId();
     const res = await fetch(`${base}/api/providers/${id}/book`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ serviceId: serviceId.toString(), date: '2026-12-07', startTime: '10:00 AM', guestName: 'Guest' })
+      body: JSON.stringify({ serviceId: serviceId.toString(), date: '2099-12-07', startTime: '10:00 AM', guestName: 'Guest' })
     });
     assert.equal(res.status, 409);
     assert.equal(createMock.mock.callCount(), 0);
