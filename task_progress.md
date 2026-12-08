@@ -117,6 +117,59 @@ round is one `git log`/`git show` away if it's ever needed.
 
 ## Latest run notes
 
+### Round 153 (2026-12-08): found and fixed 1 more test-date-rot flake (same class as rounds 129/150)
+
+Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
+(frontend): clean. `node --test` (backend) first run showed **17** failures,
+one more than the documented 16 (321 tests, 304 pass). The extra one,
+`test/providerRoutesValidation.test.js`'s "a slot that is no longer
+available is a 409, not a silent booking", is the exact same root cause as
+rounds 129/150: it hardcoded `date: '2026-12-07'` (yesterday, as of today
+2026-12-08) as a stand-in "valid future date" with no `mock.timers`, so
+`providerRoutes.js`'s own past-date check now fires first (400) instead of
+letting the test reach the slot-unavailable check it meant to exercise
+(409). Fixed by moving the literal to the same fixed far-future Monday used
+for round 150's analogous fixes, `2099-12-07` (re-verified via
+`new Date('2099-12-07T00:00:00Z').getUTCDay()` → `1`), with a comment noting
+why (unlike this file's `mock.timers`-driven siblings). Re-ran
+`test/providerRoutesValidation.test.js` standalone: 60/60 pass. Re-ran the
+full suite: back to the documented 321 tests, 305 pass, 16 fail, confirmed
+by exact test name to be only the `mongodb-memory-server` set (credit
+concurrency x2, webhook idempotency x1, booking-link claim race x1, mutual
+session claim/cancel races x6, provider booking claim/cancel races x3,
+owner-refill tests x3). `node --check` on all 10 in-scope backend files plus
+`server.js`/`aiService.js`/the edited test file: clean. Confirmed the 5
+original scope items are still present in the code (`setInputText("")` in
+`frontend/src/App.jsx`; `multer` + `parseImageWithVision` +
+`/api/parse-image` in `backend/server.js`/`aiService.js`).
+
+This is now the **second** recurrence of this exact flake class hitting
+`providerRoutesValidation.test.js` specifically (rounds 129, 150, now 153),
+each time a different hardcoded `2026-12-0x` literal crossing whatever
+real-time threshold it happened to be sensitive to. Reinforcing round 150's
+recommendation: a shared `farFutureIsoDate()` test helper (or just importing
+a fixed `2099-12-07` constant across this file's `mock.timers`-free tests)
+would remove this whole recurring class instead of patching one literal at
+a time, each one several rounds apart, as real time keeps advancing past
+them. Not done this round — it's a test-only change and item 1 (below)
+still makes any further investment in this branch's own code low-value
+until the rebase/close-out decision lands; flagging again for whenever that
+unblocks.
+
+Drift check: `git fetch origin master` — still `7e3b7a1`, unchanged since
+round 149/150/151/152. `gh api .../pulls?state=all&base=wip/mutual-provider-booking`
+— still empty, no PR open against this branch.
+
+Items 1-4 are unchanged and still open, still blocked on the same human
+decision from round 117/136/145 (rebase `wip/mutual-provider-booking` onto
+master, or close this branch out). No response to that decision has arrived
+since round 145's escalation.
+
+No push notification this round: the only thing found was a self-contained
+test bug (fixed within the run, same class as rounds 129/150's), not a
+change to the standing item-1 escalation — round 145's already-sent
+escalation still covers the current state.
+
 ### Round 152 (2026-12-07): fast verify-only check, no drift
 
 Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
