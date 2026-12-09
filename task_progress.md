@@ -117,6 +117,59 @@ round is one `git log`/`git show` away if it's ever needed.
 
 ## Latest run notes
 
+### Round 160 (2026-12-09): fast verify-only check, minor master drift (one touch to an in-scope file, additive/non-conflicting)
+
+Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
+(frontend): clean. `node --test` (backend): 321 tests, 305 pass, 16 fail —
+confirmed by exact test name to be the same documented `mongodb-memory-server`
+set as every round since 129 (credit concurrency x2, webhook idempotency x1,
+booking-link claim race x1, mutual session claim/cancel races x6, provider
+booking claim/cancel races x3, owner-refill tests x3). `node --check` on all
+9 in-scope backend non-JSX files plus `server.js`/`aiService.js`: clean.
+Confirmed the 5 original scope items are still present in the code
+(`setInputText("")` in `frontend/src/App.jsx`; `multer` +
+`parseImageWithVision` + `/api/parse-image` in
+`backend/server.js`/`aiService.js`).
+
+Drift check: `git fetch origin master` — moved from `b7ac867` (round 159's
+recorded head) to `2d13620`, 4 new merged PRs: #122 (weather sheet 7-day
+forecast with dates), #123 (landing "Powered by Claude" line; Terms wording),
+#124 (meet links: hide times a friend marked on another open link; friend
+picks other times with a picker, host sets one with a tap), #125 (fix "Send
+by email" opening a blank `about:blank` tab). `git diff b7ac867..2d13620
+--stat` against the 10 in-scope files plus shared dependents (`User.js`,
+`server.js`, `App.jsx`): touches only `backend/server.js` (+161, unrelated —
+new weather/Terms/email-share routes, none in the in-scope route files) and,
+materially, `frontend/src/components/MutualScheduler.jsx` (+14/-5): `sendEmail`
+now opens a mail-app chooser modal (`EmailShareChooser`/`emailShare.js`,
+PR #125's fix) instead of a bare `mailto:` link, and the Google-busy-time
+fetch now also surfaces `source === 'held'` windows (a friend's pick on
+another of the host's open meeting links, labeled "Pending", PR #124) in
+addition to `source === 'google'`. Both changes are additive UI/display logic
+confined to the share-screen/busy-time-rendering paths — neither touches the
+slot-claim atomicity, confirm/cancel, or desync-guard logic this branch has
+hardened in that file. `gh api .../pulls?state=all&base=wip/mutual-provider-
+booking` — still empty, no PR open against this branch.
+
+Per item 4's established reasoning (and consistent with round 146's call on a
+similarly small, additive, non-conflicting touch), this round's drift adds to
+the pile a rebase will eventually reconcile but doesn't change the stakes of
+item 1 the way rounds 125/133/136/145 did — no new schema or confirm-flow
+logic collision. No fresh adversarial review of the 10 in-scope files this
+round for the same reason as every reduced-cadence round since 125.
+
+Items 1-4 are unchanged and still open, still blocked on the same human
+decision from round 117/136/145 (rebase `wip/mutual-provider-booking` onto
+master, or close this branch out). No response to that decision has arrived
+since round 145's escalation — now **15 rounds** (145-159) and roughly two
+days of wall-clock time without a reply.
+
+No push notification this round: this round's drift is additive/non-
+conflicting (same category as round 146's), not a new collision with this
+branch's hardened logic — round 145's already-sent escalation still covers
+the current state, and repeating it for an incremental, non-conflicting
+addition would just be noise.
+
 ### Round 159 (2026-12-09): fast verify-only check, minor unrelated master drift
 
 Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
