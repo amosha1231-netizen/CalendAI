@@ -80,9 +80,17 @@ export default function OpenMeetings({ lang, apiBase, authHeaders, formatPicked,
       }
       if (!res.ok) throw new Error(data.error || L('לא הצלחנו לקבוע את הזמן', 'Could not book this time'));
       const who = decline ? [decline.name, ...(item.groupSize > 1 ? item.names || [] : [])].join(', ') : item.names && item.names.length ? item.names.join(', ') : '';
+      const meetLink = data.googleCalendar && data.googleCalendar.meetLink;
+      // Who never got an invite (didn't answer): the host forwards them the details.
+      const missing = !decline && !oneOnOne(item) && item.responded < item.groupSize;
+      const detailsMsg = L(
+        `היי! 👋 נקבעה הפגישה "${item.subject}" (${item.duration} דק׳)\n📅 ${label(time)}${meetLink ? `\n🎥 קישור Google Meet: ${meetLink}` : ''}\nנתראה!`,
+        `Hi! 👋 "${item.subject}" is set (${item.duration} min)\n📅 ${label(time)}${meetLink ? `\n🎥 Google Meet: ${meetLink}` : ''}\nSee you there!`
+      );
       setBooked({
         text: L(`נקבע: ${item.subject}${who ? ` עם ${who}` : ''}, ${label(time)}`, `Booked: ${item.subject}${who ? ` with ${who}` : ''}, ${label(time)}`),
-        meetLink: data.googleCalendar && data.googleCalendar.meetLink
+        meetLink,
+        shareText: missing ? detailsMsg : null
       });
       setAsk(null);
       if (onBooked) onBooked();
@@ -197,6 +205,15 @@ export default function OpenMeetings({ lang, apiBase, authHeaders, formatPicked,
         <div className="mb-2 rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-800">
           <p className="flex items-center gap-1.5"><Check className="w-4 h-4 shrink-0" /><span>{booked.text}</span></p>
           {booked.meetLink && <MeetLinkCard link={booked.meetLink} lang={lang} className="mt-2" />}
+          {booked.shareText && (
+            <div className="mt-2" data-testid="send-details">
+              <p className="text-xs text-green-900 mb-1.5">{L('מי שלא ענה לא קיבל הזמנה. שלח/י לו את הפרטים:', "Those who didn't answer got no invite. Send them the details:")}</p>
+              <a href={`https://wa.me/?text=${encodeURIComponent(booked.shareText)}`} target="_blank" rel="noopener noreferrer"
+                className="flex items-center justify-center rounded-full bg-green-600 text-white px-4 py-2.5 text-sm font-bold">
+                {L('שלח את הפרטים בוואטסאפ', 'Send the details on WhatsApp')}
+              </a>
+            </div>
+          )}
         </div>
       )}
       {items.length > 0 && (
