@@ -5,6 +5,8 @@ import { detectContact } from "../utils/contactDetect";
 import { motzashStartMinutes, motzashStartClock } from "../utils/shabbatHelper";
 import MeetLinkCard, { MeetToggle } from "./MeetLinkCard";
 import OpenMeetings from "./OpenMeetings";
+import EmailShareChooser from "./EmailShareChooser";
+import { prefersMailApp, openMailApp } from "../utils/emailShare";
 
 const API_BASE = import.meta.env.VITE_API_URL || "";
 
@@ -561,6 +563,7 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
     setStep('pick');
   };
 
+  const [emailDraft, setEmailDraft] = useState(null);
   const openExternal = (url) => {
     try {
       const w = window.open(url, '_blank');
@@ -579,7 +582,9 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
   const sendEmail = () => {
     const to = contact.type === 'email' ? contact.value : '';
     const subj = L(`תיאום ${meetingTitle}`, `Scheduling: ${meetingTitle}`);
-    openExternal(`mailto:${to}?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(shareMessage)}`);
+    const draft = { to, subject: subj, body: shareMessage };
+    if (prefersMailApp()) openMailApp(draft);
+    else setEmailDraft(draft);
   };
   const copyMessage = async () => {
     try {
@@ -728,6 +733,7 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
   const title = t.mutualTitle || L('תיאום פגישה עם חבר', 'Meet a friend');
   const shell = (children, { onBack, backArrow, icon, heading, sub, backDisabled } = {}) => (
     <div className="booking-container" dir={isRTL ? 'rtl' : 'ltr'} role="dialog" aria-modal="true" aria-label={title}>
+      <EmailShareChooser open={!!emailDraft} email={emailDraft} isHebrew={isRTL} onClose={() => setEmailDraft(null)} />
       <div className="booking-header">
         <button onClick={onBack || onClose} className="booking-close-btn" disabled={backDisabled} aria-label={L('סגור', 'Close')}>
           <X className="w-5 h-5" />
