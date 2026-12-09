@@ -16,7 +16,8 @@ export {
   describeWeatherCode, isWetCode, usesFahrenheit, formatTemp, placeLabel, localParts, normalizeForecast
 } from './weatherFormat.js';
 
-const CACHE_KEY = 'calendai-weather-cache';
+// v2: 7-day forecast (v1 held 3 days).
+const CACHE_KEY = 'calendai-weather-cache-v2';
 const CACHE_MS = 30 * 60 * 1000;
 const PREFS_KEY = 'calendai-daily-tips';
 export const DAILY_TIPS_PREFS_EVENT = 'calendai:daily-tips-prefs';
@@ -53,7 +54,7 @@ function buildUrl(lat, lng) {
     'hourly=temperature_2m,apparent_temperature,precipitation_probability,weather_code,uv_index,wind_speed_10m,is_day',
     'daily=weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_min,apparent_temperature_max,precipitation_probability_max,uv_index_max,wind_speed_10m_max,sunrise,sunset',
     'timezone=auto',
-    'forecast_days=3',
+    'forecast_days=7',
     'timeformat=unixtime'
   ].join('&');
   return `https://api.open-meteo.com/v1/forecast?${q}`;
