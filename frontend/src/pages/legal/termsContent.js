@@ -13,7 +13,7 @@ const en = {
   back: 'Back to CalendAI',
   rights: 'All rights reserved.',
   title: 'Terms of Service',
-  updated: 'Last updated: December 6, 2026',
+  updated: 'Last updated: December 9, 2026',
   intro: [
     'Welcome to **CalendAI** ("the App", "the Service", "we", "our", or "us"), an AI scheduling assistant operated from Israel. These Terms of Service ("Terms") apply to the website www.calendai.org, the CalendAI apps for Android and iOS, and every feature they offer.',
     'By creating an account, signing in, or otherwise using the Service, you agree to these Terms and to our [Privacy Policy](/privacy). If you do not agree, please do not use the Service.'
@@ -236,7 +236,8 @@ const en = {
     {
       id: 'discontinuation', icon: Power, color: 'text-amber-500', title: 'Changes to and Discontinuation of the Service',
       blocks: [
-        { p: 'We may suspend, modify, or discontinue the Service or any part of it (including any feature, integration, or plan), temporarily or permanently, at any time. Where reasonable, we will give advance notice before discontinuing the Service or a paid feature.' },
+        { p: 'We may suspend, modify, or discontinue the Service or any part of it (including any feature, integration, or plan), temporarily or permanently, at any time and for any reason, at our sole discretion. This includes stopping the Service entirely. Where reasonable, we will give advance notice before discontinuing the Service or a paid feature.' },
+        { p: 'We may also add new features, services, plans, or integrations, and change how existing ones work (including usage limits and what each plan includes), at any time. New paid features or plans will be offered to you, never charged without your consent.' },
         { p: 'If we discontinue the Service or a paid plan, paid subscriptions will not renew, and we will refund the unused part of any period you paid for on the website. Other than that, and to the fullest extent permitted by law, we are not liable for any suspension, modification, or discontinuation of the Service.' }
       ]
     },
@@ -266,7 +267,7 @@ const he = {
   back: 'חזרה ל-CalendAI',
   rights: 'כל הזכויות שמורות.',
   title: 'תנאי שימוש',
-  updated: 'עודכן לאחרונה: 6 בדצמבר 2026',
+  updated: 'עודכן לאחרונה: 9 בדצמבר 2026',
   intro: [
     'ברוכים הבאים ל-**CalendAI** ("האפליקציה", "השירות", "אנחנו"), עוזר תזמון מבוסס בינה מלאכותית המופעל מישראל. תנאי שימוש אלה ("התנאים") חלים על האתר www.calendai.org, על אפליקציות CalendAI ל-Android ול-iOS ועל כל השירותים הניתנים בהם.',
     'ביצירת חשבון, בהתחברות או בכל שימוש אחר בשירות, אתם מסכימים לתנאים אלה ול[מדיניות הפרטיות](/privacy). אם אינכם מסכימים, אנא אל תשתמשו בשירות. התנאים מנוסחים בלשון רבים מטעמי נוחות, ומתייחסים לכל המגדרים.'
@@ -489,7 +490,8 @@ const he = {
     {
       id: 'discontinuation', icon: Power, color: 'text-amber-500', title: 'שינוי השירות והפסקתו',
       blocks: [
-        { p: 'אנחנו רשאים להשעות, לשנות או להפסיק את השירות או כל חלק ממנו (כולל פיצ\'ר, חיבור או מסלול), באופן זמני או קבוע, בכל עת. כשהדבר סביר, ניתן הודעה מראש לפני הפסקת השירות או פיצ\'ר בתשלום.' },
+        { p: 'אנחנו רשאים להשעות, לשנות או להפסיק את השירות או כל חלק ממנו (כולל פיצ\'ר, חיבור או מסלול), באופן זמני או קבוע, בכל עת ומכל סיבה, לפי שיקול דעתנו הבלעדי. זה כולל הפסקה מלאה של השירות. כשהדבר סביר, ניתן הודעה מראש לפני הפסקת השירות או פיצ\'ר בתשלום.' },
+        { p: 'אנחנו רשאים גם להוסיף פיצ\'רים, שירותים, מסלולים או חיבורים חדשים, ולשנות את אופן הפעולה של הקיימים (כולל מגבלות שימוש ומה כלול בכל מסלול), בכל עת. פיצ\'רים או מסלולים חדשים בתשלום יוצעו לכם, ולעולם לא נחייב אתכם בלי הסכמתכם.' },
         { p: 'אם נפסיק את השירות או מסלול בתשלום, המנויים לא יתחדשו, ונחזיר את החלק שלא נוצל מתקופה ששולמה באתר. מעבר לכך, ובמידה המרבית המותרת לפי החוק, איננו אחראים להשעיה, לשינוי או להפסקה של השירות.' }
       ]
     },

@@ -30,6 +30,7 @@ const COPY = {
     title1: 'היומן שלך,',
     title2: 'חושב איתך.',
     subtitle: 'אמרו או כתבו מה צריך, ו-CalendAI ימצא זמן, יתאם פגישות ויעיר אתכם בדיוק בזמן.',
+    poweredBy: 'מופעל על ידי Claude של Anthropic, אחד ממודלי ה-AI המתקדמים בעולם',
     apple: 'המשך עם Apple',
     google: 'המשך עם Google',
     outlook: 'המשך עם Outlook',
@@ -53,6 +54,7 @@ const COPY = {
     title1: 'Your calendar,',
     title2: 'thinking with you.',
     subtitle: 'Say or type what you need. CalendAI finds the time, schedules meetings and wakes you up right on time.',
+    poweredBy: "Powered by Claude from Anthropic, one of the world's most advanced AI models",
     apple: 'Continue with Apple',
     google: 'Continue with Google',
     outlook: 'Continue with Outlook',
@@ -222,6 +224,9 @@ export default function LandingPage({ t, lang, onLogin, onMicrosoftLogin, onAppl
               {c.title1}<br /><span className="text-aurora">{c.title2}</span>
             </h1>
             <p className="mt-4 text-[16.5px] sm:text-lg text-[#6E7189] leading-relaxed max-w-xl mx-auto lg:mx-0">{c.subtitle}</p>
+            <p className="mt-3 text-[13px] font-medium text-[#6E7189] max-w-xl mx-auto lg:mx-0">
+              <Sparkles className="inline w-3.5 h-3.5 text-brand -mt-0.5 me-1" aria-hidden="true" />{c.poweredBy}
+            </p>
 
             {/* Sign-in */}
             <div className="mt-7 flex flex-col gap-2.5 max-w-md mx-auto lg:mx-0">
