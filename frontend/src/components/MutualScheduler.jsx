@@ -3,6 +3,7 @@ import { Calendar, Clock, Loader2, X, Check, Mail, AlertCircle, Users, Sparkles,
 import safeStorage from "../utils/safeStorage";
 import { detectContact } from "../utils/contactDetect";
 import { motzashStartMinutes, motzashStartClock } from "../utils/shabbatHelper";
+import { offeredTimesText } from "../utils/shareTimes";
 import MeetLinkCard, { MeetToggle } from "./MeetLinkCard";
 import OpenMeetings from "./OpenMeetings";
 import EmailShareChooser from "./EmailShareChooser";
@@ -48,9 +49,8 @@ const DAY_PARTS = [
   ['ערב', 'Evening', 16 * 60, 24 * 60]
 ];
 
-// The short message sent on WhatsApp / SMS / email. Lists the times only when
-// there are a few; otherwise sums them up, so the friend opens the link (which
-// also stays up to date when a time is no longer free).
+// The short message sent on WhatsApp / SMS / email. Always lists the times
+// (grouped by day, runs as ranges) so the friend sees them before opening the link.
 export function buildShareMessage({ lang, picked, link, title, duration, groupSize = 1, note = '' }) {
   if (!link) return '';
   const he = lang === 'he';
@@ -59,18 +59,7 @@ export function buildShareMessage({ lang, picked, link, title, duration, groupSi
     const date = new Date(y, m - 1, d);
     return he ? `${DAY_NAMES_HE[DAY_KEYS[date.getDay()]]} ${d}.${m}` : `${DAY_SHORT_EN[date.getDay()]} ${d}.${m}`;
   };
-  const n = picked.length;
-  const dates = [...new Set(picked.map(p => p.date))].sort();
-  let times;
-  if (n <= 3) {
-    times = picked.map(p => `• ${dayOf(p.date)} · ${hhmm(p.start)}`).join('\n');
-  } else if (dates.length === 1) {
-    times = he ? `הצעתי ${n} זמנים ביום ${dayOf(dates[0])}.` : `I offered ${n} times on ${dayOf(dates[0])}.`;
-  } else {
-    times = he
-      ? `הצעתי ${n} זמנים בין ${dayOf(dates[0])} ל${dayOf(dates[dates.length - 1])}.`
-      : `I offered ${n} times between ${dayOf(dates[0])} and ${dayOf(dates[dates.length - 1])}.`;
-  }
+  const times = offeredTimesText(picked, p => dayOf(p));
   const noteLine = note && note.trim() ? `\n📝 ${note.trim()}` : '';
   if (groupSize > 1) {
     return he
