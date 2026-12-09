@@ -110,6 +110,13 @@ export function WeatherChip({ lang = 'he', onOpen }) {
 
 // ── Forecast sheet ──────────────────────────────────────────────────────────
 
+function dayDate(unixSec, tz) {
+  try {
+    const p = localParts(unixSec + 12 * 3600, tz);
+    return `${p.d}.${p.mo}`;
+  } catch (e) { return ''; }
+}
+
 function dayName(unixSec, tz, i, lang) {
   if (i === 0) return lang === 'he' ? 'היום' : 'Today';
   if (i === 1) return lang === 'he' ? 'מחר' : 'Tomorrow';
@@ -211,7 +218,7 @@ export function WeatherSheet({ lang = 'he', onClose }) {
                 </div>
               </div>
 
-              {/* Three days */}
+              {/* Seven days */}
               <div className="bg-white rounded-[22px] shadow-soft divide-y divide-[#F0EEF6]">
                 {weather.daily.map((d, i) => {
                   const di = describeWeatherCode(d.code, { lang });
@@ -219,7 +226,10 @@ export function WeatherSheet({ lang = 'he', onClose }) {
                   const width = Math.max(8, ((d.max - d.min) / span) * 100);
                   return (
                     <div key={d.time} className="flex items-center gap-3 px-4 py-3">
-                      <span className="w-16 text-sm font-bold text-[#0E1020] truncate">{dayName(d.time, tz, i, lang)}</span>
+                      <span className="w-16 min-w-0 leading-tight">
+                        <span className="block text-sm font-bold text-[#0E1020] truncate">{dayName(d.time, tz, i, lang)}</span>
+                        {i > 0 && <span className="block text-[10.5px] text-[#A3A6BB]" dir="ltr">{dayDate(d.time, tz)}</span>}
+                      </span>
                       <span className="text-[20px] w-7 text-center" aria-hidden="true" title={di.label}>{di.emoji}</span>
                       <span className={`w-10 text-[11.5px] font-semibold ${d.rain >= 20 ? 'text-sky-600' : 'text-[#A3A6BB]'}`} dir="ltr">☔{d.rain}%</span>
                       <span className="text-[13px] text-[#6E7189] w-8 text-end" dir="ltr">{T(d.min)}</span>
