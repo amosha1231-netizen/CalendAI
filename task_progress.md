@@ -117,6 +117,41 @@ round is one `git log`/`git show` away if it's ever needed.
 
 ## Latest run notes
 
+### Round 159 (2026-12-09): fast verify-only check, minor unrelated master drift
+
+Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
+(frontend): clean. `node --test` (backend): 321 tests, 305 pass, 16 fail —
+confirmed by exact test name to be the same documented `mongodb-memory-server`
+set as every round since 129 (credit concurrency x2, webhook idempotency x1,
+booking-link claim race x1, mutual session claim/cancel races x6, provider
+booking claim/cancel races x3, owner-refill tests x3). `node --check` on all
+9 in-scope backend non-JSX files plus `server.js`/`aiService.js`: clean.
+Confirmed the 5 original scope items are still present in the code
+(`setInputText("")` in `frontend/src/App.jsx`; `multer` +
+`parseImageWithVision` + `/api/parse-image` in
+`backend/server.js`/`aiService.js`).
+
+Drift check: `git fetch origin master` — moved from `7e3b7a1` (round 158's
+recorded head) to `b7ac867`, one new merged PR: #121 ("Friend invites: open
+promotion — free Pro month for every new Google/Apple sign-up"). `git diff
+7e3b7a1..b7ac867 --stat` against the 10 in-scope files plus shared
+dependents (`User.js`, `server.js`, `App.jsx`): touches only `backend/
+models/User.js` (+2 — new top-level `friendPromo`/`friendPromoIpHash`
+fields, not inside `providerProfile`) and `frontend/src/App.jsx` (+14,
+unrelated promo-banner UI). No overlap with any in-scope file or with
+`providerProfile`. `gh api .../pulls?state=all&base=wip/mutual-provider-
+booking` — still empty, no PR open against this branch.
+
+Items 1-4 are unchanged and still open, still blocked on the same human
+decision from round 117/136/145 (rebase `wip/mutual-provider-booking` onto
+master, or close this branch out). No response to that decision has arrived
+since round 145's escalation — now **14 rounds** (145-158) and roughly two
+days of wall-clock time without a reply.
+
+No push notification this round: pure re-confirmation of round 145's
+already-sent escalation — no new finding, no drift reaching in-scope files,
+no regression.
+
 ### Round 158 (2026-12-09): fast verify-only check, no drift
 
 Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
