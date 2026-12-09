@@ -42,7 +42,22 @@ const { getScheduleEventsForDate, isZeroDurationEvent, occurrenceDateOf, nextDat
 const { detectContact } = require('./services/contactDetect');
 const { notifyUser } = require('./services/userNotify');
 const { verifyAppleIdentityToken, isAppleEmailVerified } = require('./services/appleAuth');
-const { normalizeGroupSize, openSlots, groupStatus, responderKey, pendingSummary } = require('./services/groupBooking');
+const { normalizeGroupSize, openSlots, groupStatus, responderKey, pendingSummary, heldTimes, slotHeldBy, slotIsPast, slotClashesSchedule } = require('./services/groupBooking');
+
+// Times friends already marked on a host's open meeting links, so parallel
+// coordinations never hand the same hour to two people (see heldTimes).
+async function loadHeldTimes(hostId, excludeBookingId = null) {
+  try {
+    const others = await Booking.find({
+      hostId, status: 'active', isLocked: { $ne: true }, 'responses.0': { $exists: true },
+      ...(excludeBookingId ? { bookingId: { $ne: excludeBookingId } } : {})
+    }).select('bookingId hostTimezone status isLocked groupSize responses slots duration date subject').limit(50).lean();
+    return heldTimes(others, { excludeBookingId });
+  } catch (err) {
+    console.error('Held times lookup failed:', err.message);
+    return [];
+  }
+}
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } }); // 10MB max
 
 dotenv.config({ path: path.join(__dirname, '.env') });
@@ -2509,8 +2524,15 @@ app.get('/api/schedule/free-slots', async (req, res) => {
         if (endMinutes <= startMinutes) endMinutes += 1440;
         return { startMinutes, endMinutes, title: String(event.title || event.summary || ''), source: event.source === 'google' ? 'google' : 'calendai' };
       })
-      .filter(Boolean)
-      .sort((a, b) => a.startMinutes - b.startMinutes);
+      .filter(Boolean);
+    // Times a friend already marked on one of the host's open meeting links.
+    if (dateISO && mongoose.Types.ObjectId.isValid(userId)) {
+      for (const h of await loadHeldTimes(userId)) {
+        if (h.date !== dateISO) continue;
+        busy.push({ startMinutes: h.start, endMinutes: h.end, title: `${h.subject}${h.names.length ? ` · ${h.names.join(', ')}` : ''}`, source: 'held' });
+      }
+    }
+    busy.sort((a, b) => a.startMinutes - b.startMinutes);
 
     res.json({
       busy,
@@ -4730,6 +4752,8 @@ app.get('/api/booking-links/pending', async (req, res) => {
     const bookings = await Booking.find({ hostId, status: 'active', isLocked: { $ne: true } })
       .sort({ createdAt: -1 }).limit(30).lean();
     const host = bookings.length ? await User.findById(hostId).select('schedule').lean().catch(() => null) : null;
+    // Each link's times say when a friend marked them on another open link.
+    const held = heldTimes(bookings);
     const items = bookings
       .map(b => ({
         bookingId: b.bookingId,
@@ -4737,7 +4761,7 @@ app.get('/api/booking-links/pending', async (req, res) => {
         subject: b.subject,
         duration: b.duration,
         createdAt: b.createdAt,
-        ...pendingSummary(b, { schedule: host && host.schedule })
+        ...pendingSummary(b, { schedule: host && host.schedule, held })
       }))
       // A link whose times all passed, with nobody answering, is just stale.
       .filter(item => item.times.length > 0 || item.responded > 0 || item.declines.length > 0);
@@ -4884,10 +4908,13 @@ app.get('/api/booking/:id', async (req, res) => {
     // added since, and (group links) still possible for everyone who answered.
     // Each keeps its index into booking.slots, which confirm/respond take.
     const host = booking.isLocked ? null : await User.findById(booking.hostId).select('schedule').lean().catch(() => null);
+    // Times another friend already marked on the host's other open links are
+    // left out too, so two people never get the same hour.
+    const held = booking.isLocked ? [] : await loadHeldTimes(booking.hostId, booking.bookingId);
     // offeredBusy is the host's own business: the friend just sees a time.
-    const availableSlots = booking.isLocked ? [] : openSlots(booking, { schedule: host && host.schedule }).map(({ offeredBusy, ...slot }) => slot);
+    const availableSlots = booking.isLocked ? [] : openSlots(booking, { schedule: host && host.schedule, held }).map(({ offeredBusy, ...slot }) => slot);
     const group = normalizeGroupSize(booking.groupSize) > 1
-      ? { ...groupStatus(booking, { schedule: host && host.schedule }), names: (booking.responses || []).map(r => r.name) }
+      ? { ...groupStatus(booking, { schedule: host && host.schedule, held }), names: (booking.responses || []).map(r => r.name) }
       : null;
     // One-on-one link where the friend marked several times: the host picks one.
     const firstAnswer = normalizeGroupSize(booking.groupSize) <= 1 && Array.isArray(booking.responses) ? booking.responses[0] : null;
@@ -5096,8 +5123,106 @@ function readGuestContact(body) {
   };
 }
 
+// The other times a friend picked when none of the offered ones suit:
+// [{ date: 'YYYY-MM-DD', hour, minute }], up to 12, not past, within 60 days,
+// ending the same day.
+function readProposedTimes(raw, booking) {
+  if (raw === undefined || raw === null) return { times: [] };
+  if (!Array.isArray(raw)) return { error: 'proposedTimes must be a list.' };
+  if (raw.length > 12) return { error: 'Pick up to 12 times.' };
+  const latest = new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10);
+  const seen = new Set();
+  const times = [];
+  for (const t of raw) {
+    const date = t && typeof t.date === 'string' ? t.date : '';
+    const hour = Number(t && t.hour);
+    const minute = Number(t && t.minute);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) return { error: 'Invalid proposed date.' };
+    if (!Number.isInteger(hour) || hour < 0 || hour > 23 || !Number.isInteger(minute) || minute < 0 || minute > 59) return { error: 'Invalid proposed time.' };
+    if (hour * 60 + minute + Number(booking.duration || 0) > 1440) return { error: 'A proposed time must end the same day.' };
+    if (date > latest || slotIsPast(booking, { date, hour, minute })) return { error: 'A proposed time has passed or is too far ahead.' };
+    if (isShabbatEvent(dayNameOfIso(date), `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`, date)) return { error: 'No meetings on Shabbat.' };
+    const k = `${date}|${hour}|${minute}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    times.push({ date, hour, minute });
+  }
+  times.sort((a, b) => (a.date === b.date ? (a.hour * 60 + a.minute) - (b.hour * 60 + b.minute) : a.date < b.date ? -1 : 1));
+  return { times };
+}
+
 /**
- * POST /api/booking/:id/decline  { guestName, guestEmail|guestPhone, note? }
+ * POST /api/booking-links/:id/accept-proposal  { declineKey, date, hour, minute, allowBusy? }
+ * A friend said none of the times suit and picked other times instead: the
+ * host sets the meeting on one of those. The time is added to the link and
+ * booked like a normal choose (calendar, Google invite, Meet link), with that
+ * friend as the guest (group links: plus everyone who already answered).
+ */
+app.post('/api/booking-links/:id/accept-proposal', async (req, res) => {
+  let claimed = false;
+  let addedSlot = null;
+  const state = {};
+  const { id } = req.params;
+  try {
+    const hostId = getAuthenticatedUserId(req);
+    if (!hostId || !mongoose.Types.ObjectId.isValid(hostId)) return res.status(401).json({ error: 'Sign in first.' });
+    const body = req.body || {};
+    const allowBusy = body.allowBusy === true;
+    const booking = await Booking.findOne({ bookingId: id }).lean();
+    if (!booking || String(booking.hostId) !== String(hostId)) return res.status(404).json({ error: 'Booking not found.' });
+    if (booking.status !== 'active') return res.status(409).json({ error: 'This meeting is already set.' });
+    if (booking.isLocked) return res.status(400).json({ error: 'This link has one fixed time.' });
+    const decline = (booking.declines || []).find(d => d.key === body.declineKey);
+    if (!decline) return res.status(404).json({ error: 'That answer was not found.' });
+    const hour = Number(body.hour);
+    const minute = Number(body.minute);
+    const proposal = (decline.proposals || []).find(p => p.date === body.date && p.hour === hour && p.minute === minute);
+    if (!proposal) return res.status(400).json({ error: 'Pick one of the times your friend suggested.' });
+    if (slotIsPast(booking, proposal)) return res.status(400).json({ error: 'This time has passed.' });
+    const host = await User.findById(hostId).select('schedule').lean().catch(() => null);
+    const busy = slotClashesSchedule(booking, proposal, host && host.schedule)
+      || !!slotHeldBy(booking, proposal, await loadHeldTimes(hostId, id));
+    if (busy && !allowBusy) return res.status(409).json({ error: 'This time is busy in your calendar.', code: 'busy' });
+
+    // Reuse the offered time if it is the same one, otherwise add it.
+    let slotIndex = (booking.slots || []).findIndex(s => s && !s.booked && (s.date || booking.date) === proposal.date && s.hour === hour && s.minute === minute);
+    const newSlot = { date: proposal.date, hour, minute, offeredBusy: !!(busy && allowBusy), booked: false };
+    const claimedBooking = await Booking.findOneAndUpdate(
+      { bookingId: id, status: 'active' },
+      slotIndex >= 0 ? { $set: { status: 'processing' } } : { $set: { status: 'processing' }, $push: { slots: newSlot } },
+      { new: true }
+    ).lean();
+    if (!claimedBooking) return res.status(409).json({ error: 'This booking has already been claimed.' });
+    claimed = true;
+    if (slotIndex < 0) {
+      addedSlot = newSlot;
+      slotIndex = claimedBooking.slots.length - 1;
+    }
+    const others = (claimedBooking.responses || []).filter(r => r.key !== decline.key);
+    const isGroup = normalizeGroupSize(claimedBooking.groupSize) > 1 && others.length > 0;
+    const guest = isGroup
+      ? {
+          name: [decline.name, ...others.map(m => m.name)].join(', ').slice(0, 300),
+          email: '',
+          attendeeEmails: [decline.email, ...others.map(m => m.email)].filter(Boolean),
+          phone: [decline.phone, ...others.map(m => m.phone)].filter(Boolean).join(', ').slice(0, 200),
+          notes: decline.note || ''
+        }
+      : { name: decline.name, email: decline.email || '', phone: decline.phone || '', notes: decline.note || '' };
+    const result = await finalizeClaimedBooking(id, claimedBooking, slotIndex, guest, state, { allowBusy });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    console.error('Accept proposal error:', err);
+    await rollbackClaimedBooking(id, state, claimed);
+    if (addedSlot) {
+      await Booking.updateOne({ bookingId: id }, { $pull: { slots: { date: addedSlot.date, hour: addedSlot.hour, minute: addedSlot.minute, booked: false } } }).catch(() => {});
+    }
+    res.status(err.status || 500).json({ error: err.message || 'Failed to book this time.' });
+  }
+});
+
+/**
+ * POST /api/booking/:id/decline  { guestName, guestEmail|guestPhone, note?, proposedTimes? }
  * A friend says none of the offered times suit them. It never counts as an
  * answer (the link stays open for others, or for a later pick); the host is
  * pinged and sees it in "open meetings" with the note.
@@ -5112,16 +5237,22 @@ app.post('/api/booking/:id/decline', async (req, res) => {
     if (!booking) return res.status(404).json({ error: 'Booking not found.' });
     if (booking.isLocked) return res.status(400).json({ error: 'This link has one fixed time.' });
     if (booking.status !== 'active') return res.status(409).json({ error: 'This meeting is already set.' });
+    const proposals = readProposedTimes(req.body.proposedTimes, booking);
+    if (proposals.error) return res.status(400).json({ error: proposals.error });
     const key = responderKey(guest);
-    const entry = { key, name: guest.name, email: guest.email, phone: guest.phone, note, at: new Date() };
+    const entry = { key, name: guest.name, email: guest.email, phone: guest.phone, note, proposals: proposals.times, at: new Date() };
     const had = (booking.declines || []).some(d => d.key === key);
     const saved = had
       ? await Booking.findOneAndUpdate({ bookingId: id, status: 'active', 'declines.key': key }, { $set: { 'declines.$': entry } }, { new: true }).lean()
       : await Booking.findOneAndUpdate({ bookingId: id, status: 'active', 'declines.key': { $ne: key }, 'declines.19': { $exists: false } }, { $push: { declines: entry } }, { new: true }).lean();
     if (!saved) return res.status(409).json({ error: 'Could not save your answer.' });
     notifyUser(saved.hostId.toString(), {
-      title: `🙁 ${guest.name}: none of the times suit`,
-      body: note ? `${saved.subject}: ${note}` : `${saved.subject}: send new times`,
+      title: proposals.times.length
+        ? `🕑 ${guest.name} suggested ${proposals.times.length === 1 ? 'another time' : `${proposals.times.length} other times`}`
+        : `🙁 ${guest.name}: none of the times suit`,
+      body: proposals.times.length
+        ? `${saved.subject}: tap to choose one`
+        : note ? `${saved.subject}: ${note}` : `${saved.subject}: send new times`,
       url: '/?mutual=1',
       tag: `booking-decline-${id}`
     });
@@ -5150,6 +5281,13 @@ app.post('/api/booking/:id/confirm', async (req, res) => {
     if (booking.status !== 'active') return res.status(409).json({ error: booking.status === 'processing' ? 'This booking is being confirmed.' : 'This booking link has already been used.' });
     if (!booking.isLocked && (!Number.isInteger(Number(slotIndex)) || Number(slotIndex) < 0 || Number(slotIndex) >= booking.slots.length)) {
       return res.status(400).json({ error: 'A valid slotIndex is required.' });
+    }
+    if (!booking.isLocked) {
+      // Someone marked this time on another of the host's links meanwhile.
+      const slot = booking.slots[Number(slotIndex)];
+      if (slot && !slot.offeredBusy && slotHeldBy(booking, slot, await loadHeldTimes(booking.hostId, booking.bookingId))) {
+        return res.status(409).json({ error: 'This time was just taken. Please pick another one.', code: 'held' });
+      }
     }
     const claimedBooking = await Booking.findOneAndUpdate(
       { bookingId: id, status: 'active' },
@@ -5228,7 +5366,8 @@ app.post('/api/booking/:id/respond', async (req, res) => {
     }
 
     const host = await User.findById(saved.hostId).select('schedule').lean();
-    const status = groupStatus(saved, { schedule: host && host.schedule });
+    const held = await loadHeldTimes(saved.hostId, saved.bookingId);
+    const status = groupStatus(saved, { schedule: host && host.schedule, held });
 
     if (!status.complete) {
       notifyUser(saved.hostId.toString(), {

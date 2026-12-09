@@ -45,26 +45,39 @@ export default function OpenMeetings({ lang, apiBase, authHeaders, formatPicked,
     setError(null);
     setBooked(null);
     setAsk({ item, time, kind: 'set', busy: time.busy && !time.offeredBusy });
+    // (a time held by another link is shown as a warning in the ask box)
   };
 
-  const book = async (item, time, allowBusy) => {
+  // A time a friend suggested instead ("none of these, but these work").
+  const proposalKey = (d, p) => `p:${d.key}:${p.date}:${p.hour}:${p.minute}`;
+  const onProposal = (item, decline, p) => {
+    setError(null);
+    setBooked(null);
+    setAsk({ item, kind: 'set', decline, time: { ...p, index: proposalKey(decline, p) }, busy: !!(p.busy || p.heldBy) });
+  };
+
+  const book = async (item, time, allowBusy, decline) => {
     setBusyKey(`${item.bookingId}:${time.index}`);
     setError(null);
     try {
-      const res = await fetch(`${apiBase}/api/booking-links/${item.bookingId}/choose`, {
+      const res = await fetch(decline
+        ? `${apiBase}/api/booking-links/${item.bookingId}/accept-proposal`
+        : `${apiBase}/api/booking-links/${item.bookingId}/choose`, {
         method: "POST",
         headers: authHeaders(),
         credentials: "include",
-        body: JSON.stringify({ slotIndex: time.index, allowBusy: !!allowBusy })
+        body: JSON.stringify(decline
+          ? { declineKey: decline.key, date: time.date, hour: time.hour, minute: time.minute, allowBusy: !!allowBusy }
+          : { slotIndex: time.index, allowBusy: !!allowBusy })
       });
       const data = await res.json().catch(() => ({}));
       if (res.status === 409 && data.code === 'busy') {
         // Became busy since the list loaded: ask the busy question.
-        setAsk({ item, time, kind: 'set', busy: true });
+        setAsk({ item, time, kind: 'set', busy: true, decline });
         return;
       }
       if (!res.ok) throw new Error(data.error || L('לא הצלחנו לקבוע את הזמן', 'Could not book this time'));
-      const who = item.names && item.names.length ? item.names.join(', ') : '';
+      const who = decline ? [decline.name, ...(item.groupSize > 1 ? item.names || [] : [])].join(', ') : item.names && item.names.length ? item.names.join(', ') : '';
       setBooked({
         text: L(`נקבע: ${item.subject}${who ? ` עם ${who}` : ''}, ${label(time)}`, `Booked: ${item.subject}${who ? ` with ${who}` : ''}, ${label(time)}`),
         meetLink: data.googleCalendar && data.googleCalendar.meetLink
@@ -111,7 +124,9 @@ export default function OpenMeetings({ lang, apiBase, authHeaders, formatPicked,
 
   const statusLine = (item) => {
     if (oneOnOne(item) && !item.responded && item.declines && item.declines.length) {
-      return L(`${item.declines[0].name}: אף זמן לא מתאים.`, `${item.declines[0].name}: none of the times suit.`);
+      const d = item.declines[0];
+      if (d.proposals && d.proposals.length) return L(`${d.name}: אף זמן לא התאים, והציע/ה זמנים אחרים.`, `${d.name}: none of the times suit, and suggested others.`);
+      return L(`${d.name}: אף זמן לא מתאים.`, `${d.name}: none of the times suit.`);
     }
     if (oneOnOne(item)) {
       if (!item.responded) return L('עוד לא ענו', 'No answer yet');
@@ -142,19 +157,28 @@ export default function OpenMeetings({ lang, apiBase, authHeaders, formatPicked,
       );
     }
     const { time } = ask;
-    const missing = !oneOnOne(item) && item.responded < item.groupSize;
-    const notAll = !oneOnOne(item) && item.responded > 0 && time.votes < item.responded;
+    const missing = !ask.decline && !oneOnOne(item) && item.responded < item.groupSize;
+    const notAll = !ask.decline && !oneOnOne(item) && item.responded > 0 && time.votes < item.responded;
     const notes = [];
-    if (ask.busy) notes.push(L('הזמן הזה תפוס ביומן שלך. הפגישה תיכנס ליומן בכל זאת, על מה שכבר יש שם.', 'This time is busy in your calendar. The meeting will be added anyway, on top of what is there.'));
+    if (time.heldBy && !ask.decline) {
+      const h = time.heldBy;
+      notes.push(L(`${(h.names || []).join(', ')} סימן/ה את הזמן הזה ב"${h.subject}". אם תקבע/י כאן, הוא לא יהיה פנוי שם.`, `${(h.names || []).join(', ')} marked this time for "${h.subject}". Set it here and it won't be free there.`));
+    } else if (ask.decline && time.heldBy) {
+      notes.push(L('מישהו אחר כבר סימן את הזמן הזה בתיאום אחר שלך.', 'Someone already marked this time in another of your meetings.'));
+    }
+    if (ask.decline && !oneOnOne(item) && item.responded > 0) {
+      notes.push(L(`${item.names.join(', ')} לא סימנו את הזמן הזה, אבל יקבלו הזמנה.`, `${item.names.join(', ')} didn't mark this time but will be invited.`));
+    }
+    if (ask.busy && !time.heldBy) notes.push(L('הזמן הזה תפוס ביומן שלך. הפגישה תיכנס ליומן בכל זאת, על מה שכבר יש שם.', 'This time is busy in your calendar. The meeting will be added anyway, on top of what is there.'));
     if (missing) notes.push(L(`רק ${item.responded} מתוך ${item.groupSize} ענו. מי שלא ענה לא יקבל הזמנה, שלח/י לו את הפרטים בעצמך.`, `Only ${item.responded} of ${item.groupSize} answered. Those who didn't answer won't get an invite: send them the details yourself.`));
     if (notAll) notes.push(L(`לא כל מי שענה סימן את הזמן הזה (${time.votes} מתוך ${item.responded}).`, `Not everyone who answered marked this time (${time.votes} of ${item.responded}).`));
-    const warn = notes.length > 0;
+    const warn = notes.length > 0 || (!!time.heldBy && !ask.decline);
     return (
       <div className={`mt-2 rounded-lg border p-2.5 text-xs ${warn ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-blue-200 bg-white text-blue-900'}`}>
         <p className="font-semibold mb-1">{L(`לקבוע את "${item.subject}" ל${label(time)}?`, `Set "${item.subject}" for ${label(time)}?`)}</p>
         {notes.map((n, i) => <p key={i} className="flex gap-1 mb-1"><AlertCircle className="w-3.5 h-3.5 shrink-0 mt-px" /><span>{n}</span></p>)}
         <div className="flex gap-2 mt-2">
-          <button type="button" disabled={working} onClick={() => book(item, time, ask.busy)}
+          <button type="button" disabled={working} onClick={() => book(item, time, ask.busy, ask.decline)}
             className={`inline-flex items-center gap-1 rounded-full text-white px-3 py-1.5 font-semibold disabled:opacity-60 ${warn ? 'bg-amber-600' : 'bg-blue-600'}`}>
             {busyKey === `${item.bookingId}:${time.index}` && <Loader2 className="w-3 h-3 animate-spin" />}
             {warn ? L('כן, לקבוע בכל זאת ולשלוח', 'Yes, set it anyway and send') : L('כן, לקבוע ולשלוח', 'Yes, set it and send')}
@@ -206,7 +230,8 @@ export default function OpenMeetings({ lang, apiBase, authHeaders, formatPicked,
                       <div className="flex flex-wrap gap-1.5 mt-2">
                         {times.map(time => {
                           const isBusy = time.busy && !time.offeredBusy;
-                          const tone = isBusy
+                          const isHeld = !!time.heldBy && !time.offeredBusy;
+                          const tone = isBusy || isHeld
                             ? 'border-amber-300 bg-amber-50 text-amber-900'
                             : time.everyone && !oneOnOne(item)
                               ? 'border-green-300 bg-green-50 text-green-800'
@@ -217,6 +242,7 @@ export default function OpenMeetings({ lang, apiBase, authHeaders, formatPicked,
                               {label(time)}
                               {!oneOnOne(item) && <span className="opacity-70">· {time.votes}/{item.responded}</span>}
                               {isBusy && <span className="opacity-80">· {L('תפוס', 'busy')}</span>}
+                              {!isBusy && isHeld && <span className="opacity-80">· {L(`סומן ע״י ${(time.heldBy.names || [])[0] || ''}`, `held by ${(time.heldBy.names || [])[0] || ''}`)}</span>}
                             </button>
                           );
                         })}
@@ -230,10 +256,30 @@ export default function OpenMeetings({ lang, apiBase, authHeaders, formatPicked,
                     {item.declines && item.declines.length > 0 && (
                       <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-700" data-testid="declines">
                         {item.declines.map((d, i) => (
-                          <p key={i} className="mb-1 last:mb-0">
-                            <span className="font-semibold">{d.name}</span> {L('אמר/ה שאף זמן לא מתאים', 'said none of the times suit')}
-                            {d.note ? <span>: "{d.note}"</span> : null}
-                          </p>
+                          <div key={i} className="mb-2 last:mb-0">
+                            <p>
+                              <span className="font-semibold">{d.name}</span>{' '}
+                              {d.proposals && d.proposals.length
+                                ? L(`הציע/ה ${d.proposals.length === 1 ? 'זמן אחר' : `${d.proposals.length} זמנים אחרים`}. לחיצה קובעת:`, `suggested ${d.proposals.length === 1 ? 'another time' : `${d.proposals.length} other times`}. Tap to set:`)
+                                : L('אמר/ה שאף זמן לא מתאים', 'said none of the times suit')}
+                              {d.note ? <span> "{d.note}"</span> : null}
+                            </p>
+                            {d.proposals && d.proposals.length > 0 && (
+                              <div className="flex flex-wrap gap-1.5 mt-1.5" data-testid="proposals">
+                                {d.proposals.map(p => {
+                                  const off = p.busy || p.heldBy;
+                                  return (
+                                    <button key={proposalKey(d, p)} type="button" onClick={() => onProposal(item, d, p)} disabled={!!busyKey}
+                                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1.5 text-xs font-semibold disabled:opacity-60 ${off ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-green-300 bg-white text-green-800'}`}>
+                                      {busyKey === `${item.bookingId}:${proposalKey(d, p)}` && <Loader2 className="w-3 h-3 animate-spin" />}
+                                      {label(p)}
+                                      {off && <span className="opacity-80">· {L('תפוס', 'busy')}</span>}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
                         ))}
                         {onSuggestNew && (
                           <button type="button" onClick={() => onSuggestNew(item)}

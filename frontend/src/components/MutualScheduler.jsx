@@ -284,8 +284,10 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
       .then(data => {
         if (cancelled || !data || !Array.isArray(data.busy)) return;
         const windows = data.busy
-          .filter(b => b && b.source === 'google' && Number.isFinite(b.startMinutes) && Number.isFinite(b.endMinutes))
-          .map(b => [b.startMinutes, b.endMinutes, b.title || '']);
+          // google: events only in Google Calendar; held: a friend already
+          // marked this time on another open meeting link (see open meetings).
+          .filter(b => b && (b.source === 'google' || b.source === 'held') && Number.isFinite(b.startMinutes) && Number.isFinite(b.endMinutes))
+          .map(b => [b.startMinutes, b.endMinutes, b.source === 'held' ? `${L('ממתין לתשובה', 'Pending')}: ${b.title || ''}` : (b.title || '')]);
         setGoogleBusy(prev => ({ ...prev, [activeDayIso]: windows }));
       })
       .catch(() => { /* Google busy times are a bonus; the app's schedule still applies */ });
