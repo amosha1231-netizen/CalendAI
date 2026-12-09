@@ -24,14 +24,22 @@ const userSchema = new mongoose.Schema({
   displayName: { type: String },
   communityMuted: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }], // authors whose challenge posts this user hid
   communityRulesAcceptedAt: { type: Date }, // agreed to the community rules before first post
+  termsAcceptedAt: { type: Date }, // ticked "I have read and agree to the Terms"
+  termsVersion: { type: String }, // which Terms version (config/legal.js TERMS_VERSION)
   photo: { type: String },
   googleAccessToken: { type: String },
   googleRefreshToken: { type: String },
   microsoftAccessToken: { type: String },
   microsoftRefreshToken: { type: String },
+  microsoftTokenExpiresAt: { type: Date }, // when microsoftAccessToken runs out (services/outlookService.js refreshes it)
+  outlookCalendarEmail: { type: String }, // the Outlook account whose calendar is connected (shown in settings)
   isPro: { type: Boolean, default: false }, // mirror of proExpiresAt > now; read through isProActive()
   proExpiresAt: { type: Date }, // Pro is active until this time (see services/subscriptions.js)
-  proSource: { type: String }, // 'paddle' | 'lemonsqueezy' | 'app_store' | 'play_store'
+  proSource: { type: String }, // 'paddle' | 'lemonsqueezy' | 'app_store' | 'play_store' | 'friend'
+  friendInviteRedeemedAt: { type: Date }, // when this account used a friend invite (once per account; services/friendInvites.js)
+  friendProEndsAt: { type: Date }, // end of the free friend month; Pro checkout offers the friend discount after it
+  friendPromo: { type: Boolean }, // the free month came from the open sign-up promotion, not a personal link
+  friendPromoIpHash: { type: String, index: true, sparse: true }, // hashed IP at claim time (per-IP daily limit)
   paddleSubscriptionId: { type: String, index: true, sparse: true },
   lemonSubscriptionId: { type: String, index: true, sparse: true },
   lemonCustomerPortalUrl: { type: String },
@@ -64,6 +72,8 @@ const userSchema = new mongoose.Schema({
     address: { type: String, default: '' },
     minNoticeMinutes: { type: Number, default: 60 }, // no booking that starts sooner than this
     maxDaysAhead: { type: Number, default: 60 }, // how far ahead customers can book
+    termsAcceptedAt: { type: Date }, // owner agreed to the Terms (business part) before opening the business
+    termsVersion: { type: String },
     services: { type: [providerServiceSchema], default: [] },
     availability: { type: [providerAvailabilitySchema], default: [] },
     closedDates: { type: [String], default: [] }, // YYYY-MM-DD days off (holiday, vacation)

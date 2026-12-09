@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
-import { LogIn, Mail, Bot, Link2, Bell, BarChart3, Check, Mic, Sparkles, ShieldCheck, Smartphone } from "lucide-react";
-import { isShabbatNow } from "../utils/shabbatHelper";
+import { LogIn, Mail, Bot, Link2, Bell, BarChart3, Check, Mic, Sparkles, ShieldCheck, Smartphone, Gift } from "lucide-react";
+import { captureInviteFromUrl, checkInvite, checkPromo } from "../utils/friendInvite";
+import { isShabbatClosedNow as isShabbatNow, loadShabbatClosureSetting } from "../utils/shabbatHelper";
 import ShabbatBanner from "./ShabbatBanner";
 import AppleLogo from "./AppleLogo";
 import DownloadAppButtons from "./DownloadAppButtons";
@@ -29,6 +30,7 @@ const COPY = {
     title1: 'היומן שלך,',
     title2: 'חושב איתך.',
     subtitle: 'אמרו או כתבו מה צריך, ו-CalendAI ימצא זמן, יתאם פגישות ויעיר אתכם בדיוק בזמן.',
+    poweredBy: 'מופעל על ידי Claude של Anthropic, אחד ממודלי ה-AI המתקדמים בעולם',
     apple: 'המשך עם Apple',
     google: 'המשך עם Google',
     outlook: 'המשך עם Outlook',
@@ -52,6 +54,7 @@ const COPY = {
     title1: 'Your calendar,',
     title2: 'thinking with you.',
     subtitle: 'Say or type what you need. CalendAI finds the time, schedules meetings and wakes you up right on time.',
+    poweredBy: "Powered by Claude from Anthropic, one of the world's most advanced AI models",
     apple: 'Continue with Apple',
     google: 'Continue with Google',
     outlook: 'Continue with Outlook',
@@ -94,6 +97,7 @@ export default function LandingPage({ t, lang, onLogin, onMicrosoftLogin, onAppl
   const [shabbatActive, setShabbatActive] = useState(() => isShabbatNow());
 
   useEffect(() => {
+    loadShabbatClosureSetting().then(() => setShabbatActive(isShabbatNow()));
     const interval = setInterval(() => {
       setShabbatActive(isShabbatNow());
     }, 60000);
@@ -117,6 +121,24 @@ export default function LandingPage({ t, lang, onLogin, onMicrosoftLogin, onAppl
     } catch (e) {}
   }, [authError]);
 
+  // ── Friend invite (?invite=CODE): show the gift before sign-in ──
+  const [invite, setInvite] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    let code = '';
+    try { code = captureInviteFromUrl(); } catch (e) {}
+    if (!code) {
+      checkPromo().then(active => {
+        if (!cancelled && active) setInvite({ valid: true, promo: true, inviterName: '' });
+      }).catch(() => {});
+      return () => { cancelled = true; };
+    }
+    checkInvite(code).then(info => {
+      if (!cancelled && info && info.valid) setInvite(info);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+
   if (shabbatActive) {
     return <ShabbatBanner t={t} lang={lang} />;
   }
@@ -132,6 +154,23 @@ export default function LandingPage({ t, lang, onLogin, onMicrosoftLogin, onAppl
           <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex items-start gap-3">
             <p className="flex-1">{authErrorMessage(authError, lang)}</p>
             <button onClick={() => setAuthErrorVisible(false)} aria-label={lang === 'he' ? 'סגירה' : 'Close'} className="text-rose-400 hover:text-rose-600 px-2 -mx-2">✕</button>
+          </div>
+        </div>
+      )}
+
+      {invite && (
+        <div className="relative z-20 bg-aurora text-white text-sm">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex items-center gap-3">
+            <Gift className="w-5 h-5 shrink-0" />
+            <p className="flex-1 leading-snug">
+              {invite.promo
+                ? (lang === 'he'
+                  ? 'מבצע למצטרפים חדשים: חודש Pro מתנה, בלי כרטיס אשראי. היכנס עם Google או Apple והמתנה תחכה לך.'
+                  : 'New-member offer: a free Pro month, no card needed. Sign in with Google or Apple and the gift will be waiting.')
+                : lang === 'he'
+                ? `${invite.inviterName ? `${invite.inviterName} הזמין אותך` : 'הוזמנת'} ל-CalendAI: חודש Pro מתנה, בלי כרטיס אשראי. היכנס עם Google או Apple והמתנה תחכה לך.`
+                : `${invite.inviterName ? `${invite.inviterName} invited you` : 'You were invited'} to CalendAI: a free Pro month, no card needed. Sign in with Google or Apple and the gift will be waiting.`}
+            </p>
           </div>
         </div>
       )}
@@ -186,6 +225,9 @@ export default function LandingPage({ t, lang, onLogin, onMicrosoftLogin, onAppl
               {c.title1}<br /><span className="text-aurora">{c.title2}</span>
             </h1>
             <p className="mt-4 text-[16.5px] sm:text-lg text-[#6E7189] leading-relaxed max-w-xl mx-auto lg:mx-0">{c.subtitle}</p>
+            <p className="mt-3 text-[13px] font-medium text-[#6E7189] max-w-xl mx-auto lg:mx-0">
+              <Sparkles className="inline w-3.5 h-3.5 text-brand -mt-0.5 me-1" aria-hidden="true" />{c.poweredBy}
+            </p>
 
             {/* Sign-in */}
             <div className="mt-7 flex flex-col gap-2.5 max-w-md mx-auto lg:mx-0">

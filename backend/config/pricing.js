@@ -32,8 +32,13 @@ const DEFAULTS = {
   POINTS_PER_DOLLAR: 1000,
   // Every request costs at least this many points.
   MIN_POINTS_PER_REQUEST: 1,
-  // Free points for a new account.
+  // Free points for a new account (Google, Apple and Microsoft sign-in: the provider has checked the email).
   SIGNUP_POINTS: 300,
+  // Free points for an email + password account, whose email nobody has checked. Fake sign-ups
+  // would cost us AI, so this is smaller; 100 points are about 15 AI actions.
+  SIGNUP_POINTS_EMAIL: 100,
+  // Email sign-ups allowed from one IP address per day.
+  EMAIL_SIGNUPS_PER_IP_PER_DAY: 5,
   // Pro tops the balance up to this every paid month (does not stack).
   PRO_MONTHLY_POINTS: 3000,
   // One-time point pack (web "buy credits" and store consumables without a size in their id).
@@ -70,6 +75,8 @@ const pricing = {
   get pointsPerDollar() { return DEFAULTS.POINTS_PER_DOLLAR; },
   get minPointsPerRequest() { return DEFAULTS.MIN_POINTS_PER_REQUEST; },
   get signupPoints() { return envNumber('SIGNUP_CREDITS', DEFAULTS.SIGNUP_POINTS); },
+  get signupPointsEmail() { return Math.min(envNumber('SIGNUP_CREDITS_EMAIL', DEFAULTS.SIGNUP_POINTS_EMAIL), this.signupPoints); },
+  get emailSignupsPerIpPerDay() { return envNumber('EMAIL_SIGNUPS_PER_IP_PER_DAY', DEFAULTS.EMAIL_SIGNUPS_PER_IP_PER_DAY); },
   get proMonthlyPoints() { return envNumber('PRO_MONTHLY_CREDITS', DEFAULTS.PRO_MONTHLY_POINTS); },
   get creditPackPoints() { return envNumber('CREDIT_PACK_CREDITS', DEFAULTS.CREDIT_PACK_POINTS); },
   get ownerPointsFloor() { return DEFAULTS.OWNER_POINTS_FLOOR; },

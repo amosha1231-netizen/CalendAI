@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useRef } from "react";
+import EmailShareChooser from "./EmailShareChooser";
+import { prefersMailApp, openMailApp } from "../utils/emailShare";
 import { Calendar, Clock, X, Loader2, Check, Share2, Sun, Filter, MessageSquare, Mail, Copy, ChevronRight, ChevronLeft } from "lucide-react";
 import safeStorage from "../utils/safeStorage";
 
 const API_BASE = import.meta.env.VITE_API_URL || "";
 
 const ALL_DAY_KEYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const HOURS = Array.from({ length: 17 }, (_, i) => i + 6); // 06:00 - 22:00
+const HOURS = Array.from({ length: 24 }, (_, i) => i); // the whole day, 00:00 - 23:30
 
 const DAY_NAMES_HE = {
   Sunday: 'ראשון', Monday: 'שני', Tuesday: 'שלישי',
@@ -29,6 +31,9 @@ export default function MeetingWizard({ schedule, lang, t, hostName = 'Host', lo
   const [showBusyList, setShowBusyList] = useState(false);
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
   const [showOnlyFree, setShowOnlyFree] = useState(true);
+  const [slotWindow, setSlotWindow] = useState(null); // { startMinutes, endMinutes } that can be offered at all
+  const [confirmBusy, setConfirmBusy] = useState(null); // busy slots awaiting "are you sure?"
+  const [offeredBusy, setOfferedBusy] = useState([]); // busy slots the link went out with
   const [linkCreating, setLinkCreating] = useState(false);
   const [bookingLink, setBookingLink] = useState("");
   const [bookingId, setBookingId] = useState("");
@@ -37,59 +42,46 @@ export default function MeetingWizard({ schedule, lang, t, hostName = 'Host', lo
 
   const isRTL = lang === 'he';
 
-  const dayEvents = schedule[selectedDay] || [];
-
   useEffect(() => {
     if (step !== 2) return;
     let cancelled = false;
     setAvailabilityLoading(true);
     setError("");
     const token = safeStorage.getItem('token') || safeStorage.getItem('calendai-jwt');
-    fetch(`${API_BASE}/api/schedule/free-slots?date=${selectedDate}&duration=${duration}&location=${encodeURIComponent(locationId)}`, { credentials: 'include', headers: token ? { Authorization: `Bearer ${token}` } : {} })
+    fetch(`${API_BASE}/api/schedule/free-slots?date=${selectedDate}&duration=${duration}&location=${encodeURIComponent(locationId)}&fullDay=1`, { credentials: 'include', headers: token ? { Authorization: `Bearer ${token}` } : {} })
       .then(async res => { const data = await res.json(); if (!res.ok) throw new Error(data.error || 'Availability check failed'); return data; })
-      .then(data => { if (!cancelled) { setAvailableRanges(data.freeSlots || []); setBusyEvents(Array.isArray(data.busy) ? data.busy : []); setSelectedDay(data.day); } })
-      .catch(err => { if (!cancelled) { setAvailableRanges([]); setBusyEvents([]); setError(err.message); } })
+      .then(data => { if (!cancelled) { setAvailableRanges(data.freeSlots || []); setBusyEvents(Array.isArray(data.busy) ? data.busy : []); setSlotWindow(data.window || null); setSelectedDay(data.day); } })
+      .catch(err => { if (!cancelled) { setAvailableRanges([]); setBusyEvents([]); setSlotWindow(null); setError(err.message); } })
       .finally(() => { if (!cancelled) setAvailabilityLoading(false); });
     return () => { cancelled = true; };
   }, [step, selectedDate, duration, locationId]);
 
-  function isSlotBusy(hour, minute) {
-    if (step === 2 && (availabilityLoading || availableRanges === null)) return true;
-    if (availableRanges !== null) {
-      const start = hour * 60 + minute;
-      const parse = value => { const m = value.match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i); if (!m) return 0; let h = Number(m[1]) % 12; if (m[3].toUpperCase() === 'PM') h += 12; return h * 60 + Number(m[2]); };
-      return !availableRanges.some(range => start >= parse(range.startTime) && start + duration <= parse(range.endTime));
-    }
-    const slotStart = `${String(hour % 12 || 12).padStart(2, '0')}:${String(minute).padStart(2, '0')} ${hour >= 12 ? 'PM' : 'AM'}`;
-    const endHour = hour + Math.ceil(duration / 60);
-    const endMin = (minute + duration) % 60;
-    const slotEnd = `${String(endHour % 12 || 12).padStart(2, '0')}:${String(endMin).padStart(2, '0')} ${endHour >= 12 ? 'PM' : 'AM'}`;
+  const parseClock = value => { const m = String(value || '').match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i); if (!m) return 0; let h = Number(m[1]) % 12; if (m[3].toUpperCase() === 'PM') h += 12; return h * 60 + Number(m[2]); };
 
-    function parseTime(timeStr) {
-      const match = timeStr.match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);
-      if (!match) return null;
-      let h = parseInt(match[1], 10);
-      const m = parseInt(match[2], 10);
-      if (match[3].toUpperCase() === 'PM' && h !== 12) h += 12;
-      if (match[3].toUpperCase() === 'AM' && h === 12) h = 0;
-      return h * 60 + m;
-    }
+  // 'loading' | 'closed' (past, Shabbat, can't be offered) | 'free' | 'busy'
+  // (something in the calendar takes it; can still be offered on purpose).
+  function slotState(hour, minute) {
+    if (availabilityLoading || availableRanges === null) return 'loading';
+    const start = hour * 60 + minute;
+    const end = start + duration;
+    if (!slotWindow || start < slotWindow.startMinutes || end > slotWindow.endMinutes) return 'closed';
+    const free = availableRanges.some(range => {
+      const rs = Number.isFinite(range.startMinutes) ? range.startMinutes : parseClock(range.startTime);
+      const re = Number.isFinite(range.endMinutes) ? range.endMinutes : parseClock(range.endTime);
+      return start >= rs && end <= re;
+    });
+    return free ? 'free' : 'busy';
+  }
 
-    const newStart = parseTime(slotStart);
-    const newEnd = parseTime(slotEnd);
-    if (newStart === null || newEnd === null) return false;
-
-    for (const event of dayEvents) {
-      const exStart = parseTime(event.startTime);
-      const exEnd = parseTime(event.endTime);
-      if (exStart === null || exEnd === null) continue;
-      if (newStart < exEnd && newEnd > exStart) return true;
-    }
-    return false;
+  // Free slots can always be picked; busy ones only once the person chose
+  // to see them ("show all").
+  function canPick(hour, minute) {
+    const state = slotState(hour, minute);
+    return state === 'free' || (state === 'busy' && !showOnlyFree);
   }
 
   function toggleSlot(hour, minute) {
-    if (isSlotBusy(hour, minute)) return;
+    if (!canPick(hour, minute)) return;
     setSelectedSlots(prev => {
       const exists = prev.find(s => s.hour === hour && s.minute === minute);
       if (exists) return prev.filter(s => s.hour !== hour || s.minute !== minute);
@@ -98,7 +90,7 @@ export default function MeetingWizard({ schedule, lang, t, hostName = 'Host', lo
   }
 
   function paintSlot(hour, minute, value) {
-    if (isSlotBusy(hour, minute)) return;
+    if (!canPick(hour, minute)) return;
     setSelectedSlots(prev => {
       const exists = prev.some(s => s.hour === hour && s.minute === minute);
       if (value && !exists) return [...prev, { hour, minute }];
@@ -122,8 +114,8 @@ export default function MeetingWizard({ schedule, lang, t, hostName = 'Host', lo
     }
   }
 
-  function handleSlotPointerDown(e, hour, minute, busy) {
-    if (busy) return;
+  function handleSlotPointerDown(e, hour, minute, pickable) {
+    if (!pickable) return;
     clearLongPressTimer();
     dragRef.current.startCell = { hour, minute };
     dragRef.current.startX = e.clientX;
@@ -211,11 +203,30 @@ export default function MeetingWizard({ schedule, lang, t, hostName = 'Host', lo
 
   const dateOptions = Array.from({ length: 14 }, (_, index) => { const d = new Date(); d.setDate(d.getDate() + index); return { iso: `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`, day: ALL_DAY_KEYS[d.getDay()], dayNum: d.getDate(), month: d.getMonth()+1 }; });
 
-  const handleCreateLink = async () => {
+  // Busy slots among the chosen ones, with what takes each, for the
+  // "are you sure?" check and the summary after the link is made.
+  function busySelections() {
+    return selectedSlots
+      .filter(s => slotState(s.hour, s.minute) === 'busy')
+      .sort((a, b) => (a.hour * 60 + a.minute) - (b.hour * 60 + b.minute))
+      .map(s => ({ ...s, titles: busyEventsFor(s.hour, s.minute).map(ev => ev.title).filter(Boolean) }));
+  }
+
+  const handleCreateLink = () => {
     if (selectedSlots.length === 0) {
       setError(t.wizardNoSlots);
       return;
     }
+    const busy = busySelections();
+    if (busy.length > 0) {
+      setConfirmBusy(busy);
+      return;
+    }
+    createLink([]);
+  };
+
+  const createLink = async (busyOffered) => {
+    setConfirmBusy(null);
     setLinkCreating(true);
     setError("");
     try {
@@ -236,6 +247,7 @@ export default function MeetingWizard({ schedule, lang, t, hostName = 'Host', lo
       if (!res.ok) throw new Error(data.error || "Failed to create link");
       setBookingLink(data.link);
       setBookingId(data.bookingId);
+      setOfferedBusy(busyOffered);
       setStep(3);
     } catch (err) {
       setError(err.message);
@@ -269,14 +281,16 @@ export default function MeetingWizard({ schedule, lang, t, hostName = 'Host', lo
     window.open(`https://wa.me/?text=${text}`, '_blank');
   };
 
+  const [emailDraft, setEmailDraft] = useState(null);
   const handleEmailShare = () => {
-    const subjectText = encodeURIComponent(t.shareEmailSubject || 'Invitation to Schedule a Meeting - CalendAI');
-    const body = encodeURIComponent(`${t.shareEmailBody || 'Pick a time that works for you at:'}${bookingLink}`);
-    window.open(`mailto:?subject=${subjectText}&body=${body}`, '_blank');
+    const draft = { subject: t.shareEmailSubject || 'Invitation to Schedule a Meeting - CalendAI', body: `${t.shareEmailBody || 'Pick a time that works for you at:'}${bookingLink}` };
+    if (prefersMailApp()) openMailApp(draft);
+    else setEmailDraft(draft);
   };
 
   return (
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50" onClick={onClose}>
+      <EmailShareChooser open={!!emailDraft} email={emailDraft} isHebrew={isRTL} onClose={() => setEmailDraft(null)} />
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()} dir={isRTL ? 'rtl' : 'ltr'}>
         
         {/* Header */}
@@ -395,19 +409,29 @@ export default function MeetingWizard({ schedule, lang, t, hostName = 'Host', lo
             <div className="flex items-center justify-between">
               <label className="text-sm font-semibold text-slate-700">{t.wizardSelectSlots}</label>
               <button
-                onClick={() => setShowOnlyFree(!showOnlyFree)}
+                onClick={() => {
+                  const next = !showOnlyFree;
+                  setShowOnlyFree(next);
+                  // Back to "free only": drop busy times picked meanwhile.
+                  if (next) setSelectedSlots(prev => prev.filter(s => slotState(s.hour, s.minute) === 'free'));
+                }}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition ${
                   showOnlyFree 
-                    ? 'bg-green-50 border-green-300 text-green-700' 
-                    : 'bg-white border-slate-300 text-slate-600'
+                    ? 'bg-white border-slate-300 text-slate-600' 
+                    : 'bg-amber-50 border-amber-300 text-amber-800'
                 }`}
               >
                 <Filter className="w-3 h-3" />
-                {showOnlyFree ? t.wizardShowOnlyFree : t.wizardShowAll}
+                {showOnlyFree ? (t.wizardShowBusyToo || t.wizardShowAll) : (t.wizardHideBusy || t.wizardShowOnlyFree)}
               </button>
             </div>
 
-            {availabilityLoading && <p className="text-xs text-slate-500">Checking calendar availability…</p>}
+            {availabilityLoading && <p className="text-xs text-slate-500">{t.wizardCheckingCalendar || 'Checking calendar availability…'}</p>}
+            {!showOnlyFree && !availabilityLoading && (
+              <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                {t.wizardBusyPickHint || 'Busy times are shown in orange with what takes them. You can tap them to offer them anyway.'}
+              </p>
+            )}
             {/* Time Slots Grid — tap a slot to toggle it, or press & hold then drag to select a range (like picking multiple photos) */}
             <div
               className="border rounded-lg overflow-hidden max-h-64 overflow-y-auto"
@@ -419,10 +443,14 @@ export default function MeetingWizard({ schedule, lang, t, hostName = 'Host', lo
               <div className="grid grid-cols-4 sm:grid-cols-6 gap-1 p-2" style={{ touchAction: dragActive ? 'none' : 'auto' }}>
                 {HOURS.map(hour => (
                   [0, 30].map(minute => {
-                    const busy = isSlotBusy(hour, minute);
+                    const state = slotState(hour, minute);
+                    const busy = state === 'busy';
                     const blockers = busy ? busyEventsFor(hour, minute) : [];
                     const selected = selectedSlots.some(s => s.hour === hour && s.minute === minute);
+                    const pickable = state === 'free' || (busy && !showOnlyFree);
 
+                    // Past / Shabbat times are never offered; busy ones only in "show all".
+                    if (state === 'closed') return null;
                     if (busy && showOnlyFree) return null;
 
                     return (
@@ -431,31 +459,34 @@ export default function MeetingWizard({ schedule, lang, t, hostName = 'Host', lo
                         data-slot-cell="true"
                         data-hour={hour}
                         data-minute={minute}
-                        onPointerDown={(e) => handleSlotPointerDown(e, hour, minute, busy)}
+                        onPointerDown={(e) => handleSlotPointerDown(e, hour, minute, pickable)}
                         onKeyDown={(e) => {
                           // Keyboard activation (Enter/Space) never fires the
                           // pointer events the drag-to-paint logic relies on —
                           // toggle directly so keyboard users can still select a slot.
-                          if (busy) return;
+                          if (!pickable) return;
                           if (e.key === 'Enter' || e.key === ' ') {
                             e.preventDefault();
                             toggleSlot(hour, minute);
                           }
                         }}
                         title={blockers.length ? blockers.map(b => b.title).join(', ') : undefined}
+                        aria-pressed={selected}
                         className={`flex items-center justify-center min-w-0 overflow-hidden px-2 py-2.5 rounded-lg text-xs font-medium border transition select-none ${
                           busy
-                            ? 'bg-red-50 border-red-200 text-red-400 cursor-not-allowed'
+                            ? selected
+                              ? 'bg-amber-500 text-white border-amber-600 shadow-sm'
+                              : 'bg-amber-50 border-amber-300 text-amber-800 hover:border-amber-500'
                             : selected
                               ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
                               : 'bg-white border-slate-200 text-slate-700 hover:border-blue-400 hover:bg-blue-50'
                         }`}
-                        disabled={busy || availabilityLoading || availableRanges === null}
+                        disabled={!pickable}
                       >
                         <span className={`flex items-center gap-1 ${busy ? 'w-full min-w-0' : ''}`}>
                           {busy ? (
                             <span className="flex flex-col items-center leading-tight w-full min-w-0">
-                              <span>{formatTimeDisplay(hour, minute)}</span>
+                              <span className="flex items-center gap-1">{selected && <Check className="w-3 h-3" />}{formatTimeDisplay(hour, minute)}</span>
                               <span dir="auto" className="block w-full text-center text-[10px] truncate">{blockers[0]?.title || t.wizardBusySlot}</span>
                             </span>
                           ) : selected ? (
@@ -501,13 +532,42 @@ export default function MeetingWizard({ schedule, lang, t, hostName = 'Host', lo
             {/* Selected Count */}
             <div className="text-xs text-slate-500 text-center">
               {selectedSlots.length > 0
-                ? `${selectedSlots.length} ${t.wizardSelectSlots || 'slots selected'} (${duration} ${t.wizardDurationMinutes})`
+                ? `${selectedSlots.length} ${t.wizardSelectSlots || 'slots selected'} (${duration} ${t.wizardDurationMinutes})${busySelections().length ? ` · ${busySelections().length} ${t.wizardBusyCount || 'busy in your calendar'}` : ''}`
                 : (t.wizardLongPressHint || (isRTL ? 'טיפ: לחיצה ארוכה + החלקה בוחרת כמה זמנים בבת אחת' : 'Tip: press & hold, then drag to select multiple times at once'))}
             </div>
 
             {error && (
               <div className="flex items-center gap-2 text-red-600 text-sm bg-red-50 p-3 rounded-lg border border-red-200">
                 <span>{error}</span>
+              </div>
+            )}
+
+            {/* "Are you sure?" when busy calendar times were picked */}
+            {confirmBusy && (
+              <div role="alertdialog" aria-modal="true" className="fixed inset-0 z-[60] bg-black/40 flex items-center justify-center p-4" onClick={() => setConfirmBusy(null)}>
+                <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-5 space-y-4" dir={isRTL ? 'rtl' : 'ltr'} onClick={e => e.stopPropagation()}>
+                  <div className="text-center">
+                    <div className="text-3xl mb-1">⚠️</div>
+                    <h3 className="text-base font-bold text-slate-800">{t.wizardBusyConfirmTitle || 'You picked times that are busy in your calendar'}</h3>
+                    <p className="text-sm text-slate-600 mt-1">{t.wizardBusyConfirmText || 'The guest will be able to book them. Are you sure?'}</p>
+                  </div>
+                  <ul className="bg-amber-50 border border-amber-200 rounded-lg p-2 text-sm space-y-1 max-h-40 overflow-y-auto">
+                    {confirmBusy.map(s => (
+                      <li key={`${s.hour}-${s.minute}`} className="flex items-center justify-between gap-2">
+                        <span className="tabular-nums font-medium text-amber-900" dir="ltr">{formatTimeDisplay(s.hour, s.minute)}</span>
+                        <span dir="auto" className="truncate text-amber-800">{s.titles.join(', ') || t.wizardBusySlot}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="flex flex-col gap-2">
+                    <button onClick={() => createLink(confirmBusy)} className="w-full bg-amber-500 hover:bg-amber-600 text-white px-4 py-2.5 rounded-lg font-medium text-sm">
+                      {t.wizardBusyConfirmYes || 'Yes, offer them too'}
+                    </button>
+                    <button onClick={() => setConfirmBusy(null)} className="w-full bg-white border border-slate-300 text-slate-700 px-4 py-2.5 rounded-lg font-medium text-sm hover:bg-slate-50">
+                      {t.wizardBusyConfirmBack || 'Back to choosing'}
+                    </button>
+                  </div>
+                </div>
               </div>
             )}
 
@@ -560,6 +620,12 @@ export default function MeetingWizard({ schedule, lang, t, hostName = 'Host', lo
                   {selectedSlots.map(s => formatTimeDisplay(s.hour, s.minute)).join(', ')}
                 </span>
               </div>
+              {offeredBusy.length > 0 && (
+                <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                  ⚠️ {t.wizardBusyOffered || 'This link also offers times that are busy in your calendar:'}{' '}
+                  <span dir="ltr" className="tabular-nums">{offeredBusy.map(s => formatTimeDisplay(s.hour, s.minute)).join(', ')}</span>
+                </div>
+              )}
               {subject && (
                 <div className="text-sm text-slate-600">
                   <span className="font-medium">{t.wizardSubject}</span> {subject}

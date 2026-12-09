@@ -1,6 +1,6 @@
 import {
   Shield, Activity, User, Sparkles, Bell, Calendar, Link2, CreditCard, RotateCcw,
-  AlertCircle, FileText, Gavel, ExternalLink, Ban, Lock, PauseCircle, Power, RefreshCw, Scale, Mail, Users
+  AlertCircle, FileText, Gavel, ExternalLink, Ban, Lock, PauseCircle, Power, RefreshCw, Scale, Mail, Users, Moon, Briefcase, Flag
 } from 'lucide-react';
 
 // Terms of Service in English and Hebrew. Keep the two versions in sync:
@@ -13,7 +13,7 @@ const en = {
   back: 'Back to CalendAI',
   rights: 'All rights reserved.',
   title: 'Terms of Service',
-  updated: 'Last updated: December 2, 2026',
+  updated: 'Last updated: December 9, 2026',
   intro: [
     'Welcome to **CalendAI** ("the App", "the Service", "we", "our", or "us"), an AI scheduling assistant operated from Israel. These Terms of Service ("Terms") apply to the website www.calendai.org, the CalendAI apps for Android and iOS, and every feature they offer.',
     'By creating an account, signing in, or otherwise using the Service, you agree to these Terms and to our [Privacy Policy](/privacy). If you do not agree, please do not use the Service.'
@@ -23,7 +23,8 @@ const en = {
       id: 'acceptance', icon: Shield, color: 'text-green-500', title: 'Acceptance and Eligibility',
       blocks: [
         { p: 'You must be at least 13 years old to use CalendAI (or older, if the law of your country sets a higher minimum age for using online services without parental consent). If you are under 18, you may use the Service, and in particular buy a subscription, only with the consent of a parent or legal guardian.' },
-        { p: 'If you use CalendAI on behalf of a business or organization, you confirm that you are authorized to accept these Terms on its behalf.' }
+        { p: 'If you use CalendAI on behalf of a business or organization, you confirm that you are authorized to accept these Terms on its behalf.' },
+        { p: 'When you create an account, and again when you open a business page, you will be asked to confirm that you have read and agree to these Terms. We keep a record of when you agreed and to which version of the Terms.' }
       ]
     },
     {
@@ -35,9 +36,23 @@ const en = {
           'View and edit your schedule, routines, goals, journal, and expected expenses.',
           'Sync events with Google Calendar or Microsoft Outlook, if you choose to connect them.',
           'Share booking links and coordinate meeting times with other people.',
+          'Open a business page where customers book appointments.',
           'Receive reminders, alarms, and notifications.'
         ] },
         { p: 'We are continually improving CalendAI, so features may be added, changed, or removed over time (see "Changes to and Discontinuation of the Service").' }
+      ]
+    },
+    {
+      id: 'shabbat', icon: Moon, color: 'text-indigo-500', title: 'The Service Is Not Active on Shabbat',
+      blocks: [
+        { p: 'CalendAI keeps Shabbat. **The Service is not active on Shabbat**, from about 20 minutes before sunset on Friday until about 42 minutes after sunset on Saturday, according to the Shabbat times at your location (or the location set in the App).' },
+        { ul: [
+          'During Shabbat the website and the apps are closed: you cannot sign in, add or change events, or use the AI assistant.',
+          'Reminders and notifications from CalendAI are not sent, and the smart alarm does not ring.',
+          'Meetings and business appointments cannot be booked for times on Shabbat, and booking pages are closed during Shabbat.',
+          'We do not provide support, approve content or businesses, or post content on Shabbat.'
+        ] },
+        { p: 'We may also close the Service, or parts of it, on Jewish holidays. Please plan anything important accordingly, and do not rely on CalendAI for reminders that fall on Shabbat.' }
       ]
     },
     {
@@ -91,6 +106,19 @@ const en = {
       ]
     },
     {
+      id: 'businesses', icon: Briefcase, color: 'text-teal-600', title: 'Business Pages',
+      blocks: [
+        { p: 'Businesses can open a public page on CalendAI where customers book appointments. If you open a business page:' },
+        { ul: [
+          'You are responsible for the details on your page (name, services, prices, hours, address, payment and cancellation policy) being accurate and lawful, and for holding any license your business needs.',
+          'The service you provide, its quality, and payment between you and your customers are your responsibility. CalendAI is not a party to them.',
+          'Your business, its services, its name, and the text and images on its page must fit the spirit of CalendAI, as described in "Content Standards and the Spirit of the Service".',
+          'Appointments cannot be booked on Shabbat.'
+        ] },
+        { p: '**We may refuse to publish a business, hide it from search, or remove its page at any time and at our sole discretion**, including if we believe that it is not appropriate or does not fit the spirit of the Service, even if it does not break any law. Where reasonable, we will tell you why.' }
+      ]
+    },
+    {
       id: 'payments', icon: CreditCard, color: 'text-emerald-500', title: 'Pro Subscription, Credits, and Payments',
       blocks: [
         { p: 'Basic use of CalendAI is free. Some features and higher AI usage require a paid **Pro** subscription or AI credits. The price, the billing period, and what is included are shown to you before you pay. Prices shown in Israeli shekels include VAT where it applies.' },
@@ -132,6 +160,19 @@ const en = {
       ]
     },
     {
+      id: 'standards', icon: Flag, color: 'text-rose-500', title: 'Content Standards and the Spirit of the Service',
+      blocks: [
+        { p: 'CalendAI is built on values of modesty and respect, and we want it to be a clean and pleasant place for everyone. Anything shown to other people through CalendAI (business pages, community posts, names, images, booking pages, and invitations) must fit that spirit. For example, the following are not allowed:' },
+        { ul: [
+          'Immodest images, text, or services, and any sexual or suggestive content.',
+          'Content or businesses whose nature contradicts the spirit of the Service, as we judge it.',
+          'Offensive language, hate, mockery of people or of faith, or harassment.',
+          'Anything illegal, misleading, or harmful.'
+        ] },
+        { p: '**We decide, at our sole discretion and according to the spirit of the Service, what is appropriate.** We may refuse to publish, hide, or remove any content or business, and suspend or close the account involved, even if the content is lawful, and without prior notice where we see fit. We are not required to publish or keep anything on the Service.' }
+      ]
+    },
+    {
       id: 'content', icon: FileText, color: 'text-slate-500', title: 'Your Content',
       blocks: [
         { p: 'You keep all rights to the content you put into CalendAI, such as your events, notes, and journal. You give us a limited permission to store, process, and transmit that content only as needed to provide the Service to you (for example, sending a request to our AI provider or adding an event to your calendar). We do not use your content to advertise to you or sell it.' }
@@ -147,7 +188,7 @@ const en = {
           'Do not share phone numbers, emails, addresses, or other personal details, yours or anyone else\'s.',
           'Do not post anything illegal or anything you do not have the right to share.'
         ] },
-        { p: 'We have **zero tolerance** for objectionable content or abusive users. You can report any post and hide any participant. A post with several reports is hidden until we review it, and we review reports within 24 hours, remove content that breaks these rules, and suspend or block users who break them. You can also write to us at the contact address below.' },
+        { p: 'We have **zero tolerance** for objectionable content or abusive users. You can report any post and hide any participant. A post with several reports is hidden until we review it, and we review reports within 24 hours (not counting Shabbat), remove content that breaks these rules or the Content Standards above, and suspend or block users who break them. You can also write to us at the contact address below.' },
         { p: 'Official CalendAI posts on these pages are general information about habits and wellbeing. They are not medical advice; check with a professional about your own health.' }
       ]
     },
@@ -195,7 +236,8 @@ const en = {
     {
       id: 'discontinuation', icon: Power, color: 'text-amber-500', title: 'Changes to and Discontinuation of the Service',
       blocks: [
-        { p: 'We may suspend, modify, or discontinue the Service or any part of it (including any feature, integration, or plan), temporarily or permanently, at any time. Where reasonable, we will give advance notice before discontinuing the Service or a paid feature.' },
+        { p: 'We may suspend, modify, or discontinue the Service or any part of it (including any feature, integration, or plan), temporarily or permanently, at any time and for any reason, at our sole discretion. This includes stopping the Service entirely. Where reasonable, we will give advance notice before discontinuing the Service or a paid feature.' },
+        { p: 'We may also add new features, services, plans, or integrations, and change how existing ones work (including usage limits and what each plan includes), at any time. New paid features or plans will be offered to you, never charged without your consent.' },
         { p: 'If we discontinue the Service or a paid plan, paid subscriptions will not renew, and we will refund the unused part of any period you paid for on the website. Other than that, and to the fullest extent permitted by law, we are not liable for any suspension, modification, or discontinuation of the Service.' }
       ]
     },
@@ -225,7 +267,7 @@ const he = {
   back: 'חזרה ל-CalendAI',
   rights: 'כל הזכויות שמורות.',
   title: 'תנאי שימוש',
-  updated: 'עודכן לאחרונה: 2 בדצמבר 2026',
+  updated: 'עודכן לאחרונה: 9 בדצמבר 2026',
   intro: [
     'ברוכים הבאים ל-**CalendAI** ("האפליקציה", "השירות", "אנחנו"), עוזר תזמון מבוסס בינה מלאכותית המופעל מישראל. תנאי שימוש אלה ("התנאים") חלים על האתר www.calendai.org, על אפליקציות CalendAI ל-Android ול-iOS ועל כל השירותים הניתנים בהם.',
     'ביצירת חשבון, בהתחברות או בכל שימוש אחר בשירות, אתם מסכימים לתנאים אלה ול[מדיניות הפרטיות](/privacy). אם אינכם מסכימים, אנא אל תשתמשו בשירות. התנאים מנוסחים בלשון רבים מטעמי נוחות, ומתייחסים לכל המגדרים.'
@@ -235,7 +277,8 @@ const he = {
       id: 'acceptance', icon: Shield, color: 'text-green-500', title: 'הסכמה לתנאים וגיל מינימלי',
       blocks: [
         { p: 'השימוש ב-CalendAI מותר מגיל 13 ומעלה (או מגיל גבוה יותר, אם החוק במדינתכם קובע גיל מינימלי גבוה יותר לשימוש בשירותים מקוונים ללא הסכמת הורה). מתחת לגיל 18, מותר להשתמש בשירות, ובמיוחד לרכוש מנוי, רק בהסכמת הורה או אפוטרופוס.' },
-        { p: 'אם אתם משתמשים ב-CalendAI מטעם עסק או ארגון, אתם מאשרים שאתם מוסמכים לקבל תנאים אלה בשמו.' }
+        { p: 'אם אתם משתמשים ב-CalendAI מטעם עסק או ארגון, אתם מאשרים שאתם מוסמכים לקבל תנאים אלה בשמו.' },
+        { p: 'ביצירת חשבון, ושוב בפתיחת עמוד עסק, תתבקשו לסמן שקראתם ואתם מסכימים לתנאים אלה. אנחנו שומרים תיעוד של מועד ההסכמה ושל גרסת התנאים שאליה הסכמתם.' }
       ]
     },
     {
@@ -247,9 +290,23 @@ const he = {
           'לצפות ולערוך את הלו"ז, השגרות, היעדים, היומן האישי וההוצאות הצפויות.',
           'לסנכרן אירועים עם Google Calendar או Microsoft Outlook, אם בחרתם לחבר אותם.',
           'לשתף קישורי תיאום ולתאם זמני פגישות עם אנשים אחרים.',
+          'לפתוח עמוד עסק שבו לקוחות קובעים תורים.',
           'לקבל תזכורות, שעונים מעוררים והתראות.'
         ] },
         { p: 'אנחנו משפרים את CalendAI כל הזמן, ולכן פיצ\'רים עשויים להתווסף, להשתנות או להיות מוסרים (ראו "שינוי השירות והפסקתו").' }
+      ]
+    },
+    {
+      id: 'shabbat', icon: Moon, color: 'text-indigo-500', title: 'השירות אינו פעיל בשבת',
+      blocks: [
+        { p: 'CalendAI שומרת שבת. **השירות אינו פעיל בשבת**, מכ-20 דקות לפני השקיעה ביום שישי ועד כ-42 דקות אחרי השקיעה במוצאי שבת, לפי זמני השבת במקום שבו אתם נמצאים (או במיקום שהוגדר באפליקציה).' },
+        { ul: [
+          'בשבת האתר והאפליקציות סגורים: אי אפשר להתחבר, להוסיף או לשנות אירועים או להשתמש בעוזר ה-AI.',
+          'תזכורות והתראות מ-CalendAI אינן נשלחות, והשעון המעורר החכם אינו מצלצל.',
+          'אי אפשר לקבוע פגישות ותורים לעסקים בזמני שבת, ודפי התיאום וקביעת התורים סגורים בשבת.',
+          'בשבת איננו נותנים תמיכה, איננו מאשרים תוכן או עסקים ואיננו מפרסמים תוכן.'
+        ] },
+        { p: 'אנחנו רשאים לסגור את השירות, כולו או חלקו, גם בחגי ישראל. אנא תכננו דברים חשובים בהתאם, ואל תסתמכו על CalendAI לתזכורות שחלות בשבת.' }
       ]
     },
     {
@@ -303,6 +360,19 @@ const he = {
       ]
     },
     {
+      id: 'businesses', icon: Briefcase, color: 'text-teal-600', title: 'עמודי עסקים',
+      blocks: [
+        { p: 'עסקים יכולים לפתוח ב-CalendAI עמוד ציבורי שבו לקוחות קובעים תורים. אם פתחתם עמוד עסק:' },
+        { ul: [
+          'אתם אחראים לכך שהפרטים בעמוד (שם, שירותים, מחירים, שעות, כתובת, מדיניות תשלום וביטול) נכונים וחוקיים, ולכך שיש לעסק כל רישיון הדרוש לו.',
+          'השירות שאתם נותנים, איכותו והתשלום בינכם לבין הלקוחות הם באחריותכם. CalendAI אינה צד להם.',
+          'העסק, השירותים, שם העסק והטקסטים והתמונות בעמוד צריכים להתאים לרוח של CalendAI, כמתואר בסעיף "כללי תוכן ורוח השירות".',
+          'אי אפשר לקבוע תורים בשבת.'
+        ] },
+        { p: '**אנחנו רשאים, לפי שיקול דעתנו הבלעדי ובכל עת, שלא לפרסם עסק, להסתיר אותו מהחיפוש או להסיר את העמוד שלו**, כולל אם לדעתנו הוא אינו ראוי או אינו מתאים לרוח השירות, גם אם אינו מפר חוק. כשזה סביר, נסביר לכם את הסיבה.' }
+      ]
+    },
+    {
       id: 'payments', icon: CreditCard, color: 'text-emerald-500', title: 'מנוי Pro, קרדיטים ותשלומים',
       blocks: [
         { p: 'השימוש הבסיסי ב-CalendAI הוא בחינם. חלק מהפיצ\'רים ושימוש מוגבר ב-AI דורשים מנוי **Pro** בתשלום או קרדיטים ל-AI. המחיר, תקופת החיוב ומה שכלול בהם מוצגים לכם לפני התשלום. מחירים בשקלים כוללים מע"מ, כשהוא חל.' },
@@ -344,6 +414,19 @@ const he = {
       ]
     },
     {
+      id: 'standards', icon: Flag, color: 'text-rose-500', title: 'כללי תוכן ורוח השירות',
+      blocks: [
+        { p: 'CalendAI בנויה על ערכים של צניעות וכבוד, ואנחנו רוצים שתהיה מקום נקי ונעים לכולם. כל דבר שמוצג לאנשים אחרים דרך CalendAI (עמודי עסקים, פוסטים בקהילה, שמות, תמונות, דפי תיאום והזמנות) צריך להתאים לרוח הזו. למשל, אסור:' },
+        { ul: [
+          'תמונות, טקסטים או שירותים שאינם צנועים, וכל תוכן מיני או רמז מיני.',
+          'תוכן או עסקים שאופיים סותר את רוח השירות, לפי שיקול דעתנו.',
+          'שפה פוגענית, שנאה, לעג לאנשים או לאמונה, או הטרדה.',
+          'כל דבר לא חוקי, מטעה או מזיק.'
+        ] },
+        { p: '**אנחנו מחליטים, לפי שיקול דעתנו הבלעדי ולפי רוח השירות, מה ראוי.** אנחנו רשאים שלא לאשר, להסתיר או להסיר כל תוכן או עסק, ולהשעות או לסגור את החשבון הקשור, גם אם התוכן חוקי, וללא הודעה מראש כשנמצא לנכון. איננו מחויבים לפרסם או להשאיר דבר בשירות.' }
+      ]
+    },
+    {
       id: 'content', icon: FileText, color: 'text-slate-500', title: 'התוכן שלכם',
       blocks: [
         { p: 'כל הזכויות בתוכן שאתם מכניסים ל-CalendAI, כמו אירועים, הערות ויומן אישי, נשארות שלכם. אתם מעניקים לנו רשות מוגבלת לשמור, לעבד ולהעביר את התוכן רק במידה הדרושה כדי לספק לכם את השירות (למשל, שליחת בקשה לספק ה-AI או הוספת אירוע ליומן). איננו משתמשים בתוכן שלכם כדי לפרסם לכם ואיננו מוכרים אותו.' }
@@ -359,7 +442,7 @@ const he = {
           'לא משתפים מספרי טלפון, מיילים, כתובות או פרטים אישיים אחרים, לא שלכם ולא של אחרים.',
           'לא מפרסמים תוכן לא חוקי או תוכן שאין לכם זכות לשתף.'
         ] },
-        { p: 'יש לנו **אפס סובלנות** לתוכן פוגעני או למשתמשים פוגעניים. אפשר לדווח על כל פוסט ולהסתיר כל משתתף. פוסט שקיבל כמה דיווחים מוסתר עד שנבדוק אותו. אנחנו בודקים דיווחים תוך 24 שעות, מסירים תוכן שמפר את הכללים, ומשעים או חוסמים משתמשים שמפרים אותם. אפשר גם לכתוב לנו בכתובת שבסעיף יצירת קשר.' },
+        { p: 'יש לנו **אפס סובלנות** לתוכן פוגעני או למשתמשים פוגעניים. אפשר לדווח על כל פוסט ולהסתיר כל משתתף. פוסט שקיבל כמה דיווחים מוסתר עד שנבדוק אותו. אנחנו בודקים דיווחים תוך 24 שעות (לא כולל שבת), מסירים תוכן שמפר את הכללים או את כללי התוכן שלמעלה, ומשעים או חוסמים משתמשים שמפרים אותם. אפשר גם לכתוב לנו בכתובת שבסעיף יצירת קשר.' },
         { p: 'הפוסטים הרשמיים של CalendAI בעמודים האלה הם מידע כללי על הרגלים ואורח חיים. הם לא ייעוץ רפואי. בכל שאלה על הבריאות שלכם, התייעצו עם איש מקצוע.' }
       ]
     },
@@ -407,7 +490,8 @@ const he = {
     {
       id: 'discontinuation', icon: Power, color: 'text-amber-500', title: 'שינוי השירות והפסקתו',
       blocks: [
-        { p: 'אנחנו רשאים להשעות, לשנות או להפסיק את השירות או כל חלק ממנו (כולל פיצ\'ר, חיבור או מסלול), באופן זמני או קבוע, בכל עת. כשהדבר סביר, ניתן הודעה מראש לפני הפסקת השירות או פיצ\'ר בתשלום.' },
+        { p: 'אנחנו רשאים להשעות, לשנות או להפסיק את השירות או כל חלק ממנו (כולל פיצ\'ר, חיבור או מסלול), באופן זמני או קבוע, בכל עת ומכל סיבה, לפי שיקול דעתנו הבלעדי. זה כולל הפסקה מלאה של השירות. כשהדבר סביר, ניתן הודעה מראש לפני הפסקת השירות או פיצ\'ר בתשלום.' },
+        { p: 'אנחנו רשאים גם להוסיף פיצ\'רים, שירותים, מסלולים או חיבורים חדשים, ולשנות את אופן הפעולה של הקיימים (כולל מגבלות שימוש ומה כלול בכל מסלול), בכל עת. פיצ\'רים או מסלולים חדשים בתשלום יוצעו לכם, ולעולם לא נחייב אתכם בלי הסכמתכם.' },
         { p: 'אם נפסיק את השירות או מסלול בתשלום, המנויים לא יתחדשו, ונחזיר את החלק שלא נוצל מתקופה ששולמה באתר. מעבר לכך, ובמידה המרבית המותרת לפי החוק, איננו אחראים להשעיה, לשינוי או להפסקה של השירות.' }
       ]
     },

@@ -18,6 +18,7 @@ const Goal = require('../models/Goal');
 const Booking = require('../models/Booking');
 const MutualBooking = require('../models/MutualBooking');
 const ProviderBooking = require('../models/ProviderBooking');
+const { TERMS_VERSION } = require('../config/legal');
 
 // Same auth as the other route files: JWT bearer first, then the passport session.
 function getAuthenticatedUserId(req) {
@@ -37,6 +38,34 @@ function getAuthenticatedUserId(req) {
   }
   return null;
 }
+
+/**
+ * POST /api/account/accept-terms
+ * Body: { version }
+ *
+ * Records that the signed-in user ticked "I have read and agree to the Terms".
+ * The version must be the current one, so nobody "agrees" to text they never saw.
+ */
+router.post('/accept-terms', async (req, res) => {
+  const userId = getAuthenticatedUserId(req);
+  if (!userId || !mongoose.Types.ObjectId.isValid(userId)) {
+    return res.status(401).json({ error: 'Sign in required.' });
+  }
+  if (req.body?.version !== TERMS_VERSION) {
+    return res.status(409).json({ error: 'The Terms were updated. Please read them again.', code: 'terms_version_mismatch', currentTermsVersion: TERMS_VERSION });
+  }
+  try {
+    const acceptedAt = new Date();
+    const updated = await User.findByIdAndUpdate(userId,
+      { $set: { termsAcceptedAt: acceptedAt, termsVersion: TERMS_VERSION } },
+      { new: true }).select('_id').lean();
+    if (!updated) return res.status(404).json({ error: 'Account not found.' });
+    res.json({ ok: true, termsVersion: TERMS_VERSION, termsAcceptedAt: acceptedAt });
+  } catch (err) {
+    console.error('Accept terms error:', err);
+    res.status(500).json({ error: 'Could not save. Please try again.' });
+  }
+});
 
 /**
  * DELETE /api/account

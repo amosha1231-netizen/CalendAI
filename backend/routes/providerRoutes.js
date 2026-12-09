@@ -27,6 +27,7 @@ const { google } = require('googleapis');
 const business = require('../services/providerBusiness');
 const hoursCommand = require('../services/businessHoursCommand');
 const { notifyUser } = require('../services/userNotify');
+const { TERMS_VERSION } = require('../config/legal');
 
 const VALID_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MAX_SERVICES = 20;
@@ -290,7 +291,7 @@ router.get('/me', async (req, res) => {
     const user = await User.findById(userId).select('providerProfile displayName photo email').lean();
     if (!user) return res.status(404).json({ error: 'משתמש לא נמצא.' });
 
-    res.json({ ok: true, providerProfile: user.providerProfile || null });
+    res.json({ ok: true, providerProfile: user.providerProfile || null, currentTermsVersion: TERMS_VERSION });
   } catch (err) {
     console.error('Get my provider profile error:', err);
     res.status(500).json({ error: 'שגיאה בטעינת פרופיל הנותן שירות.' });
@@ -307,7 +308,20 @@ router.put('/me', async (req, res) => {
     if (!userId) return res.status(401).json({ error: 'עליך להתחבר.' });
 
     const { enabled, businessName, bio, category, locationId, services, availability,
-      slug, phone, address, minNoticeMinutes, maxDaysAhead, payment, closedDates, extraHours } = req.body;
+      slug, phone, address, minNoticeMinutes, maxDaysAhead, payment, closedDates, extraHours, acceptTerms } = req.body;
+
+    // Opening the business to the public needs the owner's tick on the Terms
+    // (current version), once; later saves don't ask again.
+    let recordBusinessTerms = false;
+    if (enabled === true) {
+      const owner = await User.findById(userId).select('providerProfile.termsVersion').lean();
+      if (owner?.providerProfile?.termsVersion !== TERMS_VERSION) {
+        if (acceptTerms !== true) {
+          return res.status(400).json({ error: 'כדי לפתוח את העסק יש לאשר שקראת ואת/ה מסכים/ה לתנאי השימוש.', code: 'business_terms_required', currentTermsVersion: TERMS_VERSION });
+        }
+        recordBusinessTerms = true;
+      }
+    }
 
     let paymentSettings;
     if (payment !== undefined) {
@@ -383,6 +397,10 @@ router.put('/me', async (req, res) => {
       update['providerProfile.maxDaysAhead'] = business.clampInt(maxDaysAhead, 1, business.MAX_DAYS_AHEAD, business.DEFAULT_MAX_DAYS_AHEAD);
     }
     if (paymentSettings) update['providerProfile.payment'] = paymentSettings;
+    if (recordBusinessTerms) {
+      update['providerProfile.termsAcceptedAt'] = new Date();
+      update['providerProfile.termsVersion'] = TERMS_VERSION;
+    }
     if (closedDates !== undefined) {
       const current = await User.findById(userId).select('providerProfile.locationId').lean();
       const today = todayIsoInTimeZone(getLocationTimeZone(locationId || current?.providerProfile?.locationId));
@@ -436,7 +454,7 @@ router.put('/me', async (req, res) => {
     }
     if (!user) return res.status(404).json({ error: 'משתמש לא נמצא.' });
 
-    res.json({ ok: true, providerProfile: user.providerProfile });
+    res.json({ ok: true, providerProfile: user.providerProfile, currentTermsVersion: TERMS_VERSION });
   } catch (err) {
     console.error('Update provider profile error:', err);
     res.status(500).json({ error: 'שגיאה בשמירת פרופיל הנותן שירות.' });
@@ -1029,6 +1047,14 @@ router.post('/:id/book', bookLimiter, async (req, res) => {
       }
       syncedEventId = syncResult.eventId;
       googleCalendar = { success: true, eventId: syncedEventId };
+      // Kept on the calendar event too, so moving or deleting it in CalendAI
+      // also moves or deletes it in Google.
+      if (syncedEventId) {
+        const idSet = { [`${schedulePath}.$[e].googleEventId`]: syncedEventId };
+        if (isBookingToday) idSet['schedule.Today.$[e].googleEventId'] = syncedEventId;
+        await User.updateOne({ _id: provider._id }, { $set: idSet }, { arrayFilters: [{ 'e.providerBookingId': eventToPersist.providerBookingId }] })
+          .catch(err => console.error('Failed to store the Google event id on the booking event:', err.message));
+      }
     }
 
     // Atomic confirm (findOneAndUpdate conditioned on status still being

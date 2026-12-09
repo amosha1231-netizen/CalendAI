@@ -894,6 +894,8 @@ async function parseWithGemini(text, options = {}) {
     4. Set startTime and endTime to bracket the reminder time. **CRITICAL: Reminder events MUST have a SHORT duration of 5-10 minutes ONLY** (e.g., startTime "06:55" → endTime "07:00"). NEVER set a full hour for a reminder event.
     5. Set recurrence: "once" for one-time reminders.
     6. IMPORTANT: Do not confuse reminder events with regular schedule events.
+    7. In "replyMessage", use the user's own word: "התראה" / "notify" / "ping" → call it "התראה" / "notification" (it rings once);
+       "תזכורת" / "תזכיר" / "remind" → call it "תזכורת" / "reminder" (it rings and repeats until marked done). Never call an "התראה" a "תזכורת".
 
 ${RECURRING_REMINDER_RULES}
     ─────────────────────────────────────────────

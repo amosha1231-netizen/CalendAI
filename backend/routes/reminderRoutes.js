@@ -85,7 +85,9 @@ async function createReminders(userId, specs, { timeZone, source = 'manual', sou
   const room = Math.max(0, MAX_REMINDERS_PER_USER - count);
   const created = [];
   for (const spec of specs.slice(0, room)) {
-    const { value } = schedule.sanitizeReminderInput(singlePing ? { ...spec, nag: false } : spec, { timeZone });
+    // A choice made on the preview card (spec.nag) wins over the wording.
+    const input = typeof spec.nag === 'boolean' ? spec : (singlePing ? { ...spec, nag: false } : spec);
+    const { value } = schedule.sanitizeReminderInput(input, { timeZone });
     if (!value) continue;
     const nextFireAt = nextFireFor(value);
     if (!nextFireAt) continue;

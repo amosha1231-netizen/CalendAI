@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from 
 import { motion } from "framer-motion";
 import { BrowserRouter } from "react-router-dom";
 import { AuthProvider, useAuth } from "./context/AuthContext";
-import { Calendar, Send, Clock, AlertCircle, LogIn, LogOut, User, Trash2, CalendarDays, Sparkles, Loader2, AlertTriangle, Wand2, X, MapPin, Shield, Filter, Moon, Edit3, Check, ChevronLeft, ChevronRight, Sun, Bell, BellRing, CalendarCheck, RotateCcw, Share2, Download, Eye, EyeOff, ExternalLink, Copy, Mail, Mic, MicOff, Home, Zap, ChevronDown, ChevronUp, FileText, Layout, Trophy, Image, Upload, Search, CalendarPlus, BookOpen, Users, ListChecks, LayoutGrid, AlarmClock, Wallet, BarChart3, CheckSquare, GraduationCap, Link2, Briefcase, Settings, CalendarClock } from "lucide-react";
+import { Calendar, Send, Clock, AlertCircle, LogIn, LogOut, User, Trash2, CalendarDays, Sparkles, Loader2, AlertTriangle, Wand2, X, MapPin, Shield, Filter, Moon, Edit3, Check, ChevronLeft, ChevronRight, Sun, Bell, BellRing, CalendarCheck, RotateCcw, Share2, Download, Eye, EyeOff, ExternalLink, Copy, Mail, Mic, MicOff, Home, Zap, ChevronDown, ChevronUp, FileText, Layout, Trophy, Image, Upload, Search, CalendarPlus, BookOpen, Users, ListChecks, LayoutGrid, AlarmClock, Wallet, BarChart3, CheckSquare, GraduationCap, Link2, Briefcase, Settings, Plus, CalendarClock } from "lucide-react";
 import { staggerContainerVariants, staggerItemVariants } from "./hooks/useStaggeredAnimation";
 import GlobalSearch from "./components/GlobalSearch";
 import MonthlyCalendar from "./components/MonthlyCalendar";
@@ -14,6 +14,10 @@ import Privacy from "./components/Privacy";
 import ErrorBoundary from "./components/ErrorBoundary";
 import SidebarDrawer from "./components/SidebarDrawer";
 import FirstRunGuide, { shouldAutoShowGuide, markGuideDone } from "./components/FirstRunGuide";
+import FriendGiftModal from "./components/FriendGiftModal";
+import { captureInviteFromUrl, redeemPendingInvite, claimPromoOnce, friendInviteMessage } from "./utils/friendInvite";
+import AdminInvitesPage from "./pages/AdminInvites";
+import TermsAcceptModal, { TermsCheckbox } from "./components/TermsAcceptModal";
 import { installOverlayScrollLock } from "./utils/overlayScrollLock";
 import BottomNav, { NavSheet, getNavLabels } from "./components/BottomNav";
 import MeetingWizard from "./components/MeetingWizard";
@@ -64,7 +68,10 @@ import InAppCreditsSheet from './components/InAppCreditsSheet';
 import { openCheckout, readCheckoutResponse, consumePaymentSuccessParam, CREDITS_PURCHASED_EVENT, notifyCreditsPurchased } from './utils/lemonCheckout';
 import { isIosWhatsApp, isIosSafari, isIosNonSafari, isStandalone } from "./utils/browserDetection";
 import { normalizeCredits, normalizeUserCredits, formatCredits } from "./utils/credits";
-import { isShabbatNow as isShabbatNowAtUser } from "./utils/shabbatHelper";
+
+// Below this many points the header chip turns into a "Buy" button (about 10 AI actions left).
+const LOW_CREDITS = 60;
+import { isShabbatClosedNow as isShabbatNowAtUser, loadShabbatClosureSetting } from "./utils/shabbatHelper";
 import { getUserTimeZone, setUserTimeZone, presetLocationForTimeZone, formatUtcOffset, PRESET_LOCATIONS } from "./utils/userLocation";
 import { eventsOnDate } from "./utils/eventOccurrence";
 import useLongPress from "./hooks/useLongPress";
@@ -639,6 +646,7 @@ function AppRoutes() {
   const [authPassword, setAuthPassword] = useState('');
   const [showAuthPassword, setShowAuthPassword] = useState(false);
   const [authName, setAuthName] = useState('');
+  const [authAcceptTerms, setAuthAcceptTerms] = useState(false);
   const [emailAuthLoading, setEmailAuthLoading] = useState(false);
   const [authError, setAuthError] = useState('');
   const [appleLoginBusy, setAppleLoginBusy] = useState(false);
@@ -762,6 +770,7 @@ function AppRoutes() {
       setShowShabbatOverlay(isShabbatNowAtUser());
     };
     checkShabbat();
+    loadShabbatClosureSetting().then(checkShabbat);
     const interval = setInterval(checkShabbat, 60000);
     return () => clearInterval(interval);
   }, [selectedTimezone]);
@@ -912,6 +921,27 @@ function AppRoutes() {
     window.addEventListener(CREDITS_PURCHASED_EVENT, refreshSoon);
     return () => window.removeEventListener(CREDITS_PURCHASED_EVENT, refreshSoon);
   }, [hasUser]);
+
+  // ── Friend invite (?invite=CODE): once signed in, redeem the free Pro month ──
+  const [friendGift, setFriendGift] = useState(null);
+  const friendUserId = user?._id || user?.id || '';
+  useEffect(() => {
+    if (!isAuthenticated || !friendUserId) return undefined;
+    let cancelled = false;
+    try { captureInviteFromUrl(); } catch (e) {}
+    const showGift = (result) => {
+      if (cancelled || !result) return;
+      setFriendGift(friendInviteMessage(result, lang));
+      if (result.ok) [0, 2500].forEach(delay => setTimeout(() => refreshUserCreditsRef.current(), delay));
+    };
+    redeemPendingInvite().then(result => {
+      if (result) return showGift(result);
+      // No personal link: a brand-new Google/Apple account may get the open promotion's month.
+      return claimPromoOnce(String(friendUserId)).then(promo => showGift(promo));
+    }).catch(() => {});
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, friendUserId]);
 
   const saveScheduleState = useCallback(() => {
     scheduleHistoryRef.current.push(JSON.parse(JSON.stringify(schedule)));
@@ -1642,6 +1672,53 @@ function AppRoutes() {
     } catch (err) { console.error(err); }
   };
 
+  // Back from connecting an Outlook calendar (?outlook=connected|failed|expired).
+  useEffect(() => {
+    try {
+      if (typeof window === 'undefined') return;
+      const params = new URLSearchParams(window.location.search);
+      const outlook = params.get('outlook');
+      if (!outlook) return;
+      if (outlook === 'connected') {
+        setSuccess(lang === 'he' ? 'יומן Outlook חובר. אירועים חדשים ייכנסו גם אליו.' : 'Outlook calendar connected. New events will go there too.');
+      } else {
+        setError(lang === 'he' ? 'החיבור ל-Outlook לא הושלם. נסו שוב מההגדרות.' : 'Outlook was not connected. Try again from settings.');
+      }
+      params.delete('outlook');
+      const qs = params.toString();
+      window.history.replaceState({}, document.title, `${window.location.pathname}${qs ? `?${qs}` : ''}`);
+    } catch (e) {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Day view: long press an event and drag it up or down to a new time.
+  // The server carries the move to Google Calendar too.
+  const handleMoveEvent = async (day, index, times) => {
+    if (!times || !times.startTime) return;
+    saveScheduleState();
+    setSchedule(prev => {
+      const u = { ...prev };
+      if (u[day] && u[day][index]) {
+        u[day] = u[day].map((ev, i) => (i === index ? { ...ev, startTime: times.startTime, endTime: times.endTime } : ev));
+      }
+      return u;
+    });
+    try {
+      const res = await fetch(`${API_BASE}/api/schedule/event`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+        body: JSON.stringify({ day, index, updates: { startTime: times.startTime, endTime: times.endTime } }),
+        credentials: "include"
+      });
+      if (!res.ok) throw new Error(`${t.failedRequest || 'Request failed'} ${res.status}`);
+      notifyTasksChanged();
+      setSuccess((t.eventMovedTo || (lang === 'he' ? 'האירוע הוזז ל-{time}' : 'Moved to {time}')).replace('{time}', formatTimeString(times.startTime, lang)));
+    } catch (err) {
+      setError(err.message);
+      fetchSchedule();
+    }
+  };
+
   const handleOpenReschedule = () => {
     setIsRescheduleOpen(true);
     setReschedulePreview(null);
@@ -1895,6 +1972,10 @@ function AppRoutes() {
     return <AdminCostsPage />;
   }
 
+  if (typeof window !== 'undefined' && window.location.pathname === '/admin/invites') {
+    return <AdminInvitesPage />;
+  }
+
   if (typeof window !== 'undefined' && window.location.pathname === '/terms') {
     return <TermsPage lang={lang} />;
   }
@@ -1916,6 +1997,7 @@ function AppRoutes() {
       <GuestBookingView
         bookingId={guestBookingId}
         lang={lang}
+        isLoggedIn={Boolean(user)}
         t={t}
         onClose={() => {
           window.history.replaceState({}, document.title, window.location.pathname);
@@ -2000,6 +2082,9 @@ function AppRoutes() {
               </button>
             </div>
           </div>
+          {authMode === 'register' && (
+            <TermsCheckbox lang={lang} checked={authAcceptTerms} onChange={setAuthAcceptTerms} />
+          )}
           <button onClick={async () => {
             setEmailAuthLoading(true);
             setAuthError('');
@@ -2007,7 +2092,7 @@ function AppRoutes() {
               const endpoint = authMode === 'login' ? '/api/auth/login' : '/api/auth/register';
               const body = authMode === 'login'
                 ? { email: authEmail, password: authPassword }
-                : { email: authEmail, password: authPassword, name: authName };
+                : { email: authEmail, password: authPassword, name: authName, acceptTerms: authAcceptTerms === true };
               const res = await fetch(`${API_BASE}${endpoint}`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -2019,12 +2104,13 @@ function AppRoutes() {
               setAuthEmail('');
               setAuthPassword('');
               setAuthName('');
+              setAuthAcceptTerms(false);
             } catch (err) {
               setAuthError(err.message);
             } finally {
               setEmailAuthLoading(false);
             }
-          }} disabled={emailAuthLoading || !authEmail || !authPassword}
+          }} disabled={emailAuthLoading || !authEmail || !authPassword || (authMode === 'register' && !authAcceptTerms)}
             className="w-full px-4 py-3 bg-blue-600 text-white rounded-xl font-medium hover:bg-blue-700 transition shadow-lg disabled:bg-blue-400 disabled:cursor-not-allowed flex items-center justify-center gap-2">
             {emailAuthLoading ? <><Loader2 className="w-4 h-4 animate-spin" /> {lang === 'he' ? 'מתחבר...' : 'Loading...'}</> : (authMode === 'login' ? (lang === 'he' ? 'התחבר' : 'Login') : (lang === 'he' ? 'הירשם' : 'Register'))}
           </button>
@@ -2230,6 +2316,7 @@ function AppRoutes() {
           onClose={() => setCurrentView('dashboard')}
           onMeetingConfirmed={fetchSchedule}
           onOpenInvite={() => { setCurrentView('dashboard'); setShowSendInvite(true); }}
+          googleConnected={typeof user?.hasGoogleCalendar === 'boolean' ? user.hasGoogleCalendar : undefined}
         />
         {renderBottomNav()}
       </div>
@@ -2369,23 +2456,32 @@ function AppRoutes() {
 
           {/* Right: Credits, Trophy, Search Icon, Lang, Auth */}
           <div className="flex items-center gap-2 shrink-0 ms-auto">
-            {/* AI Credits Badge */}
+            {/* AI points: on the website this is also the way to buy more (a "+" or "Buy" label says so) */}
             {(() => {
               const credits = user ? normalizeCredits(user.aiCredits) : undefined;
               if (credits === undefined || credits === null) return null;
+              const web = !isNativeApp();
+              const empty = credits <= 0;
+              const low = web && !empty && credits < LOW_CREDITS;
               return (
                 <button
                   onClick={handleBuyCredits}
                   disabled={checkoutLoading || (isNativeApp() && !isIapAvailable())}
-                  title={lang === 'he' ? 'קרדיטים ל-AI' : 'AI credits'}
-                  className={`hidden xs:flex items-center gap-1 h-[42px] px-3 rounded-[14px] text-xs font-bold transition ${
-                    credits > 0
-                      ? 'bg-brand-soft text-brand hover:bg-[#E3DEFF]'
-                      : 'bg-red-50 text-red-600 hover:bg-red-100 animate-pulse'
+                  title={web ? (lang === 'he' ? 'קנה נקודות ל-AI' : 'Buy AI points') : (lang === 'he' ? 'קרדיטים ל-AI' : 'AI credits')}
+                  aria-label={web ? (lang === 'he' ? 'נקודות AI, לחצו לקנייה' : 'AI points, tap to buy more') : undefined}
+                  className={`flex items-center gap-1 h-[42px] px-3 rounded-[14px] text-xs font-bold transition ${
+                    empty
+                      ? 'bg-red-50 text-red-600 hover:bg-red-100 animate-pulse'
+                      : low
+                        ? 'bg-amber-100 text-amber-800 hover:bg-amber-200'
+                        : 'bg-brand-soft text-brand hover:bg-[#E3DEFF]'
                   }`}
                 >
                   <Zap className="w-3.5 h-3.5" />
                   <span>{formatCredits(credits)}</span>
+                  {web && (empty || low
+                    ? <span>{lang === 'he' ? 'קנה' : 'Buy'}</span>
+                    : <Plus className="w-3.5 h-3.5" />)}
                 </button>
               );
             })()}
@@ -2753,6 +2849,7 @@ function AppRoutes() {
                 t={t}
                 onEditEvent={handleOpenEditModal}
                 onToggleTask={handleToggleTask}
+                onMoveEvent={handleMoveEvent}
                 onRemoveEvent={handleRemoveEvent}
                 onSlotClick={handleSlotClick}
                 locationFilter={locationFilter}
@@ -3385,6 +3482,22 @@ function AppRoutes() {
       />
 
       {showGuide && <FirstRunGuide lang={lang} onClose={closeGuide} />}
+
+      {friendGift && <FriendGiftModal lang={lang} title={friendGift.title} body={friendGift.body} onClose={() => setFriendGift(null)} />}
+
+      {/* Signed in but has not ticked the current Terms yet (Google/Microsoft/Apple sign-up, or Terms changed) */}
+      {isAuthenticated && user?.currentTermsVersion && user.termsVersion !== user.currentTermsVersion && (
+        <TermsAcceptModal
+          lang={lang}
+          version={user.currentTermsVersion}
+          onAccepted={(data) => {
+            const next = { ...user, termsVersion: data.termsVersion, termsAcceptedAt: data.termsAcceptedAt };
+            if (setUser) setUser(next);
+            try { safeStorage.setItem('calendai-user', JSON.stringify(next)); } catch (e) {}
+          }}
+          onSignOut={handleLogoutToLanding}
+        />
+      )}
 
       {/* Smart alarm: always mounted so it can ring from any screen */}
       <SmartAlarm
