@@ -13,6 +13,7 @@
  */
 import { getTimes } from 'suncalc';
 import { getUserLocation } from './userLocation';
+import safeStorage from './safeStorage';
 
 const CANDLE_LIGHTING_OFFSET = -20;
 const HAVDALAH_OFFSET = 42;
@@ -123,4 +124,38 @@ export function motzashStartMinutes(saturday = new Date(), location) {
 export function motzashStartClock(saturday, location) {
   const m = motzashStartMinutes(saturday, location);
   return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+}
+
+// ── Weekly closure switch ──
+// The server decides whether the whole app closes on Shabbat
+// (/api/shabbat/status → closureEnabled). The last answer is remembered so the
+// next launch starts with it; closed is the default until the server answers.
+const CLOSURE_KEY = 'calendai-shabbat-closure';
+let closureEnabled = (() => {
+  try { return safeStorage.getItem(CLOSURE_KEY) !== 'off'; } catch (e) { return true; }
+})();
+
+/** Is the weekly Shabbat closure switched on (last known server setting)? */
+export function isShabbatClosureEnabled() {
+  return closureEnabled;
+}
+
+/** Ask the server whether the closure is on; resolves to the setting. */
+export async function loadShabbatClosureSetting() {
+  try {
+    const base = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+    const res = await fetch(`${base}/api/shabbat/status`);
+    if (!res.ok) return closureEnabled;
+    const data = await res.json();
+    if (typeof data?.closureEnabled === 'boolean') {
+      closureEnabled = data.closureEnabled;
+      try { safeStorage.setItem(CLOSURE_KEY, closureEnabled ? 'on' : 'off'); } catch (e) {}
+    }
+  } catch (e) {}
+  return closureEnabled;
+}
+
+/** Should the app be closed right now (closure on and Shabbat where the user is)? */
+export function isShabbatClosedNow(location) {
+  return closureEnabled && isShabbatNow(location);
 }

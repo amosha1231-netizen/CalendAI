@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { LogIn, Mail, Bot, Link2, Bell, BarChart3, Check, Mic, Sparkles, ShieldCheck, Smartphone, Gift } from "lucide-react";
 import { captureInviteFromUrl, checkInvite, checkPromo } from "../utils/friendInvite";
-import { isShabbatNow } from "../utils/shabbatHelper";
+import { isShabbatClosedNow as isShabbatNow, loadShabbatClosureSetting } from "../utils/shabbatHelper";
 import ShabbatBanner from "./ShabbatBanner";
 import AppleLogo from "./AppleLogo";
 import DownloadAppButtons from "./DownloadAppButtons";
@@ -97,6 +97,7 @@ export default function LandingPage({ t, lang, onLogin, onMicrosoftLogin, onAppl
   const [shabbatActive, setShabbatActive] = useState(() => isShabbatNow());
 
   useEffect(() => {
+    loadShabbatClosureSetting().then(() => setShabbatActive(isShabbatNow()));
     const interval = setInterval(() => {
       setShabbatActive(isShabbatNow());
     }, 60000);
