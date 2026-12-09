@@ -357,6 +357,8 @@ app.use('/api/', (req, res, next) => {
   if (whitelistedPaths.includes(req.baseUrl + req.path)) {
     return next();
   }
+  // The weekly closure can be switched off on the server (SHABBAT_CLOSURE=off).
+  if (!shabbatService.isClosureEnabled()) return next();
 
   // Check if it is currently Shabbat where the requesting user is
   // (their time zone / GPS, sent by the app; Jerusalem when unknown).

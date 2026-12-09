@@ -71,7 +71,7 @@ import { normalizeCredits, normalizeUserCredits, formatCredits } from "./utils/c
 
 // Below this many points the header chip turns into a "Buy" button (about 10 AI actions left).
 const LOW_CREDITS = 60;
-import { isShabbatNow as isShabbatNowAtUser } from "./utils/shabbatHelper";
+import { isShabbatClosedNow as isShabbatNowAtUser, loadShabbatClosureSetting } from "./utils/shabbatHelper";
 import { getUserTimeZone, setUserTimeZone, presetLocationForTimeZone, formatUtcOffset, PRESET_LOCATIONS } from "./utils/userLocation";
 import { eventsOnDate } from "./utils/eventOccurrence";
 import useLongPress from "./hooks/useLongPress";
@@ -770,6 +770,7 @@ function AppRoutes() {
       setShowShabbatOverlay(isShabbatNowAtUser());
     };
     checkShabbat();
+    loadShabbatClosureSetting().then(checkShabbat);
     const interval = setInterval(checkShabbat, 60000);
     return () => clearInterval(interval);
   }, [selectedTimezone]);

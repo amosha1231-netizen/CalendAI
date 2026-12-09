@@ -110,6 +110,16 @@ function isShabbatTime(date, location) {
   };
 }
 
+/**
+ * Is the weekly Shabbat closure of the whole app switched on? On by default;
+ * set SHABBAT_CLOSURE=off on the server to keep the app open on Shabbat
+ * (the scheduling rules that keep events off Shabbat still apply).
+ */
+function isClosureEnabled() {
+  const v = String(process.env.SHABBAT_CLOSURE || '').trim().toLowerCase();
+  return !['off', 'false', '0', 'no'].includes(v);
+}
+
 /** Is it Shabbat right now at this location (Jerusalem when omitted)? */
 function isShabbatNow(location) {
   return isShabbatTime(new Date(), location).isShabbat;
@@ -184,11 +194,13 @@ function getShabbatStatus(location) {
     shabbatEndISO: result.end.toISOString(),
     currentTime: result.details.currentTime,
     timezone: result.details.timezone,
-    shabbatActive: result.isShabbat
+    shabbatActive: result.isShabbat,
+    closureEnabled: isClosureEnabled()
   };
 }
 
 module.exports = {
+  isClosureEnabled,
   isShabbatTime,
   isShabbatNow,
   isShabbatDay,
