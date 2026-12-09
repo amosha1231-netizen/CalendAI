@@ -5,6 +5,8 @@
 //   POST /api/friend-invites            owner: make a link { label }
 //   GET  /api/friend-invites/check/:code public: is this link still good (for the landing banner)
 //   POST /api/friend-invites/redeem     signed in: use a link { code }
+//   GET  /api/friend-invites/promo       public: is the open "free month for new sign-ups" promotion on
+//   POST /api/friend-invites/promo/claim signed in: a new Google/Apple account claims it
 //
 // Owner routes answer 404 to everyone else, as if they did not exist.
 // ──────────────────────────────────────────────
@@ -142,6 +144,28 @@ router.get('/check/:code', limiter, async (req, res) => {
   } catch (err) {
     console.error('[friend-invites] check', err.message);
     res.status(500).json({ error: 'Failed to check invite' });
+  }
+});
+
+// Is the open promotion on? Public, for the landing-page banner.
+router.get('/promo', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const settings = friendInvites.promoSettings();
+  res.json({ active: settings.active, freeDays: friendInvites.FREE_DAYS });
+});
+
+// A brand-new Google/Apple account claims the open promotion's free month.
+router.post('/promo/claim', limiter, async (req, res) => {
+  try {
+    const userId = getAuthenticatedUserId(req);
+    if (!userId || !mongoose.Types.ObjectId.isValid(userId)) return res.status(401).json({ error: 'Not authenticated' });
+    const ipHash = friendInvites.hashIp(req.ip, JWT_SECRET);
+    const result = await friendInvites.claimPromo({ User, userId, ipHash });
+    if (!result.ok) return res.status(400).json({ ok: false, reason: result.reason });
+    res.json({ ok: true, freeDays: friendInvites.FREE_DAYS, proExpiresAt: result.proExpiresAt });
+  } catch (err) {
+    console.error('[friend-invites] promo claim', err.message);
+    res.status(500).json({ error: 'Failed to claim promotion' });
   }
 });
 

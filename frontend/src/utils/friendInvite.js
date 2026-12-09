@@ -90,6 +90,49 @@ export async function redeemPendingInvite() {
   }
 }
 
+/** Is the open "free month for new sign-ups" promotion on? false on network failure. */
+export async function checkPromo() {
+  try {
+    const res = await fetch(`${API_BASE}/api/friend-invites/promo`, { cache: 'no-store' });
+    if (!res.ok) return false;
+    const body = await res.json();
+    return !!body.active;
+  } catch (e) {
+    return false;
+  }
+}
+
+const PROMO_TRIED_KEY = 'calendai-promo-tried';
+
+/**
+ * A just-signed-in account tries the open promotion once (the server decides:
+ * new account, Google/Apple, limits). Returns { ok: true, ... } when the month was
+ * given, otherwise null — silent, nobody needs to hear why a returning user
+ * does not get it.
+ */
+export async function claimPromoOnce(userId) {
+  try {
+    const key = `${PROMO_TRIED_KEY}:${userId || ''}`;
+    if (!userId || safeStorage.getItem(key)) return null;
+    const res = await fetch(`${API_BASE}/api/friend-invites/promo/claim`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: '{}'
+    });
+    if (res.status === 401 || res.status >= 500) return null;
+    const body = await res.json().catch(() => null);
+    if (!body) return null;
+    // Final answers are remembered; "promo_off" is not, so it can work once it is switched on.
+    if (body.ok || (body.reason && body.reason !== 'promo_off')) {
+      try { safeStorage.setItem(key, '1'); } catch (e) {}
+    }
+    return body.ok ? body : null;
+  } catch (e) {
+    return null;
+  }
+}
+
 /** Text for a redeem answer. */
 export function friendInviteMessage(result, lang) {
   const he = lang === 'he';
