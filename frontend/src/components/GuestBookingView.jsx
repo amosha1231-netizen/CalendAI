@@ -738,7 +738,7 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose, isLoggedIn }) {
             <div className="text-sm text-red-600 bg-red-50 p-3 rounded-lg border border-red-200">{confirmError}</div>
           )}
 
-          <DeclineBox isRTL={isRTL} apiBase={API_BASE} bookingId={bookingId} initialName={guestName} initialContact={guestContact} onDone={() => setDeclined(true)} />
+          <DeclineBox isRTL={isRTL} apiBase={API_BASE} bookingId={bookingId} hostTimeZone={booking?.hostTimezone} duration={booking?.duration || 30} initialName={guestName} initialContact={guestContact} onDone={(r) => setDeclined({ count: (r && r.count) || 0 })} />
 
           <button onClick={handleGroupRespond}
             disabled={!groupPicks.length || !guestName.trim() || !detectContact(guestContact).type || confirming}
@@ -763,9 +763,13 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose, isLoggedIn }) {
           <div className="w-16 h-16 bg-blue-100 rounded-full flex items-center justify-center mx-auto mb-4">
             <Check className="w-8 h-8 text-blue-600" />
           </div>
-          <h3 className="text-xl font-bold text-slate-800 mb-2">{isRTL ? 'עדכנו אותו/ה' : 'We let them know'}</h3>
+          <h3 className="text-xl font-bold text-slate-800 mb-2">{declined.count ? (isRTL ? 'הזמנים נשלחו! 🙌' : 'Times sent! 🙌') : (isRTL ? 'עדכנו אותו/ה' : 'We let them know')}</h3>
           <p className="text-sm text-slate-600 mb-6">
-            {isRTL ? `${host} יראה שאף זמן לא התאים לך, ויוכל להציע זמנים חדשים.` : `${host} will see that none of the times suit you, and can suggest new ones.`}
+            {declined.count
+              ? (isRTL
+                  ? `${host} יקבל/תקבל את ${declined.count === 1 ? 'הזמן שהצעת' : `${declined.count} הזמנים שהצעת`} ויבחר/תבחר אחד. כשייקבע, תקבל/י הזמנה.`
+                  : `${host} gets ${declined.count === 1 ? 'the time you suggested' : `the ${declined.count} times you suggested`} and picks one. You'll get an invite once it's set.`)
+              : (isRTL ? `${host} יראה שאף זמן לא התאים לך, ויוכל להציע זמנים חדשים.` : `${host} will see that none of the times suit you, and can suggest new ones.`)}
           </p>
           <AfterBookingCta lang={lang} isLoggedIn={!!isLoggedIn} onClose={onClose} />
         </div>
@@ -1027,7 +1031,7 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose, isLoggedIn }) {
           </button>
 
           {slots.length > 0 && !booking?.isLocked && (
-            <DeclineBox isRTL={isRTL} apiBase={API_BASE} bookingId={bookingId} initialName={guestName} initialContact={guestContact} onDone={() => setDeclined(true)} />
+            <DeclineBox isRTL={isRTL} apiBase={API_BASE} bookingId={bookingId} hostTimeZone={booking?.hostTimezone} duration={booking?.duration || 30} initialName={guestName} initialContact={guestContact} onDone={(r) => setDeclined({ count: (r && r.count) || 0 })} />
           )}
         </div>
       </div>
