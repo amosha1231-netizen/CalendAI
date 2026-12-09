@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { LogIn, Mail, Bot, Link2, Bell, BarChart3, Check, Mic, Sparkles, ShieldCheck, Smartphone, Gift } from "lucide-react";
-import { captureInviteFromUrl, checkInvite } from "../utils/friendInvite";
+import { captureInviteFromUrl, checkInvite, checkPromo } from "../utils/friendInvite";
 import { isShabbatNow } from "../utils/shabbatHelper";
 import ShabbatBanner from "./ShabbatBanner";
 import AppleLogo from "./AppleLogo";
@@ -124,7 +124,12 @@ export default function LandingPage({ t, lang, onLogin, onMicrosoftLogin, onAppl
     let cancelled = false;
     let code = '';
     try { code = captureInviteFromUrl(); } catch (e) {}
-    if (!code) return undefined;
+    if (!code) {
+      checkPromo().then(active => {
+        if (!cancelled && active) setInvite({ valid: true, promo: true, inviterName: '' });
+      }).catch(() => {});
+      return () => { cancelled = true; };
+    }
     checkInvite(code).then(info => {
       if (!cancelled && info && info.valid) setInvite(info);
     }).catch(() => {});
@@ -155,7 +160,11 @@ export default function LandingPage({ t, lang, onLogin, onMicrosoftLogin, onAppl
           <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex items-center gap-3">
             <Gift className="w-5 h-5 shrink-0" />
             <p className="flex-1 leading-snug">
-              {lang === 'he'
+              {invite.promo
+                ? (lang === 'he'
+                  ? 'מבצע למצטרפים חדשים: חודש Pro מתנה, בלי כרטיס אשראי. היכנס עם Google או Apple והמתנה תחכה לך.'
+                  : 'New-member offer: a free Pro month, no card needed. Sign in with Google or Apple and the gift will be waiting.')
+                : lang === 'he'
                 ? `${invite.inviterName ? `${invite.inviterName} הזמין אותך` : 'הוזמנת'} ל-CalendAI: חודש Pro מתנה, בלי כרטיס אשראי. היכנס עם Google או Apple והמתנה תחכה לך.`
                 : `${invite.inviterName ? `${invite.inviterName} invited you` : 'You were invited'} to CalendAI: a free Pro month, no card needed. Sign in with Google or Apple and the gift will be waiting.`}
             </p>

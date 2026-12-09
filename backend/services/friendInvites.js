@@ -19,8 +19,18 @@
  *     throw-away email sign-ups cannot farm free months
  *   - an account that already pays for Pro is not given a free month
  *
+ * Open promotion ("a free month for everyone who signs up"): switched on with
+ * FRIEND_PROMO_ACTIVE=true. A brand-new Google/Apple account claims the month
+ * without a link (claimPromo). Same free month and friend discount as a link,
+ * with extra limits: only accounts created in the last PROMO_NEW_ACCOUNT_DAYS
+ * days, at most FRIEND_PROMO_PER_IP_PER_DAY per network per day, at most
+ * FRIEND_PROMO_MAX_TOTAL in all. Turn it off by removing/falsing the env var.
+ *
  * Env (Render):
  *   PADDLE_FRIEND_DISCOUNT_CODE   optional; the Paddle discount code friends get at checkout
+ *   FRIEND_PROMO_ACTIVE           'true' = open promotion on (default off)
+ *   FRIEND_PROMO_MAX_TOTAL        total free months the promotion may give (default 200)
+ *   FRIEND_PROMO_PER_IP_PER_DAY   claims per network per day (default 3)
  */
 const crypto = require('crypto');
 const pricing = require('../config/pricing');
@@ -143,7 +153,85 @@ async function redeemInvite({ FriendInvite, User, userId, code, now = Date.now()
   return { ok: true, proExpiresAt: ends };
 }
 
+// ── Open promotion ──
+
+const PROMO_NEW_ACCOUNT_DAYS = 3;
+
+function envInt(source, name, fallback) {
+  const n = Number(source[name]);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
+}
+
+function promoSettings(source = process.env) {
+  return {
+    active: String(source.FRIEND_PROMO_ACTIVE || '').trim().toLowerCase() === 'true',
+    maxTotal: envInt(source, 'FRIEND_PROMO_MAX_TOTAL', 200),
+    perIpPerDay: envInt(source, 'FRIEND_PROMO_PER_IP_PER_DAY', 3)
+  };
+}
+
+/** Why this account cannot claim the open promotion, or ''. Adds 'not_new' to redeemBlockReason's list. */
+function promoBlockReason(user, now = Date.now()) {
+  const base = redeemBlockReason(user, now);
+  if (base) return base;
+  const created = user?.createdAt ? new Date(user.createdAt).getTime() : 0;
+  if (!Number.isFinite(created) || created <= 0 || now - created > PROMO_NEW_ACCOUNT_DAYS * DAY_MS) return 'not_new';
+  return '';
+}
+
+function hashIp(ip, secret) {
+  return crypto.createHash('sha256').update(`${secret}|${String(ip || '')}`).digest('hex').slice(0, 32);
+}
+
+/**
+ * Claim the open promotion for a new account.
+ * @returns {Promise<{ ok: true, proExpiresAt: Date } | { ok: false, reason: string }>}
+ *   reasons: 'promo_off' | 'promo_full' | 'ip_limit' | redeemBlockReason / 'not_new'
+ */
+async function claimPromo({ User, userId, ipHash, now = Date.now(), source = process.env }) {
+  const settings = promoSettings(source);
+  if (!settings.active) return { ok: false, reason: 'promo_off' };
+
+  const user = await User.findById(userId).select('googleId appleId createdAt friendInviteRedeemedAt proExpiresAt proSource aiCredits').lean();
+  const reason = promoBlockReason(user, now);
+  if (reason) return { ok: false, reason };
+
+  const given = await User.countDocuments({ friendPromo: true });
+  if (given >= settings.maxTotal) return { ok: false, reason: 'promo_full' };
+  if (ipHash) {
+    const since = new Date(now - DAY_MS);
+    const fromIp = await User.countDocuments({ friendPromoIpHash: ipHash, friendInviteRedeemedAt: { $gt: since } });
+    if (fromIp >= settings.perIpPerDay) return { ok: false, reason: 'ip_limit' };
+  }
+
+  const at = new Date(now);
+  const ends = friendProEnd(user, now);
+  const updated = await User.findOneAndUpdate(
+    { _id: user._id, friendInviteRedeemedAt: { $exists: false } },
+    [{
+      $set: {
+        isPro: true,
+        proExpiresAt: ends,
+        proSource: 'friend',
+        friendInviteRedeemedAt: at,
+        friendProEndsAt: ends,
+        friendPromo: true,
+        friendPromoIpHash: ipHash || null,
+        aiCredits: { $max: [{ $ifNull: ['$aiCredits', 0] }, pricing.proMonthlyPoints] }
+      }
+    }],
+    { new: true }
+  );
+  if (!updated) return { ok: false, reason: 'already_used_one' };
+  return { ok: true, proExpiresAt: ends };
+}
+
 module.exports = {
+  PROMO_NEW_ACCOUNT_DAYS,
+  promoSettings,
+  promoBlockReason,
+  hashIp,
+  claimPromo,
   FREE_DAYS,
   LINK_VALID_DAYS,
   FRIEND_DISCOUNT_WINDOW_DAYS,

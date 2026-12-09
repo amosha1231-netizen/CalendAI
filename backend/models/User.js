@@ -38,6 +38,8 @@ const userSchema = new mongoose.Schema({
   proSource: { type: String }, // 'paddle' | 'lemonsqueezy' | 'app_store' | 'play_store' | 'friend'
   friendInviteRedeemedAt: { type: Date }, // when this account used a friend invite (once per account; services/friendInvites.js)
   friendProEndsAt: { type: Date }, // end of the free friend month; Pro checkout offers the friend discount after it
+  friendPromo: { type: Boolean }, // the free month came from the open sign-up promotion, not a personal link
+  friendPromoIpHash: { type: String, index: true, sparse: true }, // hashed IP at claim time (per-IP daily limit)
   paddleSubscriptionId: { type: String, index: true, sparse: true },
   lemonSubscriptionId: { type: String, index: true, sparse: true },
   lemonCustomerPortalUrl: { type: String },

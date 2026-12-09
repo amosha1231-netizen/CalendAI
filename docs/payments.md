@@ -124,3 +124,7 @@ Test with sandbox testers (Apple) and license testers (Play) before release.
 
 - The owner (OWNER_EMAILS) makes personal links at `/admin/invites`. Each link gives one friend 30 days of Pro (no card), is valid 30 days, and works once. Only Google / Apple accounts can redeem, once per account (`backend/services/friendInvites.js`).
 - Optional env on Render: `PADDLE_FRIEND_DISCOUNT_CODE` — the code of a Paddle discount (Catalog → Discounts; e.g. 50%, recurring for 3 billing periods, restricted to the Pro price). Friends who have not paid yet get it on the Pro checkout until 60 days after their free month ends.
+
+### Open promotion (free month for every new Google/Apple sign-up)
+
+Off by default. Set on Render: `FRIEND_PROMO_ACTIVE=true` (turn off by removing it or setting `false`). Limits: `FRIEND_PROMO_MAX_TOTAL` (default 200 free months in all) and `FRIEND_PROMO_PER_IP_PER_DAY` (default 3). Only accounts created in the last 3 days and signed in with Google/Apple can claim, once per account; the friend discount (`PADDLE_FRIEND_DISCOUNT_CODE`) applies to them after the month, like for personal links. Personal links keep working.

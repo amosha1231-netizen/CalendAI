@@ -15,7 +15,7 @@ import ErrorBoundary from "./components/ErrorBoundary";
 import SidebarDrawer from "./components/SidebarDrawer";
 import FirstRunGuide, { shouldAutoShowGuide, markGuideDone } from "./components/FirstRunGuide";
 import FriendGiftModal from "./components/FriendGiftModal";
-import { captureInviteFromUrl, redeemPendingInvite, friendInviteMessage } from "./utils/friendInvite";
+import { captureInviteFromUrl, redeemPendingInvite, claimPromoOnce, friendInviteMessage } from "./utils/friendInvite";
 import AdminInvitesPage from "./pages/AdminInvites";
 import TermsAcceptModal, { TermsCheckbox } from "./components/TermsAcceptModal";
 import { installOverlayScrollLock } from "./utils/overlayScrollLock";
@@ -923,18 +923,24 @@ function AppRoutes() {
 
   // ── Friend invite (?invite=CODE): once signed in, redeem the free Pro month ──
   const [friendGift, setFriendGift] = useState(null);
+  const friendUserId = user?._id || user?.id || '';
   useEffect(() => {
-    if (!isAuthenticated) return undefined;
+    if (!isAuthenticated || !friendUserId) return undefined;
     let cancelled = false;
     try { captureInviteFromUrl(); } catch (e) {}
-    redeemPendingInvite().then(result => {
+    const showGift = (result) => {
       if (cancelled || !result) return;
       setFriendGift(friendInviteMessage(result, lang));
       if (result.ok) [0, 2500].forEach(delay => setTimeout(() => refreshUserCreditsRef.current(), delay));
+    };
+    redeemPendingInvite().then(result => {
+      if (result) return showGift(result);
+      // No personal link: a brand-new Google/Apple account may get the open promotion's month.
+      return claimPromoOnce(String(friendUserId)).then(promo => showGift(promo));
     }).catch(() => {});
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAuthenticated]);
+  }, [isAuthenticated, friendUserId]);
 
   const saveScheduleState = useCallback(() => {
     scheduleHistoryRef.current.push(JSON.parse(JSON.stringify(schedule)));

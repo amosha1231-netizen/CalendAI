@@ -108,3 +108,64 @@ test('a friend month added to a Pro period that is still running starts when it 
   const end = friendInvites.friendProEnd({ proExpiresAt: new Date(now + 5 * DAY) }, now);
   assert.equal(end.getTime(), now + 35 * DAY);
 });
+
+// ── Open promotion ──
+
+test('promo is off unless FRIEND_PROMO_ACTIVE=true; limits have defaults', () => {
+  assert.equal(friendInvites.promoSettings({}).active, false);
+  assert.equal(friendInvites.promoSettings({ FRIEND_PROMO_ACTIVE: 'false' }).active, false);
+  const on = friendInvites.promoSettings({ FRIEND_PROMO_ACTIVE: 'TRUE' });
+  assert.deepEqual(on, { active: true, maxTotal: 200, perIpPerDay: 3 });
+  assert.deepEqual(friendInvites.promoSettings({ FRIEND_PROMO_ACTIVE: 'true', FRIEND_PROMO_MAX_TOTAL: '50', FRIEND_PROMO_PER_IP_PER_DAY: '1' }), { active: true, maxTotal: 50, perIpPerDay: 1 });
+});
+
+test('promo is only for new Google/Apple accounts', () => {
+  const now = Date.now();
+  const fresh = { googleId: 'g', createdAt: new Date(now - DAY) };
+  assert.equal(friendInvites.promoBlockReason(fresh, now), '');
+  assert.equal(friendInvites.promoBlockReason({ ...fresh, createdAt: new Date(now - 4 * DAY) }, now), 'not_new');
+  assert.equal(friendInvites.promoBlockReason({ googleId: 'g' }, now), 'not_new');
+  assert.equal(friendInvites.promoBlockReason({ email: 'a@b.c', createdAt: new Date(now) }, now), 'sign_in_with_google');
+  assert.equal(friendInvites.promoBlockReason({ ...fresh, friendInviteRedeemedAt: new Date() }, now), 'already_used_one');
+});
+
+function promoModels({ users }) {
+  const User = {
+    findById: () => ({ select: () => ({ lean: async () => ({ ...users[0] }) }) }),
+    countDocuments: async (q) => (q.friendPromo ? users.filter(u => u.friendPromo).length : users.filter(u => u.friendPromoIpHash === q.friendPromoIpHash).length),
+    findOneAndUpdate: async (filter, pipeline) => {
+      const u = users[0];
+      if (u.friendInviteRedeemedAt) return null;
+      const set = pipeline[0].$set;
+      Object.assign(u, { ...set, aiCredits: Math.max(u.aiCredits || 0, set.aiCredits.$max[1]) });
+      return u;
+    }
+  };
+  return { User };
+}
+
+test('claimPromo: off, limits, and the happy path', async () => {
+  const now = Date.now();
+  const env = { FRIEND_PROMO_ACTIVE: 'true', FRIEND_PROMO_MAX_TOTAL: '2', FRIEND_PROMO_PER_IP_PER_DAY: '1' };
+  const mk = extra => [{ _id: 'u', googleId: 'g', createdAt: new Date(now - 1000), aiCredits: 300, ...extra }];
+
+  assert.equal((await friendInvites.claimPromo({ ...promoModels({ users: mk() }), userId: 'u', now, source: {} })).reason, 'promo_off');
+
+  const full = mk();
+  full.push({ friendPromo: true }, { friendPromo: true });
+  assert.equal((await friendInvites.claimPromo({ ...promoModels({ users: full }), userId: 'u', now, source: env })).reason, 'promo_full');
+
+  const sameIp = mk();
+  sameIp.push({ friendPromoIpHash: 'ip1' });
+  assert.equal((await friendInvites.claimPromo({ ...promoModels({ users: sameIp }), userId: 'u', ipHash: 'ip1', now, source: env })).reason, 'ip_limit');
+
+  const users = mk();
+  const ok = await friendInvites.claimPromo({ ...promoModels({ users }), userId: 'u', ipHash: 'ip2', now, source: env });
+  assert.equal(ok.ok, true);
+  assert.equal(users[0].proSource, 'friend');
+  assert.equal(users[0].friendPromo, true);
+  assert.equal(users[0].aiCredits, 3000);
+  assert.equal(ok.proExpiresAt.getTime(), now + 30 * DAY);
+  // the friend discount applies to promo accounts too
+  assert.equal(friendInvites.discountCodeFor(users[0], now, { PADDLE_FRIEND_DISCOUNT_CODE: 'FRIENDS50' }), 'FRIENDS50');
+});
