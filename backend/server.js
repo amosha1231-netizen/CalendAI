@@ -1823,9 +1823,13 @@ app.post('/api/auth/register', registerLimiter, authLimiter, async (req, res) =>
     if (!email || !password) {
       return res.status(400).json({ error: 'Email and password are required.' });
     }
-    if (acceptTerms !== true) {
+    // Current apps always send acceptTerms (true only after the tick). Older app builds
+    // already in the stores send nothing and have no checkbox: let them register, but
+    // record no acceptance, so the "I agree" screen asks once they update.
+    if (acceptTerms !== undefined && acceptTerms !== true) {
       return res.status(400).json({ error: 'Please confirm that you have read and agree to the Terms of Service.', code: 'terms_required' });
     }
+    const termsAccepted = acceptTerms === true;
     if (typeof password !== 'string' || password.length < 8) {
       return res.status(400).json({ error: 'Password must be at least 8 characters.' });
     }
@@ -1844,8 +1848,7 @@ app.post('/api/auth/register', registerLimiter, authLimiter, async (req, res) =>
       displayName: name || email.split('@')[0],
       // The email is unchecked, so the free gift is the smaller one.
       aiCredits: pricing.signupPointsEmail,
-      termsAcceptedAt: new Date(),
-      termsVersion: TERMS_VERSION
+      ...(termsAccepted ? { termsAcceptedAt: new Date(), termsVersion: TERMS_VERSION } : {})
     });
 
     // Generate JWT token
