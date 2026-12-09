@@ -17,6 +17,8 @@ export default function OpenMeetings({ lang, apiBase, authHeaders, formatPicked,
   const [error, setError] = useState(null);          // { bookingId, text }
   const [booked, setBooked] = useState(null);        // { text, meetLink }
   const [copied, setCopied] = useState(null);
+  const [moreOpen, setMoreOpen] = useState({});      // bookingId -> 'other times' expanded
+  const [dayPick, setDayPick] = useState({});        // bookingId -> chosen ISO date in the grid
 
   const load = useCallback(async () => {
     try {
@@ -226,28 +228,79 @@ export default function OpenMeetings({ lang, apiBase, authHeaders, formatPicked,
                         </button>
                       </div>
                     </div>
-                    {times.length > 0 ? (
-                      <div className="flex flex-wrap gap-1.5 mt-2">
-                        {times.map(time => {
-                          const isBusy = time.busy && !time.offeredBusy;
-                          const isHeld = !!time.heldBy && !time.offeredBusy;
-                          const tone = isBusy || isHeld
-                            ? 'border-amber-300 bg-amber-50 text-amber-900'
-                            : time.everyone && !oneOnOne(item)
-                              ? 'border-green-300 bg-green-50 text-green-800'
-                              : 'border-blue-300 bg-white text-blue-800';
-                          return (
-                            <button key={time.index} type="button" onClick={() => onTime(item, time)} disabled={!!busyKey}
-                              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1.5 text-xs font-semibold disabled:opacity-60 ${tone}`}>
-                              {label(time)}
-                              {!oneOnOne(item) && <span className="opacity-70">· {time.votes}/{item.responded}</span>}
-                              {isBusy && <span className="opacity-80">· {L('תפוס', 'busy')}</span>}
-                              {!isBusy && isHeld && <span className="opacity-80">· {L(`סומן ע״י ${(time.heldBy.names || [])[0] || ''}`, `held by ${(time.heldBy.names || [])[0] || ''}`)}</span>}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    ) : item.responded === 0 ? (
+                    {times.length > 0 ? (() => {
+                      const group = !oneOnOne(item);
+                      const best = group ? times.filter(t => t.everyone) : times;
+                      const rest = group ? times.filter(t => !t.everyone) : [];
+                      const days = [...new Set(rest.map(t => t.date))].sort();
+                      const day = days.includes(dayPick[item.bookingId]) ? dayPick[item.bookingId] : days[0];
+                      const dayLabel = (iso) => label({ date: iso, hour: 0, minute: 0 }).split(' · ')[0];
+                      const timeOnly = (t) => `${String(t.hour).padStart(2, '0')}:${String(t.minute).padStart(2, '0')}`;
+                      const selected = ask && ask.item.bookingId === item.bookingId && ask.kind === 'set' && !ask.decline ? ask.time.index : null;
+                      return (
+                        <div className="mt-2">
+                          {best.length > 0 && (
+                            <div className="rounded-xl border border-green-200 bg-green-50 p-2" data-testid="best-times">
+                              <p className="text-[11px] font-bold text-green-800 mb-1.5 flex items-center gap-1">
+                                <Check className="w-3.5 h-3.5" />{group ? L('אישרו כולם שענו', 'Everyone who answered marked these') : L('הזמנים ש' + (item.names[0] || 'החבר/ה') + ' סימנ/ה', 'Times marked by ' + (item.names[0] || 'your friend'))}
+                              </p>
+                              <div className="space-y-1.5">
+                                {best.map(time => {
+                                  const isBusy = time.busy && !time.offeredBusy;
+                                  const isHeld = !!time.heldBy && !time.offeredBusy;
+                                  return (
+                                    <button key={time.index} type="button" onClick={() => onTime(item, time)} disabled={!!busyKey}
+                                      className={`w-full flex items-center justify-between rounded-lg border bg-white px-3 py-2.5 text-sm font-bold disabled:opacity-60 ${selected === time.index ? 'ring-2 ring-blue-500 border-blue-500' : isBusy || isHeld ? 'border-amber-300 text-amber-900' : 'border-green-300 text-slate-800'}`}>
+                                      <span>{label(time)}{isBusy && <span className="text-xs font-semibold text-amber-700"> · {L('תפוס', 'busy')}</span>}{!isBusy && isHeld && <span className="text-xs font-semibold text-amber-700"> · {L(`סומן ע״י ${(time.heldBy.names || [])[0] || ''}`, `held by ${(time.heldBy.names || [])[0] || ''}`)}</span>}</span>
+                                      {group && <span className="text-xs font-semibold text-green-700">{time.votes}/{item.responded}</span>}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+                          {rest.length > 0 && (
+                            <div className="mt-2">
+                              <button type="button" onClick={() => setMoreOpen(m => ({ ...m, [item.bookingId]: !m[item.bookingId] }))}
+                                className="w-full flex items-center justify-between text-xs font-bold text-blue-700 py-1" aria-expanded={!!moreOpen[item.bookingId]}>
+                                <span>{L(`עוד ${rest.length} זמנים שסימנו חלק`, `${rest.length} more times some marked`)}</span>
+                                <ChevronDown className={`w-4 h-4 transition ${moreOpen[item.bookingId] ? 'rotate-180' : ''}`} />
+                              </button>
+                              {moreOpen[item.bookingId] && (
+                                <div data-testid="other-times">
+                                  <div className="flex gap-1.5 overflow-x-auto pb-1">
+                                    {days.map(d => {
+                                      const inDay = rest.filter(t => t.date === d);
+                                      const top = Math.max(...inDay.map(t => t.votes));
+                                      return (
+                                        <button key={d} type="button" onClick={() => setDayPick(m => ({ ...m, [item.bookingId]: d }))}
+                                          className={`shrink-0 rounded-xl border px-2.5 py-1.5 text-center text-[11px] ${d === day ? 'border-blue-500 bg-blue-50 text-blue-700 font-bold' : 'border-slate-200 bg-white text-slate-600'}`}>
+                                          {dayLabel(d)}<span className="block text-[10px] opacity-70">{top}/{item.responded}</span>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                  <div className="grid grid-cols-3 gap-1.5 mt-1.5">
+                                    {rest.filter(t => t.date === day).map(time => {
+                                      const isBusy = time.busy && !time.offeredBusy;
+                                      const isHeld = !!time.heldBy && !time.offeredBusy;
+                                      return (
+                                        <button key={time.index} type="button" onClick={() => onTime(item, time)} disabled={!!busyKey}
+                                          className={`rounded-lg border py-1.5 text-center text-xs font-semibold disabled:opacity-60 ${selected === time.index ? 'ring-2 ring-blue-500 border-blue-500' : isBusy || isHeld ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-slate-200 bg-white text-slate-800'}`}>
+                                          {timeOnly(time)}
+                                          <span className="block text-[10px] font-medium opacity-70">{isBusy ? L('תפוס', 'busy') : isHeld ? L('מסומן', 'held') : `${time.votes}/${item.responded}`}</span>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                          {!(ask && ask.decline) && askBox(item)}
+                        </div>
+                      );
+                    })() : item.responded === 0 ? (
                       <p className="text-[11px] text-slate-400 mt-1">{L(`הוצעו ${item.times.length} זמנים. אפשר לקבוע כשמישהו יענה.`, `${item.times.length} times offered. You can set it once someone answers.`)}</p>
                     ) : null}
                     {!oneOnOne(item) && item.responded > 0 && item.responded < item.groupSize && (
@@ -289,7 +342,7 @@ export default function OpenMeetings({ lang, apiBase, authHeaders, formatPicked,
                         )}
                       </div>
                     )}
-                    {askBox(item)}
+                    {!(times.length > 0) || (ask && ask.decline) ? askBox(item) : null}
                     {error && error.bookingId === item.bookingId && <p className="text-xs text-red-600 mt-1.5">{error.text}</p>}
                   </div>
                 );
