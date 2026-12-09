@@ -2098,7 +2098,12 @@ function AppRoutes() {
                 body: JSON.stringify(body)
               });
               const data = await res.json();
-              if (!res.ok) throw new Error(data.error || 'Authentication failed');
+              if (!res.ok) {
+                if (data.code === 'terms_required') {
+                  throw new Error(lang === 'he' ? 'יש לסמן שקראת ואת/ה מסכים/ה לתנאי השימוש.' : 'Please tick that you have read and agree to the Terms of Service.');
+                }
+                throw new Error(data.error || 'Authentication failed');
+              }
               completeTokenLogin(data);
               setAuthEmail('');
               setAuthPassword('');
@@ -2150,7 +2155,7 @@ function AppRoutes() {
           appleLoginBusy={appleLoginBusy}
           appleLoginError={appleLoginError}
           onTryGuest={handleTryGuest}
-          onEmailLogin={() => { setShowEmailAuth(true); setAuthMode('login'); }}
+          onEmailLogin={() => { setAuthError(''); setShowEmailAuth(true); setAuthMode('login'); }}
           toggleLanguage={toggleLanguage}
         />
         {emailAuthModal}
@@ -3389,7 +3394,7 @@ function AppRoutes() {
             <h3 className="text-lg font-bold text-slate-800 mb-2">{t.guestLimitTitle}</h3>
             <p className="text-sm text-slate-500 mb-6">{t.guestLimitDesc}</p>
             <button onClick={() => handleLogin(lang)} className="w-full px-4 py-3 bg-blue-600 text-white rounded-xl font-medium hover:bg-blue-700 transition shadow-lg flex items-center justify-center gap-2"><LogIn className="w-4 h-4" /> {t.loginWithGoogle}</button>
-            <button onClick={() => { setShowGuestLimitModal(false); setShowEmailAuth(true); setAuthMode('login'); }}
+            <button onClick={() => { setShowGuestLimitModal(false); setAuthError(''); setShowEmailAuth(true); setAuthMode('login'); }}
               className="w-full mt-2 px-4 py-3 bg-white border border-slate-300 text-slate-700 rounded-xl font-medium hover:bg-slate-50 transition shadow-sm flex items-center justify-center gap-2"><Mail className="w-4 h-4" /> {lang === 'he' ? 'התחבר עם אימייל' : 'Login with Email'}</button>
             <button onClick={() => setShowGuestLimitModal(false)} className="w-full mt-3 text-sm text-slate-400 hover:text-slate-600 py-2 transition">{t.cancel}</button>
           </div>
