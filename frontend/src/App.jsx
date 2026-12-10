@@ -15,7 +15,7 @@ import ErrorBoundary from "./components/ErrorBoundary";
 import SidebarDrawer from "./components/SidebarDrawer";
 import FirstRunGuide, { shouldAutoShowGuide, markGuideDone } from "./components/FirstRunGuide";
 import FriendGiftModal from "./components/FriendGiftModal";
-import { captureInviteFromUrl, redeemPendingInvite, claimPromoOnce, friendInviteMessage } from "./utils/friendInvite";
+import { captureInviteFromUrl, redeemPendingInvite, claimPromoOnce, friendInviteMessage, usePromoActive } from "./utils/friendInvite";
 import AdminInvitesPage from "./pages/AdminInvites";
 import TermsAcceptModal, { TermsCheckbox } from "./components/TermsAcceptModal";
 import { installOverlayScrollLock } from "./utils/overlayScrollLock";
@@ -924,6 +924,7 @@ function AppRoutes() {
 
   // ── Friend invite (?invite=CODE): once signed in, redeem the free Pro month ──
   const [friendGift, setFriendGift] = useState(null);
+  const promoActive = usePromoActive();
   const friendUserId = user?._id || user?.id || '';
   useEffect(() => {
     if (!isAuthenticated || !friendUserId) return undefined;
@@ -3392,6 +3393,9 @@ function AppRoutes() {
             </div>
             <h3 className="text-lg font-bold text-slate-800 mb-2">{t.guestLimitTitle}</h3>
             <p className="text-sm text-slate-500 mb-6">{t.guestLimitDesc}</p>
+            {promoActive && (
+              <p className="-mt-3 mb-5 text-sm font-semibold text-violet-700">{lang === 'he' ? 'ומי שנרשם עכשיו עם Google או Apple מקבל חודש Pro מתנה 🎁' : 'Sign up now with Google or Apple and get a free Pro month 🎁'}</p>
+            )}
             <button onClick={() => handleLogin(lang)} className="w-full px-4 py-3 bg-blue-600 text-white rounded-xl font-medium hover:bg-blue-700 transition shadow-lg flex items-center justify-center gap-2"><LogIn className="w-4 h-4" /> {t.loginWithGoogle}</button>
             <button onClick={() => { setShowGuestLimitModal(false); setShowEmailAuth(true); setAuthMode('login'); }}
               className="w-full mt-2 px-4 py-3 bg-white border border-slate-300 text-slate-700 rounded-xl font-medium hover:bg-slate-50 transition shadow-sm flex items-center justify-center gap-2"><Mail className="w-4 h-4" /> {lang === 'he' ? 'התחבר עם אימייל' : 'Login with Email'}</button>
