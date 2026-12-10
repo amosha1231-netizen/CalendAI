@@ -4775,6 +4775,59 @@ app.get('/api/booking-links/pending', async (req, res) => {
 });
 
 /**
+ * GET /api/booking-links/upcoming
+ * Meetings already set through the host's links (shown under "open meetings",
+ * so a meeting doesn't just vanish from the meet screen once it is set).
+ * Read from the host's calendar: each event that came from a link, today or
+ * later and not over yet, with who it is with, who got an email invite and
+ * its Google Meet link. A meeting the host deleted from the calendar is gone.
+ */
+app.get('/api/booking-links/upcoming', async (req, res) => {
+  try {
+    const hostId = getAuthenticatedUserId(req);
+    if (!hostId || !mongoose.Types.ObjectId.isValid(hostId)) return res.status(401).json({ error: 'Sign in first.' });
+    const host = await User.findById(hostId).select('schedule').lean().catch(() => null);
+    const schedule = host && host.schedule && typeof host.schedule === 'object' ? host.schedule : {};
+    const timeZone = 'Asia/Jerusalem';
+    const now = new Date();
+    const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+    const hm = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now).split(':').map(Number);
+    const nowMin = hm[0] * 60 + hm[1];
+    const seen = new Set();
+    const items = [];
+    for (const [day, events] of Object.entries(schedule)) {
+      if (day === 'Today' || !Array.isArray(events)) continue;
+      for (const ev of events) {
+        if (!ev || !ev.bookingId || !ev.targetDate || seen.has(ev.bookingId)) continue;
+        const date = (ev.targetDate instanceof Date ? ev.targetDate.toISOString() : String(ev.targetDate)).slice(0, 10);
+        const start = timeToMinutes(ev.startTime);
+        const end = timeToMinutes(ev.endTime);
+        if (start === null || date < todayIso) continue;
+        if (date === todayIso && (end !== null ? end : start) <= nowMin) continue;
+        seen.add(ev.bookingId);
+        const emails = [ev.guestEmail, ...(Array.isArray(ev.guestEmails) ? ev.guestEmails : [])]
+          .filter(e => typeof e === 'string' && e.trim());
+        items.push({
+          bookingId: ev.bookingId,
+          title: ev.title,
+          guestName: ev.guestName || '',
+          date,
+          start,
+          end,
+          meetLink: typeof ev.meetLink === 'string' && /^https:\/\//.test(ev.meetLink) ? ev.meetLink : null,
+          invitedByEmail: [...new Set(emails.map(e => e.trim()))]
+        });
+      }
+    }
+    items.sort((a, b) => (a.date === b.date ? a.start - b.start : a.date < b.date ? -1 : 1));
+    res.json({ ok: true, items: items.slice(0, 20) });
+  } catch (err) {
+    console.error('Upcoming links error:', err);
+    res.status(500).json({ error: 'Failed to load set meetings.' });
+  }
+});
+
+/**
  * POST /api/booking-links/:id/choose  { slotIndex, allowBusy? }
  * The host sets the meeting now, even if not everyone answered: one-on-one,
  * one of the times the friend marked; group, any time still ahead (everyone

@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect } from "react";
-import { Loader2, Check, Copy, X, Users, AlertCircle, ChevronDown } from "lucide-react";
+import { Loader2, Check, Copy, X, Users, AlertCircle, ChevronDown, CalendarCheck, Mail } from "lucide-react";
 import MeetLinkCard from "./MeetLinkCard";
 
 /**
@@ -11,6 +11,8 @@ import MeetLinkCard from "./MeetLinkCard";
 export default function OpenMeetings({ lang, apiBase, authHeaders, formatPicked, onBooked, onSuggestNew }) {
   const L = (he, en) => (lang === 'he' ? he : en);
   const [items, setItems] = useState([]);
+  const [upcoming, setUpcoming] = useState([]);    // meetings already set, still ahead
+  const [upcomingOpen, setUpcomingOpen] = useState(true);
   const [open, setOpen] = useState(true);
   const [busyKey, setBusyKey] = useState(null);      // `${bookingId}:${index}` or `${bookingId}:cancel` while working
   const [ask, setAsk] = useState(null);              // { item, time, kind: 'set' | 'cancel', busy?: bool }
@@ -28,6 +30,14 @@ export default function OpenMeetings({ lang, apiBase, authHeaders, formatPicked,
       setItems(Array.isArray(data.items) ? data.items : []);
     } catch {
       // not signed in / offline: nothing to show
+    }
+    try {
+      const res = await fetch(`${apiBase}/api/booking-links/upcoming`, { headers: authHeaders(), credentials: "include" });
+      if (!res.ok) return;
+      const data = await res.json();
+      setUpcoming(Array.isArray(data.items) ? data.items : []);
+    } catch {
+      // older server / offline: just no "set meetings" list
     }
   }, [apiBase, authHeaders]);
   useEffect(() => { load(); }, [load]);
@@ -364,6 +374,32 @@ export default function OpenMeetings({ lang, apiBase, authHeaders, formatPicked,
                   </div>
                 );
               })}
+            </div>
+          )}
+        </div>
+      )}
+      {upcoming.length > 0 && (
+        <div className="mt-2 rounded-xl border border-green-200 bg-green-50/60" data-testid="set-meetings">
+          <button type="button" onClick={() => setUpcomingOpen(o => !o)} aria-expanded={upcomingOpen}
+            className="w-full flex items-center justify-between px-3 py-2.5 text-sm font-bold text-green-900">
+            <span className="flex items-center gap-1.5"><CalendarCheck className="w-4 h-4" />{L(`פגישות שנקבעו (${upcoming.length})`, `Set meetings (${upcoming.length})`)}</span>
+            <ChevronDown className={`w-4 h-4 transition ${upcomingOpen ? 'rotate-180' : ''}`} />
+          </button>
+          {upcomingOpen && (
+            <div className="px-2 pb-2 space-y-2">
+              {upcoming.map(m => (
+                <div key={m.bookingId} className="rounded-lg bg-white border border-green-100 p-2.5">
+                  <p className="text-sm font-semibold text-slate-800">{m.title}</p>
+                  <p className="text-xs text-slate-600 mt-0.5">{formatPicked({ date: m.date, start: m.start })}</p>
+                  <p className="text-xs text-slate-500 mt-0.5 flex items-start gap-1">
+                    <Mail className="w-3.5 h-3.5 shrink-0 mt-px" />
+                    <span>{m.invitedByEmail && m.invitedByEmail.length
+                      ? L(`הזמנה נשלחה במייל אל: ${m.invitedByEmail.join(', ')}`, `Email invite sent to: ${m.invitedByEmail.join(', ')}`)
+                      : L('לא נשלחה הזמנה במייל (לא השאירו מייל). אפשר לשלוח להם את הפרטים בעצמך.', 'No email invite (no email was left). You can send them the details yourself.')}</span>
+                  </p>
+                  {m.meetLink && <MeetLinkCard link={m.meetLink} lang={lang} className="mt-2" />}
+                </div>
+              ))}
             </div>
           )}
         </div>

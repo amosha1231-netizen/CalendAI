@@ -21,6 +21,7 @@ import TermsAcceptModal, { TermsCheckbox } from "./components/TermsAcceptModal";
 import { installOverlayScrollLock } from "./utils/overlayScrollLock";
 import BottomNav, { NavSheet, getNavLabels } from "./components/BottomNav";
 import MeetingWizard from "./components/MeetingWizard";
+import MeetLinkCard from "./components/MeetLinkCard";
 import LuxuryLoader from "./components/LuxuryLoader";
 import ManualEventForm from "./components/ManualEventForm";
 import SendInvite from "./components/SendInvite";
@@ -1869,6 +1870,10 @@ function AppRoutes() {
     finally { setEditLoading(false); }
   };
 
+  // The event's video link (a meeting set through a link, or a Google event with Meet).
+  const meetLinkOf = (ev) => [ev?.meetLink, ev?.hangoutLink, ev?.conferenceLink]
+    .find(v => typeof v === 'string' && /^https:\/\//i.test(v)) || null;
+
   const handleEditInputChange = (field, value) => {
     setEditModalData(prev => ({ ...prev, event: { ...prev.event, [field]: value } }));
   };
@@ -3117,7 +3122,8 @@ function AppRoutes() {
               <h3 className="text-lg font-bold text-slate-800 flex items-center gap-2"><Edit3 className="text-blue-600" /> {t.eventEditTitle}</h3>
               <button onClick={() => setEditModalData(null)} className="p-1 rounded-full hover:bg-slate-100"><X className="w-5 h-5 text-slate-500" /></button>
             </div>
-            <div className="space-y-4">
+            <div className="space-y-4 max-h-[65vh] overflow-y-auto">
+              <MeetLinkCard link={meetLinkOf(editModalData.event)} lang={lang} />
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">{t.editTitle}</label>
                 <input type="text" value={editModalData.event.title} onChange={e => handleEditInputChange('title', e.target.value)}
