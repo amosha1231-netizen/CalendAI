@@ -117,6 +117,59 @@ round is one `git log`/`git show` away if it's ever needed.
 
 ## Latest run notes
 
+### Round 161 (2026-12-10): fast verify-only check, minor master drift, no change to item 1's stakes
+
+Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
+(frontend): clean. `node --test` (backend): 321 tests, 305 pass, 16 fail —
+confirmed by exact test name to be the same documented `mongodb-memory-server`
+set as every round since 129 (credit concurrency x2, webhook idempotency x1,
+booking-link claim race x1, mutual session claim/cancel races x6, provider
+booking claim/cancel races x3, owner-refill tests x3). `node --check` on all
+9 in-scope backend non-JSX files plus `server.js`/`aiService.js`: clean.
+Confirmed the 5 original scope items are still present in the code
+(`setInputText("")` in `frontend/src/App.jsx`; `multer` +
+`parseImageWithVision` + `/api/parse-image` in
+`backend/server.js`/`aiService.js`).
+
+Drift check: `git fetch origin master` — moved from `2d13620` (round 160's
+recorded head) to `515941c`, 5 new merged PRs: #127 (server-side switch to
+disable the Shabbat closure), #120 (Terms wording: "Torah values" →
+"respect"), #128 (open-meetings inbox: approved times first, other times by
+day; share message lists times), #106 (Meet tab: "known time" vs. "suggest
+times" as two explicit choices), #129 (open meetings: offer to notify
+non-responders by message after a group meeting is set). `git diff
+2d13620..515941c --stat` against the 10 in-scope files plus shared
+dependents (`User.js`, `server.js`, `App.jsx`): touches `backend/server.js`
+(+2 — one `isClosureEnabled()`-gated early-return added to the Shabbat
+closure middleware, outside the in-scope route files), `frontend/src/
+App.jsx` (+16/-10, unrelated), `frontend/src/components/
+ProviderProfileEditor.jsx` (+2/-2, Terms wording only) and, the one of note,
+`frontend/src/components/MutualScheduler.jsx` (+33/-44 net but mostly a wash
+— extracting `buildShareMessage`'s time-summary logic out to a new shared
+helper `offeredTimesText` in `utils/shareTimes.js`, plus icon swaps
+(`Users`→`CalendarClock`, `Calendar`→`CalendarCheck`) and copy/heading text
+changes). None of this touches slot-claim atomicity, confirm/cancel, or the
+desync-guard logic this branch has hardened in that file — it's UI copy,
+icons, and a share-text formatting helper, same additive/non-conflicting
+category as rounds 146/160. `gh api .../pulls?state=all&base=wip/
+mutual-provider-booking` — still empty, no PR open against this branch.
+
+Per item 4's established reasoning, no fresh adversarial review of the 10
+in-scope files this round — item 1 (rebase vs. close-out) is unchanged and
+this round's drift doesn't collide with any hardened logic or schema.
+
+Items 1-4 are unchanged and still open, still blocked on the same human
+decision from round 117/136/145 (rebase `wip/mutual-provider-booking` onto
+master, or close this branch out). No response to that decision has arrived
+since round 145's escalation — now **16 rounds** (145-160) and roughly two
+and a half days of wall-clock time without a reply.
+
+No push notification this round: this round's drift is additive/
+non-conflicting (same category as rounds 146/160's), not a new collision
+with this branch's hardened logic — round 145's already-sent escalation
+still covers the current state, and repeating it for an incremental,
+non-conflicting addition would just be noise.
+
 ### Round 160 (2026-12-09): fast verify-only check, minor master drift (one touch to an in-scope file, additive/non-conflicting)
 
 Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
