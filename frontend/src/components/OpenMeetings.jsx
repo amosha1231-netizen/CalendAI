@@ -149,7 +149,7 @@ export default function OpenMeetings({ lang, apiBase, authHeaders, formatPicked,
     }
   };
 
-  if (!items.length && !booked) return null;
+  if (!items.length && !booked && !upcoming.length) return null;
 
   const statusLine = (item) => {
     if (oneOnOne(item) && !item.responded && item.declines && item.declines.length) {
