@@ -1,6 +1,8 @@
 import React, { useState, useCallback, useEffect } from "react";
 import { Loader2, Check, Copy, X, Users, AlertCircle, ChevronDown, CalendarCheck, Mail } from "lucide-react";
 import MeetLinkCard from "./MeetLinkCard";
+import { calendarEvent } from "./AddToCalendar";
+import { googleCalendarUrl } from "../utils/businessTime";
 
 /**
  * "Open meetings": links the host sent that are still waiting. The host sees
@@ -93,9 +95,16 @@ export default function OpenMeetings({ lang, apiBase, authHeaders, formatPicked,
       const meetLink = data.googleCalendar && data.googleCalendar.meetLink;
       // Who never got an invite (didn't answer): the host forwards them the details.
       const missing = !decline && !oneOnOne(item) && item.responded < item.groupSize;
+      // A plain "add to Google Calendar" link, so they can save it in one tap.
+      let calUrl = '';
+      try {
+        const zone = typeof Intl !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().timeZone : undefined;
+        const ev = calendarEvent({ title: item.subject, date: time.date, startMin: time.hour * 60 + time.minute, durationMin: item.duration, timeZone: zone, meetLink });
+        calUrl = ev ? googleCalendarUrl(ev) : '';
+      } catch { calUrl = ''; }
       const detailsMsg = L(
-        `היי! 👋 נקבעה הפגישה "${item.subject}" (${item.duration} דק׳)\n📅 ${label(time)}${meetLink ? `\n🎥 קישור Google Meet: ${meetLink}` : ''}\nנתראה!`,
-        `Hi! 👋 "${item.subject}" is set (${item.duration} min)\n📅 ${label(time)}${meetLink ? `\n🎥 Google Meet: ${meetLink}` : ''}\nSee you there!`
+        `היי! 👋 נקבעה הפגישה "${item.subject}" (${item.duration} דק׳)\n📅 ${label(time)}${meetLink ? `\n🎥 קישור Google Meet: ${meetLink}` : ''}${calUrl ? `\n➕ להוספה ליומן: ${calUrl}` : ''}\nנתראה!`,
+        `Hi! 👋 "${item.subject}" is set (${item.duration} min)\n📅 ${label(time)}${meetLink ? `\n🎥 Google Meet: ${meetLink}` : ''}${calUrl ? `\n➕ Add to calendar: ${calUrl}` : ''}\nSee you there!`
       );
       setBooked({
         text: L(`נקבע: ${item.subject}${who ? ` עם ${who}` : ''}, ${label(time)}`, `Booked: ${item.subject}${who ? ` with ${who}` : ''}, ${label(time)}`),

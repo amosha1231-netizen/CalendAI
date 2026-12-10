@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { X, Send, Loader2, CheckCircle, AlertCircle, AlertTriangle, Video, Users, Copy, Check, ExternalLink, CalendarCheck, Bell } from "lucide-react";
 import api from "../api/axios";
+import { calendarEvent } from "./AddToCalendar";
+import { googleCalendarUrl } from "../utils/businessTime";
 
 // Google Calendar does the heavy lifting: the event is created on the host's
 // calendar with the guests as attendees, and Google emails each of them a
@@ -27,7 +29,7 @@ const LABELS = {
     noEmailSent: 'לא נשלח מייל לאף אחד. שלח/י את הפרטים בעצמך:',
     shareWhatsApp: 'שליחת הפרטים בוואטסאפ',
     pings: 'תקבל/י תזכורת יום לפני וחצי שעה לפני (לא בשבת).',
-    shareText: (t, when, link) => `היי! 👋 קבעתי לנו פגישה: "${t}"\n📅 ${when}${link ? `\n🎥 קישור Google Meet: ${link}` : ''}\nנתראה!`,
+    shareText: (t, when, link, cal) => `היי! 👋 קבעתי לנו פגישה: "${t}"\n📅 ${when}${link ? `\n🎥 קישור Google Meet: ${link}` : ''}${cal ? `\n➕ להוספה ליומן: ${cal}` : ''}\nנתראה!`,
     meetLink: 'קישור לפגישה', copy: 'העתק', copied: 'הועתק',
     openCalendar: 'פתיחה ביומן של Google', done: 'סגור', another: 'הזמנה נוספת',
     untitled: 'ללא כותרת',
@@ -66,7 +68,7 @@ const LABELS = {
     noEmailSent: 'No email went out. Send the details yourself:',
     shareWhatsApp: 'Send the details on WhatsApp',
     pings: "You'll get a ping a day before and 30 minutes before (not on Shabbat).",
-    shareText: (t, when, link) => `Hi! 👋 I set up a meeting for us: "${t}"\n📅 ${when}${link ? `\n🎥 Google Meet: ${link}` : ''}\nSee you there!`,
+    shareText: (t, when, link, cal) => `Hi! 👋 I set up a meeting for us: "${t}"\n📅 ${when}${link ? `\n🎥 Google Meet: ${link}` : ''}${cal ? `\n➕ Add to calendar: ${cal}` : ''}\nSee you there!`,
     meetLink: 'Meeting link', copy: 'Copy', copied: 'Copied',
     openCalendar: 'Open in Google Calendar', done: 'Close', another: 'Send another',
     untitled: 'Untitled',
@@ -204,6 +206,19 @@ export default function SendInvite({ lang, user, onClose, onSent }) {
     }
   };
 
+  // "Add to Google Calendar" for whoever gets the WhatsApp message.
+  const shareCalUrl = (res) => {
+    try {
+      const [sh, sm] = startTime.split(':').map(Number);
+      const [eh, em] = endTime.split(':').map(Number);
+      const zone = typeof Intl !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().timeZone : undefined;
+      const ev = calendarEvent({ title: res?.event?.title || meetingTitle, date, startMin: sh * 60 + sm, durationMin: (eh * 60 + em) - (sh * 60 + sm), timeZone: zone, meetLink: res?.meetLink });
+      return ev ? googleCalendarUrl(ev) : '';
+    } catch (e) {
+      return '';
+    }
+  };
+
   const copyMeetLink = async () => {
     if (!result?.meetLink) return;
     try {
@@ -251,7 +266,7 @@ export default function SendInvite({ lang, user, onClose, onSent }) {
                 {result.pings > 0 && <p className="text-xs text-green-700 mt-1 flex items-center gap-1"><Bell className="w-3.5 h-3.5" /> {L.pings}</p>}
               </div>
             </div>
-            <a href={`https://wa.me/?text=${encodeURIComponent(L.shareText(result.event?.title || '', `${date.split('-').reverse().join('.')} · ${startTime}–${endTime}`, result.meetLink))}`}
+            <a href={`https://wa.me/?text=${encodeURIComponent(L.shareText(result.event?.title || '', `${date.split('-').reverse().join('.')} · ${startTime}–${endTime}`, result.meetLink, shareCalUrl(result)))}`}
               target="_blank" rel="noopener noreferrer"
               className="flex items-center justify-center rounded-full bg-green-600 hover:bg-green-700 text-white px-4 py-2.5 text-sm font-bold">
               {L.shareWhatsApp}
