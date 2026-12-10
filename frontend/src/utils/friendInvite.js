@@ -6,6 +6,7 @@
  * The code is kept in safeStorage until it is redeemed, so it survives the
  * Google sign-in round trip. Nothing here runs at module load.
  */
+import { useEffect, useState } from 'react';
 import safeStorage from './safeStorage';
 
 const STORAGE_KEY = 'calendai-friend-invite';
@@ -100,6 +101,19 @@ export async function checkPromo() {
   } catch (e) {
     return false;
   }
+}
+
+/** React hook: true while the open promotion is on (one request per page load). */
+let promoActivePromise = null;
+export function usePromoActive() {
+  const [active, setActive] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    if (!promoActivePromise) promoActivePromise = checkPromo();
+    promoActivePromise.then(v => { if (alive) setActive(!!v); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  return active;
 }
 
 const PROMO_TRIED_KEY = 'calendai-promo-tried';
