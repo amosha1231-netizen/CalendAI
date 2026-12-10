@@ -2870,6 +2870,7 @@ async function commitParsedEvents(req, userId, schedule, parsedEvents, { text, t
 const chatCancel = require('./services/chatCancel');
 const reminderScheduleLib = require('./services/reminderSchedule');
 const ReminderModel = require('./models/Reminder');
+const { createMeetingPings } = require('./services/meetingPings');
 
 /** The date (YYYY-MM-DD, reminder's zone) of a reminder's next ping on or after `fromIso`. */
 function reminderDateFrom(reminder, fromIso) {
@@ -5125,6 +5126,15 @@ async function finalizeClaimedBooking(id, bookingData, slotIndex, guest, state, 
   if (dayName === getTodayDayName()) cachedSchedule.Today = [...(cachedSchedule.Today || []), eventToPersist];
   userSchedules.set(hostId, cachedSchedule);
   saveSchedulesNow();
+
+  // Pings for the host a day before and 30 minutes before (never on Shabbat).
+  if (chosenDate) {
+    const pingZone = bookingData.hostTimezone || resolveLocation(bookingData.locationId || DEFAULT_LOCATION_ID).timezone;
+    await createMeetingPings({
+      Reminder: ReminderModel, userId: hostId, title: eventToPersist.title, date: chosenDate, startMin: startMinValue,
+      timeZone: pingZone, isBlocked: instant => reminderRoutes.isShabbatAt(instant, pingZone), hasMeet: !!googleCalendar.meetLink
+    });
+  }
 
   // Tell the host right away (best-effort; the event is already on their calendar).
   notifyUser(hostId, {

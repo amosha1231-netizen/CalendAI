@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { X, Send, Loader2, CheckCircle, AlertCircle, AlertTriangle, Video, Users, Copy, Check, ExternalLink, CalendarCheck } from "lucide-react";
+import { X, Send, Loader2, CheckCircle, AlertCircle, AlertTriangle, Video, Users, Copy, Check, ExternalLink, CalendarCheck, Bell } from "lucide-react";
 import api from "../api/axios";
 
 // Google Calendar does the heavy lifting: the event is created on the host's
@@ -12,15 +12,22 @@ const LABELS = {
     subtitle: 'למועד שכבר ידוע. כל משתתף יקבל הזמנה של Google עם כן / לא / אולי',
     meetingTitle: 'נושא הפגישה', meetingTitlePlaceholder: 'למשל: פגישת פרויקט גמר',
     date: 'תאריך', start: 'התחלה', end: 'סיום',
-    guests: 'משתתפים', guestsPlaceholder: 'כתובת מייל, ואז Enter', add: 'הוסף',
+    guests: 'משתתפים', recommended: 'מומלץ', guestsPlaceholder: 'כתובת מייל, ואז Enter', add: 'הוסף',
+    guestsHint: 'עם מייל, כל משתתף מקבל מיד הזמנה של Google עם הקישור. בלי מייל, אפשר ליצור את הפגישה ולשלוח את הפרטים בוואטסאפ.',
     meet: 'הוספת קישור Google Meet',
     note: 'הערה למשתתפים (לא חובה)',
     checking: 'בודק את היומן שלך...',
     noConflicts: 'אין לך אירועים אחרים בזמן הזה',
     conflicts: (n) => n === 1 ? 'מתנגש עם אירוע אחד ביומן שלך:' : `מתנגש עם ${n} אירועים ביומן שלך:`,
     send: 'שלח הזמנה', sending: 'שולח...',
+    sendNoGuests: 'צור פגישה',
     sentTitle: 'ההזמנה נשלחה!',
-    sentTo: (n) => n === 1 ? 'Google שלח הזמנה למשתתף אחד.' : `Google שלח הזמנה ל־${n} משתתפים.`,
+    createdTitle: 'הפגישה נוצרה ביומן שלך!',
+    sentTo: (n) => n === 1 ? 'Google שלח הזמנה במייל למשתתף אחד.' : `Google שלח הזמנה במייל ל־${n} משתתפים.`,
+    noEmailSent: 'לא נשלח מייל לאף אחד. שלח/י את הפרטים בעצמך:',
+    shareWhatsApp: 'שליחת הפרטים בוואטסאפ',
+    pings: 'תקבל/י תזכורת יום לפני וחצי שעה לפני (לא בשבת).',
+    shareText: (t, when, link) => `היי! 👋 קבעתי לנו פגישה: "${t}"\n📅 ${when}${link ? `\n🎥 קישור Google Meet: ${link}` : ''}\nנתראה!`,
     meetLink: 'קישור לפגישה', copy: 'העתק', copied: 'הועתק',
     openCalendar: 'פתיחה ביומן של Google', done: 'סגור', another: 'הזמנה נוספת',
     untitled: 'ללא כותרת',
@@ -44,15 +51,22 @@ const LABELS = {
     subtitle: 'For a time you already know. Every guest gets a Google invite with Yes / No / Maybe',
     meetingTitle: 'Meeting title', meetingTitlePlaceholder: 'e.g. Final project meeting',
     date: 'Date', start: 'Start', end: 'End',
-    guests: 'Guests', guestsPlaceholder: 'Email address, then Enter', add: 'Add',
+    guests: 'Guests', recommended: 'recommended', guestsPlaceholder: 'Email address, then Enter', add: 'Add',
+    guestsHint: 'With an email, each guest gets a Google invite with the link right away. Without one, you can create the meeting and send the details on WhatsApp.',
     meet: 'Add a Google Meet link',
     note: 'Note for guests (optional)',
     checking: 'Checking your calendar...',
     noConflicts: 'No other events at this time',
     conflicts: (n) => n === 1 ? 'Conflicts with 1 event on your calendar:' : `Conflicts with ${n} events on your calendar:`,
     send: 'Send invite', sending: 'Sending...',
+    sendNoGuests: 'Create meeting',
     sentTitle: 'Invite sent!',
+    createdTitle: 'The meeting is on your calendar!',
     sentTo: (n) => n === 1 ? 'Google emailed the invite to 1 guest.' : `Google emailed the invite to ${n} guests.`,
+    noEmailSent: 'No email went out. Send the details yourself:',
+    shareWhatsApp: 'Send the details on WhatsApp',
+    pings: "You'll get a ping a day before and 30 minutes before (not on Shabbat).",
+    shareText: (t, when, link) => `Hi! 👋 I set up a meeting for us: "${t}"\n📅 ${when}${link ? `\n🎥 Google Meet: ${link}` : ''}\nSee you there!`,
     meetLink: 'Meeting link', copy: 'Copy', copied: 'Copied',
     openCalendar: 'Open in Google Calendar', done: 'Close', another: 'Send another',
     untitled: 'Untitled',
@@ -171,10 +185,6 @@ export default function SendInvite({ lang, user, onClose, onSent }) {
       const typed = guestDraft.split(/[\s,;]+/).map(s => s.trim().toLowerCase()).filter(Boolean);
       allGuests = [...new Set([...guests, ...typed])];
     }
-    if (!allGuests.length) {
-      setError(L.errors.no_attendees);
-      return;
-    }
     setSending(true);
     setError('');
     try {
@@ -236,10 +246,16 @@ export default function SendInvite({ lang, user, onClose, onSent }) {
             <div className="flex items-start gap-3 bg-green-50 border border-green-200 rounded-xl p-4">
               <CheckCircle className="w-6 h-6 text-green-600 shrink-0" />
               <div>
-                <p className="font-bold text-green-800">{L.sentTitle}</p>
-                <p className="text-sm text-green-700">{L.sentTo(result.attendees?.length || 0)}</p>
+                <p className="font-bold text-green-800">{result.attendees?.length ? L.sentTitle : L.createdTitle}</p>
+                <p className="text-sm text-green-700">{result.attendees?.length ? L.sentTo(result.attendees.length) : L.noEmailSent}</p>
+                {result.pings > 0 && <p className="text-xs text-green-700 mt-1 flex items-center gap-1"><Bell className="w-3.5 h-3.5" /> {L.pings}</p>}
               </div>
             </div>
+            <a href={`https://wa.me/?text=${encodeURIComponent(L.shareText(result.event?.title || '', `${date.split('-').reverse().join('.')} · ${startTime}–${endTime}`, result.meetLink))}`}
+              target="_blank" rel="noopener noreferrer"
+              className="flex items-center justify-center rounded-full bg-green-600 hover:bg-green-700 text-white px-4 py-2.5 text-sm font-bold">
+              {L.shareWhatsApp}
+            </a>
             {result.meetLink && (
               <div className="border rounded-xl p-3">
                 <p className="text-xs font-medium text-slate-500 mb-1 flex items-center gap-1"><Video className="w-3.5 h-3.5" /> {L.meetLink}</p>
@@ -312,7 +328,7 @@ export default function SendInvite({ lang, user, onClose, onSent }) {
               ) : null}
 
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1 flex items-center gap-1"><Users className="w-3.5 h-3.5 text-slate-400" /> {L.guests}</label>
+                <label className="block text-sm font-medium text-slate-700 mb-1 flex items-center gap-1"><Users className="w-3.5 h-3.5 text-slate-400" /> {L.guests} <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 rounded-full px-2 py-0.5">{L.recommended}</span></label>
                 <div className="flex flex-wrap gap-1.5 p-2 border rounded-lg focus-within:ring-2 focus-within:ring-blue-500">
                   {guests.map(g => (
                     <span key={g} className="flex items-center gap-1 bg-blue-50 text-blue-700 text-xs rounded-full ps-2.5 pe-1 py-1" dir="ltr">
@@ -335,6 +351,7 @@ export default function SendInvite({ lang, user, onClose, onSent }) {
                     dir="ltr"
                   />
                 </div>
+                <p className="text-xs text-slate-500 mt-1">{L.guestsHint}</p>
               </div>
 
               <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer select-none">
@@ -352,10 +369,10 @@ export default function SendInvite({ lang, user, onClose, onSent }) {
               <button onClick={onClose} className="text-sm text-slate-600 hover:text-slate-800 px-4 py-2 rounded-lg hover:bg-slate-50 transition">{L.done}</button>
               <button
                 onClick={handleSend}
-                disabled={sending || !user || (!guests.length && !guestDraft.trim())}
+                disabled={sending || !user}
                 className="flex items-center gap-2 px-5 py-2 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 disabled:bg-blue-300 transition"
               >
-                {sending ? <><Loader2 className="w-4 h-4 animate-spin" /> {L.sending}</> : <><Send className="w-4 h-4" /> {L.send}</>}
+                {sending ? <><Loader2 className="w-4 h-4 animate-spin" /> {L.sending}</> : <><Send className="w-4 h-4" /> {(guests.length || guestDraft.trim()) ? L.send : L.sendNoGuests}</>}
               </button>
             </div>
           </>

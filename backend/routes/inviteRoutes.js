@@ -17,6 +17,9 @@ const { createOAuth2ClientWithRefresh, buildGcalEventBody, insertEventWithOption
 const { isValidIsoDate, todayIsoInTimeZone, FRIDAY_SHABBAT_CUTOFF_MIN } = require('../services/mutualAvailability');
 const { getRequestTimeZone } = require('../services/userLocation');
 const shabbatService = require('../services/shabbatService');
+const Reminder = require('../models/Reminder');
+const { createMeetingPings } = require('../services/meetingPings');
+const { isShabbatAt } = require('./reminderRoutes');
 
 const DEFAULT_LOCATION_ID = 'jerusalem';
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -167,15 +170,15 @@ router.post('/', inviteLimiter, requireAuth, async (req, res) => {
     if (description !== undefined && description !== null && (typeof description !== 'string' || description.length > 2000)) {
       throw badRequest('invalid_description', 'The description is too long.');
     }
-    if (!Array.isArray(attendees)) throw badRequest('no_attendees', 'Add at least one guest.');
-    const emails = [...new Set(attendees.map(e => (typeof e === 'string' ? e.trim().toLowerCase() : '')).filter(Boolean))];
+    // Guests are recommended, not required: without an email the host makes
+    // the meeting (and its Meet link) and shares the details on WhatsApp.
+    const emails = [...new Set((Array.isArray(attendees) ? attendees : []).map(e => (typeof e === 'string' ? e.trim().toLowerCase() : '')).filter(Boolean))];
     const invalid = emails.filter(e => e.length > 200 || !EMAIL_RE.test(e));
     if (invalid.length) throw badRequest('invalid_email', `Invalid email: ${invalid[0]}`);
     const window = parseWindow(req.body, timeZone);
 
     const { user, calendar } = await getCalendarForUser(req.userId);
     const guests = emails.filter(e => e !== String(user.email || '').toLowerCase());
-    if (!guests.length) throw badRequest('no_attendees', 'Add at least one guest.');
     if (guests.length > MAX_ATTENDEES) throw badRequest('too_many_attendees', `Up to ${MAX_ATTENDEES} guests per invite.`);
 
     const [y, m, d] = window.date.split('-').map(Number);
@@ -189,7 +192,8 @@ router.post('/', inviteLimiter, requireAuth, async (req, res) => {
       attendees: guests.map(email => ({ email })),
       addMeet: addMeet !== false
     });
-    const { event, meetLink } = await insertEventWithOptionalMeet(calendar, { requestBody, sendUpdates: 'all' });
+    // Guests get Google's invite email right away (it carries the Meet link).
+    const { event, meetLink } = await insertEventWithOptionalMeet(calendar, { requestBody, sendUpdates: guests.length ? 'all' : 'none' });
 
     // Mirror it into the CalendAI schedule so it shows up in the app right
     // away. Google has already emailed the guests at this point, so a failure
@@ -216,8 +220,15 @@ router.post('/', inviteLimiter, requireAuth, async (req, res) => {
       console.error('Invite sent but saving to the schedule failed:', saveErr.message);
     }
 
+    // The host gets a ping about a day before and 30 minutes before (never on Shabbat).
+    const pings = await createMeetingPings({
+      Reminder, userId: user._id, title: title.trim(), date: window.date, startMin: window.startMin,
+      timeZone, isBlocked: instant => isShabbatAt(instant, timeZone), hasMeet: !!meetLink
+    });
+
     res.json({
       ok: true,
+      pings,
       eventId: event.id || null,
       htmlLink: event.htmlLink || null,
       meetLink,
