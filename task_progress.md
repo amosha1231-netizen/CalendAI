@@ -117,6 +117,36 @@ round is one `git log`/`git show` away if it's ever needed.
 
 ## Latest run notes
 
+### Round 164 (2026-12-10): fast verify-only check, no drift since round 163
+
+Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
+(frontend): clean. `node --test` (backend): 321 tests, 305 pass, 16 fail —
+confirmed by exact test name to be the same documented `mongodb-memory-server`
+set as every round since 129 (credit concurrency x2, webhook idempotency x1,
+booking-link claim race x1, mutual session claim/cancel races x6, provider
+booking claim/cancel races x3, owner-refill tests x3). `node --check` on all
+9 in-scope backend non-JSX files plus `server.js`/`aiService.js`: clean.
+Confirmed the 5 original scope items are still present in the code
+(`setInputText("")` in `frontend/src/App.jsx`; `multer` +
+`parseImageWithVision` + `/api/parse-image` in
+`backend/server.js`/`aiService.js`).
+
+Drift check: `git fetch origin master` — still `88988e6`, unchanged since
+round 163 (fired earlier the same day). `gh api repos/.../pulls?state=all`
+(133 PRs, checked in full) — none with `base.ref ==
+wip/mutual-provider-booking`.
+
+Items 1-4 are unchanged and still open, still blocked on the same human
+decision from round 117/136/145 (rebase `wip/mutual-provider-booking` onto
+master, or close this branch out). No response to that decision has arrived
+since round 145's escalation — now **19 rounds** (145-163) and roughly
+three days of wall-clock time without a reply.
+
+No push notification this round: pure re-confirmation of round 163's
+already-sent (non-)finding — no new finding, no drift, no regression, and
+round 163 (the prior firing today) already covered this same unchanged
+state.
+
 ### Round 163 (2026-12-10): fast verify-only check, minor unrelated master drift
 
 Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
