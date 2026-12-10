@@ -6,23 +6,69 @@
 // ── Weather codes (WMO) ─────────────────────────────────────────────────────
 
 const CODE_INFO = [
-  // [codes, day emoji, night emoji, he, en, kind]
-  [[0], '☀️', '🌙', 'בהיר', 'Clear', 'clear'],
-  [[1], '🌤️', '🌙', 'בהיר ברובו', 'Mostly clear', 'clear'],
-  [[2], '⛅', '☁️', 'מעונן חלקית', 'Partly cloudy', 'cloudy'],
-  [[3], '☁️', '☁️', 'מעונן', 'Cloudy', 'cloudy'],
-  [[45, 48], '🌫️', '🌫️', 'ערפל', 'Fog', 'fog'],
-  [[51, 53, 55, 56, 57], '🌦️', '🌧️', 'טפטוף', 'Drizzle', 'rain'],
-  [[61, 63, 66, 80, 81], '🌧️', '🌧️', 'גשם', 'Rain', 'rain'],
-  [[65, 67, 82], '🌧️', '🌧️', 'גשם כבד', 'Heavy rain', 'rain'],
-  [[71, 73, 75, 77, 85, 86], '🌨️', '🌨️', 'שלג', 'Snow', 'snow'],
-  [[95, 96, 99], '⛈️', '⛈️', 'סופת רעמים', 'Thunderstorm', 'storm']
+  // [codes, day emoji, night emoji, he, en, kind, day icon, night icon]
+  // Icons are CalendAI's own drawings (components/WeatherIcon.jsx).
+  [[0], '☀️', '🌙', 'בהיר', 'Clear', 'clear', 'sun', 'moon'],
+  [[1], '🌤️', '🌙', 'בהיר ברובו', 'Mostly clear', 'clear', 'sun', 'moon'],
+  [[2], '⛅', '☁️', 'מעונן חלקית', 'Partly cloudy', 'cloudy', 'sunCloud', 'moonCloud'],
+  [[3], '☁️', '☁️', 'מעונן', 'Cloudy', 'cloudy', 'cloud', 'cloud'],
+  [[45, 48], '🌫️', '🌫️', 'ערפל', 'Fog', 'fog', 'fog', 'fog'],
+  [[51, 53, 55, 56, 57], '🌦️', '🌧️', 'טפטוף', 'Drizzle', 'rain', 'drizzle', 'drizzle'],
+  [[61, 63, 66, 80, 81], '🌧️', '🌧️', 'גשם', 'Rain', 'rain', 'rain', 'rain'],
+  [[65, 67, 82], '🌧️', '🌧️', 'גשם כבד', 'Heavy rain', 'rain', 'heavyRain', 'heavyRain'],
+  [[71, 73, 75, 77, 85, 86], '🌨️', '🌨️', 'שלג', 'Snow', 'snow', 'snow', 'snow'],
+  [[95, 96, 99], '⛈️', '⛈️', 'סופת רעמים', 'Thunderstorm', 'storm', 'storm', 'storm']
 ];
 
 export function describeWeatherCode(code, { isDay = true, lang = 'he' } = {}) {
   const row = CODE_INFO.find(r => r[0].includes(Number(code)));
-  if (!row) return { emoji: '🌡️', label: lang === 'he' ? 'מזג אוויר' : 'Weather', kind: 'unknown' };
-  return { emoji: isDay ? row[1] : row[2], label: lang === 'he' ? row[3] : row[4], kind: row[5] };
+  if (!row) return { emoji: '🌡️', label: lang === 'he' ? 'מזג אוויר' : 'Weather', kind: 'unknown', icon: isDay ? 'sun' : 'moon' };
+  return { emoji: isDay ? row[1] : row[2], label: lang === 'he' ? row[3] : row[4], kind: row[5], icon: isDay ? row[6] : row[7] };
+}
+
+/**
+ * Which sky to paint behind the forecast: time of day + what the sky is doing.
+ * Returns one of: day, dayCloudy, night, nightCloudy, rain, rainNight, storm, fog, snow,
+ * and dawn/dusk within ~40 minutes of sunrise/sunset.
+ */
+export function skyTheme({ code, isDay = true, nowSec, sunrise, sunset } = {}) {
+  const kind = describeWeatherCode(code).kind;
+  if (kind === 'storm') return 'storm';
+  if (kind === 'rain') return isDay ? 'rain' : 'rainNight';
+  if (kind === 'snow') return 'snow';
+  if (kind === 'fog') return 'fog';
+  const near = (t) => Number.isFinite(t) && Number.isFinite(nowSec) && Math.abs(nowSec - t) < 40 * 60;
+  if (near(sunrise)) return 'dawn';
+  if (near(sunset)) return 'dusk';
+  const cloudy = Number(code) === 3 || Number(code) === 2;
+  if (isDay) return cloudy ? 'dayCloudy' : 'day';
+  return cloudy ? 'nightCloudy' : 'night';
+}
+
+/**
+ * One short line above the hourly row, like "Rain likely around 02:00."
+ * hours: normalized hourly rows from now on. clock(unixSec) -> "02:00".
+ */
+export function forecastSummary({ hours = [], daily = [], lang = 'he', clock = () => '', temp = t => `${Math.round(t)}°` } = {}) {
+  const he = lang === 'he';
+  const next = hours.slice(0, 12);
+  const storm = next.find(h => describeWeatherCode(h.code).kind === 'storm');
+  if (storm) return he ? `סופת רעמים צפויה בסביבות ${clock(storm.time)}.` : `Thunderstorms expected around ${clock(storm.time)}.`;
+  const wetNow = next[0] && ['rain', 'snow'].includes(describeWeatherCode(next[0].code).kind);
+  if (wetNow) {
+    const dry = next.find(h => !['rain', 'snow', 'storm'].includes(describeWeatherCode(h.code).kind) && h.rain < 30);
+    return dry
+      ? (he ? `הגשם צפוי להיחלש בסביבות ${clock(dry.time)}.` : `Rain should ease around ${clock(dry.time)}.`)
+      : (he ? 'גשם בשעות הקרובות, כדאי מטרייה.' : 'Rain for the next few hours. Take an umbrella.');
+  }
+  const rain = next.find(h => h.rain >= 40 || ['rain', 'snow'].includes(describeWeatherCode(h.code).kind));
+  if (rain) return he ? `גשם אפשרי בסביבות ${clock(rain.time)}.` : `Rain possible around ${clock(rain.time)}.`;
+  const tomorrow = daily[1];
+  if (tomorrow && Number.isFinite(tomorrow.max)) {
+    const t = describeWeatherCode(tomorrow.code, { lang });
+    return he ? `השעות הקרובות יבשות. מחר ${t.label}, עד ${temp(tomorrow.max)}.` : `Dry for the next hours. Tomorrow ${t.label.toLowerCase()}, up to ${temp(tomorrow.max)}.`;
+  }
+  return '';
 }
 
 export const isWetCode = code => ['rain', 'storm', 'snow'].includes(describeWeatherCode(code).kind);

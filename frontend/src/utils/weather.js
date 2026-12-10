@@ -13,7 +13,7 @@ import { getUserLocation, getUserTimeZone, setDetectedLocation } from './userLoc
 import { normalizeForecast } from './weatherFormat.js';
 
 export {
-  describeWeatherCode, isWetCode, usesFahrenheit, formatTemp, placeLabel, localParts, normalizeForecast
+  describeWeatherCode, skyTheme, forecastSummary, isWetCode, usesFahrenheit, formatTemp, placeLabel, localParts, normalizeForecast
 } from './weatherFormat.js';
 
 // v2: 7-day forecast (v1 held 3 days).
