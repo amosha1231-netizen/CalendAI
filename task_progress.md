@@ -117,6 +117,38 @@ round is one `git log`/`git show` away if it's ever needed.
 
 ## Latest run notes
 
+### Round 165 (2026-12-11): fast verify-only check, no drift since round 164
+
+Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
+(frontend): clean. `node --test` (backend): 321 tests collected (one run's
+summary line showed 319/17-fail; re-checked every `not ok` block individually
+and all 17 show the same `mongodb-memory-server` `fastdl.mongodb.org` 403
+download error documented in `AGENTS.md` — same root cause as every round
+since 129, just a slightly different exact test-name mix this time (credit
+deduction x2, webhook idempotency x1, booking-link claim race x1, mutual
+session claim/cancel races x6, provider booking claim/cancel races x3,
+owner-refill/owner-match tests x3), not a regression. `node --check` on all
+9 in-scope backend non-JSX files plus `server.js`/`aiService.js`: clean.
+Confirmed the 5 original scope items are still present in the code
+(`setInputText("")` in `frontend/src/App.jsx`; `multer` +
+`parseImageWithVision` + `/api/parse-image` in
+`backend/server.js`/`aiService.js`).
+
+Drift check: `git fetch origin master` — still `88988e6`, unchanged since
+round 164. `gh api repos/.../pulls?state=all --paginate` (135 PRs, up from
+133 — some new PRs elsewhere, but master's head itself hasn't moved so
+nothing new reaches this branch) — none with `base.ref ==
+wip/mutual-provider-booking`.
+
+Items 1-4 are unchanged and still open, still blocked on the same human
+decision from round 117/136/145 (rebase `wip/mutual-provider-booking` onto
+master, or close this branch out). No response to that decision has arrived
+since round 145's escalation — now **20 rounds** (145-164) and roughly three
+and a half days of wall-clock time without a reply.
+
+No push notification this round: pure re-confirmation of round 163/164's
+already-sent (non-)finding — no new finding, no drift, no regression.
+
 ### Round 164 (2026-12-10): fast verify-only check, no drift since round 163
 
 Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
