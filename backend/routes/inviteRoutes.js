@@ -18,6 +18,9 @@ const { isValidIsoDate, todayIsoInTimeZone, FRIDAY_SHABBAT_CUTOFF_MIN } = requir
 const { getRequestTimeZone } = require('../services/userLocation');
 const shabbatService = require('../services/shabbatService');
 const Reminder = require('../models/Reminder');
+const Booking = require('../models/Booking');
+const MutualBooking = require('../models/MutualBooking');
+const { buildMyMeetings, guestStatuses } = require('../services/myMeetings');
 const { createMeetingPings } = require('../services/meetingPings');
 const { isShabbatAt } = require('./reminderRoutes');
 
@@ -139,6 +142,46 @@ function sendError(res, err, fallback) {
   console.error(fallback, err);
   res.status(500).json({ error: fallback, code: 'server_error' });
 }
+
+// ──────────────────────────────────────────────
+// GET /api/invites/mine
+// Every meeting the user started, with a plain status each (see
+// services/myMeetings.js): links, find-a-time requests and known-time invites.
+// ──────────────────────────────────────────────
+router.get('/mine', requireAuth, async (req, res) => {
+  try {
+    const [bookings, mutuals, user] = await Promise.all([
+      Booking.find({ hostId: req.userId }).sort({ createdAt: -1 }).limit(60).lean(),
+      MutualBooking.find({ $or: [{ hostId: req.userId }, { inviteeId: req.userId }] }).sort({ createdAt: -1 }).limit(40).lean(),
+      User.findById(req.userId).select('schedule').lean()
+    ]);
+    const otherIds = [...new Set(mutuals.map(s => String(String(s.hostId) === req.userId ? s.inviteeId : s.hostId)))];
+    const others = otherIds.length ? await User.find({ _id: { $in: otherIds } }).select('displayName email').lean() : [];
+    const names = Object.fromEntries(others.map(u => [String(u._id), u.displayName || u.email]));
+    const items = buildMyMeetings({ bookings, mutuals, userId: req.userId, names, schedule: user && user.schedule });
+    res.json({ ok: true, items });
+  } catch (err) {
+    sendError(res, err, 'Could not load your meetings.');
+  }
+});
+
+// GET /api/invites/status/:eventId — who answered the Google invite, and
+// whether the event was cancelled or deleted.
+router.get('/status/:eventId', inviteLimiter, requireAuth, async (req, res) => {
+  try {
+    const { calendar } = await getCalendarForUser(req.userId);
+    let data = null;
+    try {
+      ({ data } = await calendar.events.get({ calendarId: 'primary', eventId: String(req.params.eventId).slice(0, 200) }));
+    } catch (err) {
+      const code = Number(err.code) || err.response?.status;
+      if (code !== 404 && code !== 410) throw err;
+    }
+    res.json({ ok: true, ...guestStatuses(data) });
+  } catch (err) {
+    sendError(res, err, 'Could not load the guests\' answers.');
+  }
+});
 
 // ──────────────────────────────────────────────
 // POST /api/invites/conflicts  { date, startTime, endTime }
