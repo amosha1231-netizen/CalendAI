@@ -117,6 +117,39 @@ round is one `git log`/`git show` away if it's ever needed.
 
 ## Latest run notes
 
+### Round 167 (2026-12-11): fast verify-only check, no drift since round 166
+
+Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
+(frontend): clean. `node --test` (backend): 319 tests, 302 pass, 17 fail —
+checked every `not ok` by exact test name: 16 are the same documented
+`mongodb-memory-server` set as every round since 129 (credit concurrency x2,
+webhook idempotency x1, booking-link claim race x1, mutual session
+claim/cancel races x6, provider booking claim/cancel races x3, owner-refill/
+owner-match tests x3); the 17th is `test/accountRoutes.test.js` failing
+whole-file with `failureType: 'uncaughtException'` / "Unable to deserialize
+cloned data due to invalid or unsupported version" — the documented
+test-runner IPC flake from `AGENTS.md`; re-ran it standalone
+(`node --test test/accountRoutes.test.js`) and got 4/4 pass, confirming it's
+the flake, not a regression. `node --check` on all 8 in-scope backend
+non-model, non-test files plus `server.js`/`aiService.js`: clean. Confirmed
+the 5 original scope items are still present in the code (`setInputText("")`
+in `frontend/src/App.jsx`; `multer` + `parseImageWithVision` +
+`/api/parse-image` in `backend/server.js`/`aiService.js`).
+
+Drift check: `git fetch origin master` — still `fa278ca`, unchanged since
+round 166 (the fetch only caught this fresh clone's local ref up to that
+already-recorded head; no new commits landed on `origin/master`).
+
+Items 1-4 are unchanged and still open, still blocked on the same human
+decision from round 117/136/145 (rebase `wip/mutual-provider-booking` onto
+master, or close this branch out). No response to that decision has arrived
+since round 145's escalation — now **22 rounds** (145-166) and roughly four
+days of wall-clock time without a reply.
+
+No push notification this round: pure re-confirmation of round 166's
+already-sent (non-)finding — no new finding, no drift reaching in-scope
+files, no regression.
+
 ### Round 166 (2026-12-11): fast verify-only check, no drift since round 165
 
 Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
