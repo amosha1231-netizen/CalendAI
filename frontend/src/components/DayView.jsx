@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { formatClock, formatTimeString } from "../utils/timeFormat";
 import { 
   Clock, Moon, Bell, BellRing, MapPin, Edit3, Trash2, 
-  ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Sun
+  Sun
 } from 'lucide-react';
 import { getTodayHebrewInfo } from '../utils/hebrewCalendar';
 import { ReminderChip } from './Reminders';
@@ -13,9 +13,11 @@ import { eventsOnDate } from '../utils/eventOccurrence';
 import useLongPress from '../hooks/useLongPress';
 import useDragToMove from '../hooks/useDragToMove';
 import EventKindMenu from './EventKindMenu';
-import { layoutDay, formatDuration } from '../utils/timelineLayout';
+import { layoutBlocks, formatDuration } from '../utils/timelineLayout';
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
+// Height of one hour on the timeline; an event is as tall as its real length.
+const HOUR_HEIGHT = 60;
 
 export default function DayView({ 
   date, schedule, dayKey, lang, t, 
@@ -140,48 +142,58 @@ export default function DayView({
 
   const formatHour = (hour) => formatClock(hour, 0, lang);
 
-  // Long events the user unfolded (tapped the arrow) on this screen.
-  const [expandedKeys, setExpandedKeys] = useState(() => new Set());
-  const eventKey = (ev) => `${ev._dayKey || dayKey}|${ev.title}|${ev.startTime}|${ev.endTime}`;
-  const toggleExpanded = (ev) => setExpandedKeys(prev => {
-    const next = new Set(prev);
-    const key = eventKey(ev);
-    if (next.has(key)) next.delete(key); else next.add(key);
-    return next;
-  });
-  const timelineRows = layoutDay({
+  const blocks = layoutBlocks({
     events: sortedEvents,
     reminders,
-    hours: HOURS,
     timeToMinutes,
-    reminderHour: r => parseInt(String(r.time), 10),
-    keyOf: eventKey,
-    expandedKeys,
+    reminderMinutes: r => {
+      const m = timeToMinutes(String(r.time || ''));
+      if (m >= 0) return m;
+      const h = parseInt(String(r.time), 10);
+      return Number.isNaN(h) ? null : h * 60;
+    },
+    hourHeight: HOUR_HEIGHT,
   });
+  // Side by side: the first column is full width and each later one starts
+  // further along and is drawn on top, so a long event keeps its title readable.
+  const blockPlacement = (item) => ({
+    insetInlineStart: `calc(${(item.col / item.cols) * 100}% + 2px)`,
+    width: `calc(${((item.cols - item.col) / item.cols) * 100}% - 4px)`,
+    zIndex: 10 + item.col,
+  });
+  const nowMinutes = today.getHours() * 60 + today.getMinutes();
 
-  const renderEventCard = (item, idx, nested = false) => {
+  const renderEventCard = (item, idx) => {
     const { event } = item;
-    const isLong = Boolean(item.isLong) && !nested;
-    const children = item.children || [];
-    const childReminders = item.childReminders || [];
+    const isLong = Boolean(item.isLong);
+    // A short block (under ~50 minutes) shows title and time on one line.
+    const compact = item.height < 48;
+    const roomy = item.height >= 96;
     const actualIndex = schedule[event._dayKey || dayKey]?.findIndex(e => e === event);
     const dragKey = `${event._dayKey || dayKey}|${actualIndex}`;
     const isDragged = Boolean(drag) && actualIndex >= 0 && drag.key === dragKey;
     const accent = isLong
       ? (event.isSleep ? 'bg-indigo-50 border-indigo-100 border-r-indigo-500' : 'bg-blue-50 border-blue-100 border-r-blue-500')
-      : 'bg-white border-slate-200 hover:border-blue-400';
+      : 'bg-white border-slate-200 border-r-blue-400 hover:border-blue-400 shadow-sm';
+    const style = {
+      position: 'absolute',
+      top: item.top + 1,
+      height: item.height - 2,
+      ...blockPlacement(item),
+    };
     return (
       <div
         key={idx}
-        className={`group relative ${nested ? 'p-2' : 'p-3'} rounded-xl border border-r-[3px] flex flex-col gap-1 hover:shadow-md cursor-pointer ${accent} ${isDragged ? 'ring-2 ring-blue-400 shadow-xl z-30' : 'transition'}`}
+        className={`group ${compact ? 'ps-2 pe-5 md:pe-2 py-1 flex-row items-center gap-2' : 'px-2.5 py-1.5 flex-col gap-0.5'} rounded-xl border border-r-[3px] flex hover:shadow-md cursor-pointer ${accent} ${item.col > 0 ? 'ring-2 ring-white' : ''} ${isDragged ? 'ring-2 ring-blue-400 shadow-xl' : 'transition'}`}
         onClick={e => { e.stopPropagation(); if (wasLongPress()) return; if (actualIndex >= 0 && onEditEvent) onEditEvent(event._dayKey || dayKey, actualIndex); }}
         {...pressHandlers}
         onPointerDown={e => { e.stopPropagation(); pointRef.current = { x: e.clientX, y: e.clientY }; pressedRef.current = actualIndex >= 0 ? { event, day: event._dayKey || dayKey, index: actualIndex, key: dragKey } : null; pressHandlers.onPointerDown(e); }}
         onPointerMove={e => { pointRef.current = { x: e.clientX, y: e.clientY }; pressHandlers.onPointerMove(e); }}
         data-dragging={isDragged ? 'true' : undefined}
         style={{
+          ...style,
           WebkitTouchCallout: 'none', WebkitUserSelect: 'none', userSelect: 'none',
-          ...(isDragged ? { transform: `translateY(${drag.dy}px) scale(1.02)`, touchAction: 'none' } : {})
+          ...(isDragged ? { transform: `translateY(${drag.dy}px) scale(1.02)`, touchAction: 'none', zIndex: 40 } : {})
         }}
       >
         {isDragged && (
@@ -191,68 +203,47 @@ export default function DayView({
               : (isRTL ? 'גררו למעלה או למטה' : 'Drag up or down')}
           </div>
         )}
-        {!nested && (
-          <button
-            onClick={e => { e.stopPropagation(); if (actualIndex >= 0) onRemoveEvent && onRemoveEvent(event._dayKey || dayKey, actualIndex); }}
-            aria-label={t.deleteEvent || (isRTL ? 'מחק אירוע' : 'Delete event')}
-            className="absolute -top-2 -end-2 md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 bg-red-500 text-white rounded-full w-7 h-7 md:w-5 md:h-5 flex items-center justify-center transition shadow-sm z-10"
-          >
-            <Trash2 className="w-3 h-3" />
-          </button>
-        )}
-        <div className="font-semibold text-sm text-slate-800 flex items-center gap-1.5">
+        <button
+          onClick={e => { e.stopPropagation(); if (actualIndex >= 0) onRemoveEvent && onRemoveEvent(event._dayKey || dayKey, actualIndex); }}
+          aria-label={t.deleteEvent || (isRTL ? 'מחק אירוע' : 'Delete event')}
+          className="absolute -top-2 -end-2 md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 bg-white text-red-500 border border-red-200 md:bg-red-500 md:text-white md:border-0 rounded-full w-6 h-6 md:w-5 md:h-5 flex items-center justify-center transition shadow-sm z-10"
+        >
+          <Trash2 className="w-3 h-3" />
+        </button>
+        <div className={`font-semibold text-sm text-slate-800 flex items-center gap-1.5 min-w-0 ${compact ? 'flex-1' : ''}`}>
           {event.isTask && <TaskStatusCircle status={statusFor(event)} onChange={s => handleStatusChange(event, s)} t={t} />}
           {event.isSleep && <Moon className="w-3.5 h-3.5 text-indigo-500 shrink-0" />}
           {event.reminderMinutesBefore > 0 && <Bell className="w-3.5 h-3.5 text-amber-500 shrink-0" />}
           <span className={`truncate ${event.isTask && statusFor(event) === 'done' ? 'line-through text-slate-400' : ''}`}>{event.title}</span>
-          {isLong ? (
-            <span className="ms-auto flex items-center gap-1 shrink-0">
-              <span className={`text-[11px] font-medium rounded-full px-2 py-0.5 ${event.isSleep ? 'bg-indigo-100 text-indigo-600' : 'bg-blue-100 text-blue-600'}`}>
-                {formatDuration(item.span.duration, lang)}
-              </span>
-              <button
-                onClick={e => { e.stopPropagation(); toggleExpanded(event); }}
-                onPointerDown={e => e.stopPropagation()}
-                aria-expanded={item.expanded}
-                aria-label={item.expanded ? (isRTL ? 'קפל את השעות' : 'Fold hours') : (isRTL ? 'פתח את השעות' : 'Show hours')}
-                className="p-1 -m-1 rounded-full text-slate-400 hover:text-slate-600 hover:bg-white/70"
-              >
-                {item.expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-              </button>
+          {isLong && !compact ? (
+            <span className={`ms-auto shrink-0 text-[11px] font-medium rounded-full px-2 py-0.5 ${event.isSleep ? 'bg-indigo-100 text-indigo-600' : 'bg-blue-100 text-blue-600'}`}>
+              {formatDuration(item.span.duration, lang)}
             </span>
-          ) : (
+          ) : !compact && (
             <Edit3 className="w-3 h-3 text-slate-300 md:opacity-0 md:group-hover:opacity-100 transition-opacity ms-auto shrink-0" />
           )}
         </div>
-        <div className="flex items-center gap-1 text-xs text-slate-500">
-          <Clock className="w-3 h-3 text-slate-400 shrink-0" />
-          <span dir="ltr">{formatTimeString(event.startTime, lang)} - {formatTimeString(event.endTime, lang)}</span>
-          {event.isSleep && <span className="text-[10px] text-indigo-500 mr-1">{t.sleepLabel}</span>}
+        <div className="flex items-center gap-1 text-xs text-slate-500 shrink-0">
+          {!compact && <Clock className="w-3 h-3 text-slate-400 shrink-0" />}
+          <span dir="ltr">{formatTimeString(event.startTime, lang)}{compact && item.cols > 1 ? "" : ` - ${formatTimeString(event.endTime, lang)}`}</span>
+          {event.isSleep && !compact && <span className="text-[10px] text-indigo-500 mr-1">{t.sleepLabel}</span>}
         </div>
-        {!nested && event.reminderMinutesBefore > 0 && (
+        {roomy && event.reminderMinutesBefore > 0 && (
           <div className="flex items-center gap-1 text-[10px] text-amber-600">
             <BellRing className="w-2.5 h-2.5" />
             <span>{t.reminderColon} {event.reminderMinutesBefore} {t.reminderMinutes}</span>
           </div>
         )}
-        {!nested && event.isTask && (
+        {roomy && event.isTask && (
           <div className="flex items-center gap-1 text-[10px] text-emerald-700">
             <BellRing className="w-2.5 h-2.5" />
             <span>{(t.taskWithPing || 'Task · ping at {time}').replace('{time}', formatTimeString(event.startTime, lang))}</span>
           </div>
         )}
-        {!nested && event.location && !event.isTask && (
+        {!compact && item.height >= 72 && event.location && !event.isTask && (
           <div className="flex items-center gap-1 text-[10px] text-slate-400">
             <MapPin className="w-2.5 h-2.5" />
             <span>{LOCATION_LABELS?.[event.location] || event.location}</span>
-          </div>
-        )}
-        {(children.length > 0 || childReminders.length > 0) && (
-          <div className="mt-1 space-y-1">
-            {childReminders.map(r => (
-              <ReminderChip key={r.id} reminder={r} lang={lang} onClick={onOpenReminders} />
-            ))}
-            {children.map((child, i) => renderEventCard(child, i, true))}
           </div>
         )}
       </div>
@@ -330,44 +321,45 @@ export default function DayView({
         </div>
       )}
 
-      {/* Hourly Timeline: each event once, in the hour it starts; a long
-          event is one row with its length, and the hours inside it fold. */}
-      <div className="space-y-1" ref={timelineRef}>
-        {timelineRows.map(({ hour, items, reminders: hourReminders }) => {
-          const hasEvents = items.length > 0 || hourReminders.length > 0;
-          return (
+      {/* Hourly Timeline: equal hour rows (they carry data-hour for dragging)
+          with every event drawn once on top, as tall as its real length. */}
+      <div className="flex gap-3">
+        <div className="w-14 shrink-0" dir="ltr">
+          {HOURS.map(hour => (
+            <div key={hour} style={{ height: HOUR_HEIGHT, position: 'relative', top: hour ? -7 : 0 }} className="text-right text-xs text-slate-400 font-mono">
+              {formatHour(hour)}
+            </div>
+          ))}
+        </div>
+        <div className="relative flex-1 min-w-0" ref={timelineRef} style={{ height: HOURS.length * HOUR_HEIGHT }}>
+          {HOURS.map(hour => (
             <div
               key={hour}
               data-hour={hour}
-              className={`flex gap-3 rounded-xl transition ${
-                hasEvents ? 'bg-slate-50' : 'hover:bg-slate-50/50'
-              }`}
+              style={{ height: HOUR_HEIGHT }}
+              className="border-t border-slate-100 hover:bg-blue-50/40 transition cursor-pointer flex items-center justify-center group/slot"
+              onClick={() => onSlotClick && onSlotClick(dayKey, `${String(hour).padStart(2,'0')}:00`)}
             >
-              {/* Time Label */}
-              <div className="w-16 shrink-0 text-right pt-2 text-xs text-slate-400 font-mono" dir="ltr">
-                {formatHour(hour)}
-              </div>
-              {/* Content */}
-              <div className="flex-1 min-w-0 min-h-[40px] py-1">
-                {hasEvents ? (
-                  <div className="space-y-1">
-                    {hourReminders.map(r => (
-                      <ReminderChip key={r.id} reminder={r} lang={lang} onClick={onOpenReminders} />
-                    ))}
-                    {items.map((item, idx) => renderEventCard(item, idx))}
-                  </div>
-                ) : (
-                  <div
-                    className="h-full min-h-[32px] rounded-lg border border-dashed border-slate-200 hover:border-blue-300 hover:bg-blue-50/30 transition cursor-pointer flex items-center justify-center"
-                    onClick={() => onSlotClick && onSlotClick(dayKey, `${String(hour).padStart(2,'0')}:00`)}
-                  >
-                    <span className="text-[10px] text-slate-300">+</span>
-                  </div>
-                )}
-              </div>
+              <span className="text-xs text-slate-300 opacity-0 group-hover/slot:opacity-100">+</span>
             </div>
-          );
-        })}
+          ))}
+          {isToday && (
+            <div className="absolute inset-x-0 z-20 pointer-events-none flex items-center" style={{ top: nowMinutes * HOUR_HEIGHT / 60 }}>
+              <span className="w-2 h-2 -ms-1 rounded-full bg-rose-500" />
+              <span className="flex-1 h-px bg-rose-500" />
+            </div>
+          )}
+          {blocks.map((item, idx) => item.kind === 'reminder' ? (
+            <div
+              key={`r-${item.reminder.id || idx}`}
+              className="absolute"
+              style={{ top: item.top + 1, height: item.height - 2, ...blockPlacement(item) }}
+              onClick={e => e.stopPropagation()}
+            >
+              <ReminderChip reminder={item.reminder} lang={lang} onClick={onOpenReminders} />
+            </div>
+          ) : renderEventCard(item, idx))}
+        </div>
       </div>
 
       {kindMenu && (
