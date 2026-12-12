@@ -15,7 +15,7 @@ const LABELS = {
     meetingTitle: 'נושא הפגישה', meetingTitlePlaceholder: 'למשל: פגישת פרויקט גמר',
     date: 'תאריך', start: 'התחלה', end: 'סיום',
     guests: 'משתתפים', recommended: 'מומלץ', guestsPlaceholder: 'כתובת מייל, ואז Enter', add: 'הוסף',
-    guestsHint: 'עם מייל, כל משתתף מקבל מיד הזמנה של Google עם הקישור. בלי מייל, אפשר ליצור את הפגישה ולשלוח את הפרטים בוואטסאפ.',
+    guestsHint: 'עם מייל, כל משתתף מקבל מיד הזמנה עם קישור לאישור הגעה אצלנו (מגיע / לא / אולי). בלי מייל, אפשר ליצור את הפגישה ולשלוח את הפרטים והקישור בוואטסאפ.',
     meet: 'הוספת קישור Google Meet',
     note: 'הערה למשתתפים (לא חובה)',
     checking: 'בודק את היומן שלך...',
@@ -29,7 +29,7 @@ const LABELS = {
     noEmailSent: 'לא נשלח מייל לאף אחד. שלח/י את הפרטים בעצמך:',
     shareWhatsApp: 'שליחת הפרטים בוואטסאפ',
     pings: 'תקבל/י תזכורת יום לפני וחצי שעה לפני (לא בשבת).',
-    shareText: (t, when, link, cal) => `היי! 👋 קבעתי לנו פגישה: "${t}"\n📅 ${when}${link ? `\n🎥 קישור Google Meet: ${link}` : ''}${cal ? `\n➕ להוספה ליומן: ${cal}` : ''}\nנתראה!`,
+    shareText: (t, when, link, cal, rsvp) => `היי! 👋 קבעתי לנו פגישה: "${t}"\n📅 ${when}${link ? `\n🎥 קישור Google Meet: ${link}` : ''}${rsvp ? `\n✅ לאישור הגעה: ${rsvp}` : ''}${cal ? `\n➕ להוספה ליומן: ${cal}` : ''}\nנתראה!`,
     meetLink: 'קישור לפגישה', copy: 'העתק', copied: 'הועתק',
     openCalendar: 'פתיחה ביומן של Google', done: 'סגור', another: 'הזמנה נוספת',
     untitled: 'ללא כותרת',
@@ -54,7 +54,7 @@ const LABELS = {
     meetingTitle: 'Meeting title', meetingTitlePlaceholder: 'e.g. Final project meeting',
     date: 'Date', start: 'Start', end: 'End',
     guests: 'Guests', recommended: 'recommended', guestsPlaceholder: 'Email address, then Enter', add: 'Add',
-    guestsHint: 'With an email, each guest gets a Google invite with the link right away. Without one, you can create the meeting and send the details on WhatsApp.',
+    guestsHint: 'With an email, each guest gets an invite right away with a link to confirm on CalendAI (coming / not / maybe). Without one, create the meeting and send the details and link on WhatsApp.',
     meet: 'Add a Google Meet link',
     note: 'Note for guests (optional)',
     checking: 'Checking your calendar...',
@@ -68,7 +68,7 @@ const LABELS = {
     noEmailSent: 'No email went out. Send the details yourself:',
     shareWhatsApp: 'Send the details on WhatsApp',
     pings: "You'll get a ping a day before and 30 minutes before (not on Shabbat).",
-    shareText: (t, when, link, cal) => `Hi! 👋 I set up a meeting for us: "${t}"\n📅 ${when}${link ? `\n🎥 Google Meet: ${link}` : ''}${cal ? `\n➕ Add to calendar: ${cal}` : ''}\nSee you there!`,
+    shareText: (t, when, link, cal, rsvp) => `Hi! 👋 I set up a meeting for us: "${t}"\n📅 ${when}${link ? `\n🎥 Google Meet: ${link}` : ''}${rsvp ? `\n✅ Confirm you are coming: ${rsvp}` : ''}${cal ? `\n➕ Add to calendar: ${cal}` : ''}\nSee you there!`,
     meetLink: 'Meeting link', copy: 'Copy', copied: 'Copied',
     openCalendar: 'Open in Google Calendar', done: 'Close', another: 'Send another',
     untitled: 'Untitled',
@@ -266,7 +266,7 @@ export default function SendInvite({ lang, user, onClose, onSent }) {
                 {result.pings > 0 && <p className="text-xs text-green-700 mt-1 flex items-center gap-1"><Bell className="w-3.5 h-3.5" /> {L.pings}</p>}
               </div>
             </div>
-            <a href={`https://wa.me/?text=${encodeURIComponent(L.shareText(result.event?.title || '', `${date.split('-').reverse().join('.')} · ${startTime}–${endTime}`, result.meetLink, shareCalUrl(result)))}`}
+            <a href={`https://wa.me/?text=${encodeURIComponent(L.shareText(result.event?.title || '', `${date.split('-').reverse().join('.')} · ${startTime}–${endTime}`, result.meetLink, shareCalUrl(result), result.rsvpLink))}`}
               target="_blank" rel="noopener noreferrer"
               className="flex items-center justify-center rounded-full bg-green-600 hover:bg-green-700 text-white px-4 py-2.5 text-sm font-bold">
               {L.shareWhatsApp}

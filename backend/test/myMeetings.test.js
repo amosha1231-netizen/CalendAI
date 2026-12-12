@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { buildMyMeetings, guestStatuses } = require('../services/myMeetings');
+const { buildMyMeetings } = require('../services/myMeetings');
 
 const base = { bookingId: 'b', subject: 'S', duration: 30, createdAt: new Date('2026-12-09') };
 
@@ -52,8 +52,9 @@ test('find-a-time sessions: consent decides the state, the other side is named',
   assert.deepStrictEqual(mk({}).who, ['Friend']);
 });
 
-test('guestStatuses hides the host and flags a deleted event', () => {
-  assert.strictEqual(guestStatuses(null).deleted, true);
-  const r = guestStatuses({ status: 'confirmed', attendees: [{ email: 'me@x.com', self: true }, { email: 'g@x.com', responseStatus: 'accepted' }] });
-  assert.deepStrictEqual(r, { deleted: false, guests: [{ email: 'g@x.com', name: '', response: 'accepted' }] });
+test('an invite carries the answers given on its CalendAI page', () => {
+  const ev = { title: 'T', targetDate: '2026-12-17', startTime: '10:30 AM', endTime: '11:00 AM', attendees: [], googleEventId: 'g9' };
+  const invites = [{ googleEventId: 'g9', responses: [{ name: 'Gal', response: 'yes', key: 'gal' }, { name: 'Ran', response: 'maybe', key: 'ran' }] }];
+  const [item] = buildMyMeetings({ userId: 'u', schedule: { Thursday: [ev] }, invites });
+  assert.deepStrictEqual(item.answers, [{ name: 'Gal', response: 'yes' }, { name: 'Ran', response: 'maybe' }]);
 });

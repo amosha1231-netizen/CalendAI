@@ -123,7 +123,7 @@ function mutualItem(s, { isHost, otherName }) {
   };
 }
 
-function inviteItem(ev) {
+function inviteItem(ev, answers) {
   return {
     key: `invite:${ev.googleEventId}`,
     kind: 'invite',
@@ -137,6 +137,7 @@ function inviteItem(ev) {
     emails: eventEmails(ev),
     meetLink: safeLink(ev.meetLink),
     googleEventId: ev.googleEventId,
+    answers,
     createdAt: null
   };
 }
@@ -144,7 +145,8 @@ function inviteItem(ev) {
 /**
  * @param {object} input { bookings, mutuals, userId, names (id -> display name), schedule }
  */
-function buildMyMeetings({ bookings = [], mutuals = [], userId, names = {}, schedule = {} }) {
+function buildMyMeetings({ bookings = [], mutuals = [], userId, names = {}, schedule = {}, invites: inviteDocs = [] }) {
+  const answersBy = new Map(inviteDocs.map(i => [String(i.googleEventId), (i.responses || []).map(r => ({ name: r.name, response: r.response }))]));
   const { byBooking, invites } = indexScheduleEvents(schedule);
   const items = [];
   for (const b of bookings) items.push(linkItem(b, byBooking.get(String(b.bookingId))));
@@ -153,17 +155,8 @@ function buildMyMeetings({ bookings = [], mutuals = [], userId, names = {}, sche
     const otherId = String(isHost ? s.inviteeId : s.hostId);
     items.push(mutualItem(s, { isHost, otherName: names[otherId] || (isHost ? s.inviteeEmail : '') }));
   }
-  for (const ev of invites) items.push(inviteItem(ev));
+  for (const ev of invites) items.push(inviteItem(ev, answersBy.get(String(ev.googleEventId)) || []));
   return items;
 }
 
-/** What Google knows about an event: cancelled, and each guest's answer. */
-function guestStatuses(googleEvent) {
-  if (!googleEvent) return { deleted: true, guests: [] };
-  const guests = (googleEvent.attendees || [])
-    .filter(a => !a.self && !a.organizer && !a.resource)
-    .map(a => ({ email: a.email, name: a.displayName || '', response: a.responseStatus || 'needsAction' }));
-  return { deleted: googleEvent.status === 'cancelled', guests };
-}
-
-module.exports = { buildMyMeetings, guestStatuses, clockToMin };
+module.exports = { buildMyMeetings, clockToMin };

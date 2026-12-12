@@ -47,6 +47,7 @@ import Reminders, { RemindersPinger, ReminderChip, remindersOnDate, consumeRemin
 const LandingPage = lazy(() => import("./components/LandingPage"));
 const AuthSuccess = lazy(() => import("./pages/AuthSuccess"));
 const GuestBookingView = lazy(() => import("./components/GuestBookingView"));
+const InviteRsvpView = lazy(() => import("./components/InviteRsvpView"));
 const Booking = lazy(() => import("./components/Booking"));
 const MutualScheduler = lazy(() => import("./components/MutualScheduler"));
 const ProviderDirectory = lazy(() => import("./components/ProviderDirectory"));
@@ -337,6 +338,13 @@ function AppRoutes() {
       if (isLoggedIn) return 'dashboard';
       return 'landing';
     } catch { return 'landing'; }
+  });
+  // ?rsvp=<token>: a guest answering a known-time invite (no account needed).
+  const [rsvpToken, setRsvpToken] = useState(() => {
+    try {
+      const token = new URLSearchParams(window.location.search).get('rsvp');
+      return token && /^[A-Za-z0-9_-]{8,40}$/.test(token) ? token : null;
+    } catch { return null; }
   });
   const [guestBookingId, setGuestBookingId] = useState(() => {
     const pathMatch = typeof window !== 'undefined' ? window.location.pathname.match(/^\/book\/(.+)$/) : null;
@@ -1995,6 +2003,17 @@ function AppRoutes() {
   // token is being saved to storage by AuthContext.
   if (authLoading && !user && !safeStorage.getItem('token') && !safeStorage.getItem('calendai-jwt')) {
     return <LuxuryLoader />;
+  }
+
+  if (rsvpToken) {
+    return (
+      <Suspense fallback={<LuxuryLoader />}>
+        <InviteRsvpView token={rsvpToken} lang={lang} onClose={() => {
+          window.history.replaceState({}, document.title, window.location.pathname);
+          setRsvpToken(null);
+        }} />
+      </Suspense>
+    );
   }
 
   if (guestBookingId) {

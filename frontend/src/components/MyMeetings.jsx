@@ -19,16 +19,16 @@ const STATES = {
 };
 
 const RESPONSES = {
-  accepted: ['אישר/ה', 'Accepted', 'text-green-700'],
-  declined: ['סירב/ה', 'Declined', 'text-rose-700'],
-  tentative: ['אולי', 'Maybe', 'text-amber-700'],
-  needsAction: ['עוד לא ענה/תה', 'No answer yet', 'text-slate-500']
+  yes: ['מגיע/ה', 'Coming', 'text-green-700'],
+  no: ['לא מגיע/ה', 'Not coming', 'text-rose-700'],
+  maybe: ['אולי', 'Maybe', 'text-amber-700'],
+  pending: ['עוד לא ענה/תה', 'No answer yet', 'text-slate-500']
 };
 
 /**
  * "My meetings": everything the user started, grouped by what needs doing,
- * each row opening into its details and (for set meetings with a Google
- * invite) who answered the invite.
+ * each row opening into its details and, for known-time invites, who
+ * confirmed on the invite page.
  */
 export default function MyMeetings({ lang, apiBase, authHeaders, formatPicked, onManage }) {
   const L = (he, en) => (lang === 'he' ? he : en);
@@ -36,7 +36,6 @@ export default function MyMeetings({ lang, apiBase, authHeaders, formatPicked, o
   const [failed, setFailed] = useState(false);
   const [openKey, setOpenKey] = useState(null);
   const [showPast, setShowPast] = useState(false);
-  const [status, setStatus] = useState({});   // key -> { loading, error, deleted, guests }
   const [copied, setCopied] = useState(null);
   const [closing, setClosing] = useState(null);
 
@@ -66,21 +65,7 @@ export default function MyMeetings({ lang, apiBase, authHeaders, formatPicked, o
   const past = list.filter(m => isPastSet(m) || m.state === 'closed' || m.state === 'declined')
     .sort((a, b) => byTime(b, a));
 
-  const toggle = async (m) => {
-    const next = openKey === m.key ? null : m.key;
-    setOpenKey(next);
-    if (next && m.kind === 'invite' && m.state === 'set' && m.googleEventId && !status[m.key]) {
-      setStatus(s => ({ ...s, [m.key]: { loading: true } }));
-      try {
-        const res = await fetch(`${apiBase}/api/invites/status/${encodeURIComponent(m.googleEventId)}`, { headers: authHeaders(), credentials: "include" });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || 'status');
-        setStatus(s => ({ ...s, [m.key]: { deleted: !!data.deleted, guests: data.guests || [] } }));
-      } catch {
-        setStatus(s => ({ ...s, [m.key]: { error: true } }));
-      }
-    }
-  };
+  const toggle = (m) => setOpenKey(openKey === m.key ? null : m.key);
 
   const copy = async (m) => {
     try {
@@ -102,7 +87,6 @@ export default function MyMeetings({ lang, apiBase, authHeaders, formatPicked, o
   };
 
   const detail = (m) => {
-    const st = status[m.key];
     const lines = [];
     if (m.kind === 'link' && m.groupSize > 1 && m.state !== 'set' && m.state !== 'closed') {
       lines.push(L(`${m.responded} מתוך ${m.groupSize} ענו`, `${m.responded} of ${m.groupSize} answered`));
@@ -120,17 +104,14 @@ export default function MyMeetings({ lang, apiBase, authHeaders, formatPicked, o
         {m.emails && m.emails.length > 0 && (
           <p className="flex items-start gap-1"><Mail className="w-3.5 h-3.5 shrink-0 mt-px" /><span dir="ltr" className="break-all">{L('הזמנה נשלחה אל: ', 'Invite sent to: ')}{m.emails.join(', ')}</span></p>
         )}
-        {m.kind === 'invite' && m.state === 'set' && m.googleEventId && (
+        {m.kind === 'invite' && (
           <div data-testid="guest-answers">
-            {st && st.loading && <p className="flex items-center gap-1"><Loader2 className="w-3.5 h-3.5 animate-spin" />{L('בודק מה ענו המוזמנים...', 'Checking the answers...')}</p>}
-            {st && st.error && <p>{L('לא הצלחנו לבדוק את תשובות המוזמנים.', 'Could not check the guests’ answers.')}</p>}
-            {st && st.deleted && <p className="text-rose-700 font-semibold">{L('הפגישה נמחקה או בוטלה ביומן Google.', 'The meeting was deleted or cancelled in Google Calendar.')}</p>}
-            {st && !st.loading && !st.error && !st.deleted && (st.guests.length > 0
-              ? <ul className="space-y-0.5">{st.guests.map(g => {
-                  const r = RESPONSES[g.response] || RESPONSES.needsAction;
-                  return <li key={g.email} className="flex justify-between gap-2"><span dir="ltr" className="truncate">{g.name || g.email}</span><span className={`font-semibold shrink-0 ${r[2]}`}>{L(r[0], r[1])}</span></li>;
+            {m.answers && m.answers.length > 0
+              ? <ul className="space-y-0.5">{m.answers.map(a => {
+                  const r = RESPONSES[a.response] || RESPONSES.pending;
+                  return <li key={a.name} className="flex justify-between gap-2"><span className="truncate">{a.name}</span><span className={`font-semibold shrink-0 ${r[2]}`}>{L(r[0], r[1])}</span></li>;
                 })}</ul>
-              : <p>{L('אין מוזמנים עם מייל בפגישה הזו.', 'No guest with an email on this meeting.')}</p>)}
+              : <p>{L('עוד אף אחד לא אישר הגעה.', 'Nobody has confirmed yet.')}</p>}
           </div>
         )}
         {m.meetLink && <MeetLinkCard link={m.meetLink} lang={lang} />}
