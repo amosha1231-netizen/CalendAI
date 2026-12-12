@@ -326,7 +326,7 @@ export default function DayView({
       <div className="flex gap-3">
         <div className="w-14 shrink-0" dir="ltr">
           {HOURS.map(hour => (
-            <div key={hour} style={{ height: HOUR_HEIGHT, position: 'relative', top: hour ? -7 : 0 }} className="text-right text-xs text-slate-400 font-mono">
+            <div key={hour} style={{ height: HOUR_HEIGHT, position: 'relative', top: hour ? -7 : 0 }} className="text-right text-xs text-slate-900 font-bold font-mono">
               {formatHour(hour)}
             </div>
           ))}
@@ -337,7 +337,7 @@ export default function DayView({
               key={hour}
               data-hour={hour}
               style={{ height: HOUR_HEIGHT }}
-              className="border-t border-slate-100 hover:bg-blue-50/40 transition cursor-pointer flex items-center justify-center group/slot"
+              className="border-t border-slate-200 hover:bg-blue-50/40 transition cursor-pointer flex items-center justify-center group/slot"
               onClick={() => onSlotClick && onSlotClick(dayKey, `${String(hour).padStart(2,'0')}:00`)}
             >
               <span className="text-xs text-slate-300 opacity-0 group-hover/slot:opacity-100">+</span>
