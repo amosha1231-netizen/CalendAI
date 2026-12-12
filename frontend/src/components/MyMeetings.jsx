@@ -69,7 +69,7 @@ export default function MyMeetings({ lang, apiBase, authHeaders, formatPicked, o
   const toggle = async (m) => {
     const next = openKey === m.key ? null : m.key;
     setOpenKey(next);
-    if (next && m.state === 'set' && m.googleEventId && !status[m.key]) {
+    if (next && m.kind === 'invite' && m.state === 'set' && m.googleEventId && !status[m.key]) {
       setStatus(s => ({ ...s, [m.key]: { loading: true } }));
       try {
         const res = await fetch(`${apiBase}/api/invites/status/${encodeURIComponent(m.googleEventId)}`, { headers: authHeaders(), credentials: "include" });
@@ -107,7 +107,9 @@ export default function MyMeetings({ lang, apiBase, authHeaders, formatPicked, o
     if (m.kind === 'link' && m.groupSize > 1 && m.state !== 'set' && m.state !== 'closed') {
       lines.push(L(`${m.responded} מתוך ${m.groupSize} ענו`, `${m.responded} of ${m.groupSize} answered`));
     }
-    if (m.who && m.who.length) lines.push(`${m.state === 'set' ? L('עם', 'With') : L('ענו', 'Answered')}: ${m.who.join(', ')}`);
+    if (m.who && m.who.length) lines.push(m.state === 'set' && m.kind === 'link'
+      ? L(`אישר/ו באפליקציה: ${m.who.join(', ')}`, `Confirmed in the app: ${m.who.join(', ')}`)
+      : `${m.state === 'set' ? L('עם', 'With') : L('ענו', 'Answered')}: ${m.who.join(', ')}`);
     if (m.declinedBy && m.declinedBy.length) lines.push(L(`אף זמן לא התאים ל${m.declinedBy.join(', ')}`, `No time suited ${m.declinedBy.join(', ')}`));
     if (m.kind === 'mutual' && m.state === 'waiting') lines.push(m.isHost ? L('מחכה שהחבר יאשר לבדוק את היומן שלו', 'Waiting for your friend to allow the calendar check') : L('ביקשו ממך לאשר', 'Waiting for your OK'));
     if (m.kind === 'mutual' && m.state === 'declined') lines.push(L('החבר לא אישר', 'Your friend did not allow it'));
@@ -118,7 +120,7 @@ export default function MyMeetings({ lang, apiBase, authHeaders, formatPicked, o
         {m.emails && m.emails.length > 0 && (
           <p className="flex items-start gap-1"><Mail className="w-3.5 h-3.5 shrink-0 mt-px" /><span dir="ltr" className="break-all">{L('הזמנה נשלחה אל: ', 'Invite sent to: ')}{m.emails.join(', ')}</span></p>
         )}
-        {m.state === 'set' && m.googleEventId && (
+        {m.kind === 'invite' && m.state === 'set' && m.googleEventId && (
           <div data-testid="guest-answers">
             {st && st.loading && <p className="flex items-center gap-1"><Loader2 className="w-3.5 h-3.5 animate-spin" />{L('בודק מה ענו המוזמנים...', 'Checking the answers...')}</p>}
             {st && st.error && <p>{L('לא הצלחנו לבדוק את תשובות המוזמנים.', 'Could not check the guests’ answers.')}</p>}
