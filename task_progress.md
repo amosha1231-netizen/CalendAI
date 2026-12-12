@@ -117,6 +117,41 @@ round is one `git log`/`git show` away if it's ever needed.
 
 ## Latest run notes
 
+### Round 171 (2026-12-12): fast verify-only check, no drift since round 170 — re-escalating item 1 after 5+ days of silence
+
+Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
+(frontend): clean. `node --test` (backend): 321 tests, 305 pass, 16 fail —
+checked every `not ok` by exact test name: all 16 are the same documented
+`mongodb-memory-server` set as every round since 129 (credit concurrency x2,
+webhook idempotency x1, booking-link claim race x1, mutual session
+claim/cancel races x6, provider booking claim/cancel races x3, owner-refill/
+owner-match tests x3). `node --check` on all 8 in-scope backend files plus
+`server.js`/`aiService.js`: clean. Confirmed the 5 original scope items are
+still present in the code (`setInputText("")` in `frontend/src/App.jsx`;
+`multer` + `parseImageWithVision` + `/api/parse-image` in
+`backend/server.js`/`aiService.js`).
+
+Drift check: `git fetch origin master` — still `fa278ca`, unchanged since
+round 170. `gh api .../pulls?state=all --paginate` (135 PRs, checked in
+full) — none with `base.ref == wip/mutual-provider-booking`.
+
+Items 1-4 are unchanged and still open, still blocked on the same human
+decision from round 117/136/145 (rebase `wip/mutual-provider-booking` onto
+master, or close this branch out). No response has arrived since round
+145's escalation — now **26 rounds** (145-170) and **over 5 days** of
+wall-clock time without a reply.
+
+**Push notification sent this round** (first repeat since round 145):
+rounds 146-170 deliberately withheld re-notifying for an unchanged blocked
+state to avoid noise, but 5 days of silence on a decision that is the only
+thing unblocking further productive work on this branch is long enough that
+a fresh nudge seems warranted — the original escalation may simply not have
+been seen. Content: summarize item 1 (rebase vs. close-out) and item 3
+(concurrency-guard schema addition), and that the branch is otherwise green
+and fully verified every round. Next notification will again be withheld
+for routine no-drift rounds; it will fire again either on a real finding/
+regression, or after another multi-day silence gap, whichever comes first.
+
 ### Round 170 (2026-12-12): fast verify-only check, no drift since round 169
 
 Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
