@@ -214,7 +214,9 @@ async function listGoogleEventsForDay(user, isoDate, timeZone) {
       if (event.start.date <= isoDate && (!event.end || !event.end.date || event.end.date > isoDate)) out.push({ title, startTime: '', allDay: true });
     } else if (event.start.dateTime) {
       const s = new Date(event.start.dateTime);
-      out.push({ title, startTime: s < start ? '00:00' : clock(s), allDay: false });
+      const e = event.end && event.end.dateTime ? new Date(event.end.dateTime) : null;
+      const endTime = !e ? '' : (e >= end ? '24:00' : clock(e));
+      out.push({ title, startTime: s < start ? '00:00' : clock(s), endTime, allDay: false });
     }
   }
   return out;

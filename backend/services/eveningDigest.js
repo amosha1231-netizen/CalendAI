@@ -12,11 +12,15 @@
  * only): today's schedule in the morning. The evening digest opens with a
  * short recap of the day that is ending (events, tasks done).
  *
+ * Both also carry up to two calendar alerts (overlaps, an event at 3 AM that
+ * was probably meant for 3 PM, see calendarAlerts.js).
+ *
  * Never sent on Shabbat or Jewish holidays; a digest that is more than STALE_MS late (server
  * asleep) is skipped instead of arriving in the middle of the night.
  */
 const { computeNextFire } = require('./reminderSchedule');
 const { getScheduleEventsForDate } = require('./scheduleOccurrence');
+const { buildAlertLines } = require('./calendarAlerts');
 
 const STALE_MS = 30 * 60 * 1000;
 const BATCH = 200;
@@ -124,12 +128,14 @@ function buildDigestMessage(events, { lang = 'he', isoDate, when = 'tomorrow', r
   const first = events.find(e => !e.allDay);
   const head = first ? (he ? `${count}, הראשון ב-${first.startTime}` : `${count}, first at ${first.startTime}`) : count;
   const intro = recapLine ? (he ? `${today ? 'היום' : 'מחר'}: ${head}` : `${today ? 'Today' : 'Tomorrow'}: ${head}`) : head;
-  return { title, body: withRecap(`${intro}\n${listed.join('\n')}`) };
+  const alerts = buildAlertLines(events, lang);
+  const alertBlock = alerts.length ? `${alerts.join('\n')}\n` : '';
+  return { title, body: withRecap(`${intro}\n${alertBlock}${listed.join('\n')}`) };
 }
 
 function localEventsFor(user, isoDate, todayIso) {
   return getScheduleEventsForDate(user.schedule || {}, isoDate, todayIso)
-    .map(e => ({ title: e.title, startTime: e.startTime || '', allDay: !e.startTime }));
+    .map(e => ({ title: e.title, startTime: e.startTime || '', endTime: e.endTime || '', allDay: !e.startTime }));
 }
 
 function createDigestDispatcher({
