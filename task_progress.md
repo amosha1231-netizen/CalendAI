@@ -117,6 +117,43 @@ round is one `git log`/`git show` away if it's ever needed.
 
 ## Latest run notes
 
+### Round 172 (2026-12-12): fast verify-only check, no drift since round 171
+
+Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
+(frontend): clean. `node --test` (backend): 321 tests, 305 pass, 16 fail —
+checked every `not ok` by exact test name: 15 are the same documented
+`mongodb-memory-server` set as every round since 129 (credit concurrency x2,
+webhook idempotency x1, booking-link claim race x1, mutual session
+claim/cancel races x6, provider booking claim/cancel races x3, owner-refill/
+owner-match tests x3); the 16th (`test/accountRoutes.test.js`, whole-file)
+is the documented IPC/reporter flake — re-ran it standalone and it passed
+4/4 clean, confirming it's the flake, not a regression. `node --check` on
+all 9 in-scope backend files plus `server.js`/`aiService.js`: clean.
+Confirmed the 5 original scope items are still present in the code
+(`setInputText("")` in `frontend/src/App.jsx`; `multer` +
+`parseImageWithVision` + `/api/parse-image` in
+`backend/server.js`/`aiService.js`).
+
+Drift check: `git fetch origin master` — moved `fa278ca` → `0888b41` (PR
+#134, "Weekly next/prev week, monthly tap-a-day, day view blocks by real
+length"). Diffed the commit: touches only `frontend/src/App.jsx`,
+`DayView.jsx`, `MonthlyCalendar.jsx`, `WeekStrip.jsx`, `timelineLayout.js`
+(+ its test) — calendar-view code, no overlap with any of the 10 in-scope
+mutual/provider files. Not a repeat of the schema/rewrite drift pattern
+from rounds 117/125/136/145. `gh api .../pulls?state=all --paginate` (136
+PRs, checked in full) — none with `base.ref == wip/mutual-provider-booking`.
+
+Items 1-4 are unchanged and still open, still blocked on the same human
+decision from round 117/136/145/171 (rebase `wip/mutual-provider-booking`
+onto master, or close this branch out). No response has arrived since round
+145's escalation or round 171's same-day re-notification.
+
+No push notification this round: round 171 already re-escalated items 1 and
+3 today; this round found no new finding, no regression, and no drift
+reaching in-scope files, so per the round 171 plan a repeat notification is
+withheld until either a real finding/regression or another multi-day
+silence gap.
+
 ### Round 171 (2026-12-12): fast verify-only check, no drift since round 170 — re-escalating item 1 after 5+ days of silence
 
 Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
