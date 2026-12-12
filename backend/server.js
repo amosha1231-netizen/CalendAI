@@ -6072,13 +6072,24 @@ mongoReady
         return !owner || scheduleHasTask(owner.schedule, reminder.title);
       }
     }).start(30000, () => mongoose.connection.readyState === 1);
-    // Evening digest: tomorrow's schedule, pushed the evening before (services/eveningDigest).
+    // Evening digest: a recap of today + tomorrow's schedule, pushed the evening before (services/eveningDigest).
     require('./services/eveningDigest').createDigestDispatcher({
       User,
       PushSubscription: require('./models/PushSubscription'),
       push: require('./services/webPush'),
       isShabbatAt: reminderRoutes.isShabbatAt,
-      fetchGoogleEvents: require('./services/googleCalendar').listGoogleEventsForDay
+      fetchGoogleEvents: require('./services/googleCalendar').listGoogleEventsForDay,
+      TaskCheckin: require('./models/TaskCheckin')
+    }).start(60000, () => mongoose.connection.readyState === 1);
+    // Morning brief (Pro): today's schedule, pushed in the morning (same service, kind 'morning').
+    require('./services/eveningDigest').createDigestDispatcher({
+      kind: 'morning',
+      User,
+      PushSubscription: require('./models/PushSubscription'),
+      push: require('./services/webPush'),
+      isShabbatAt: reminderRoutes.isShabbatAt,
+      fetchGoogleEvents: require('./services/googleCalendar').listGoogleEventsForDay,
+      isPro: require('./services/subscriptions').isProActive
     }).start(60000, () => mongoose.connection.readyState === 1);
     // Homework due tomorrow: a push at 18:00 the evening before (services/courseHomework).
     require('./services/courseHomework').createHomeworkReminderDispatcher({
