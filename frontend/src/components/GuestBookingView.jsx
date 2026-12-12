@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { Calendar, Clock, Loader2, Check, X, Sparkles, Mail, Phone, MessageSquare, Users } from "lucide-react";
 import MeetLinkCard from "./MeetLinkCard";
+import AddToCalendar from "./AddToCalendar";
 import DeclineBox from "./DeclineBox";
 import AfterBookingCta from "./AfterBookingCta";
 
@@ -221,18 +222,17 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose, isLoggedIn }) {
     return groups;
   })();
 
-  // Google Calendar "add event" link for the picked time (works without CalendAI).
-  const addToCalendarUrl = (() => {
-    if (!booking || booking.isLocked || selectedSlotIndex === null || !slots[selectedSlotIndex]) return '';
-    const slot = slots[selectedSlotIndex];
-    const start = slotInstant(slot.hour, slot.minute, slot.date || booking.date);
-    if (!start) return '';
-    const end = new Date(start.getTime() + Number(booking.duration || 30) * 60000);
-    const fmt = d => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
-    const text = `${booking.subject || 'Meeting'}${booking.hostName ? ` · ${booking.hostName}` : ''}`;
-    const details = meetLink ? `Google Meet: ${meetLink}\n\nCalendAI` : 'CalendAI';
-    return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(text)}&dates=${fmt(start)}/${fmt(end)}&details=${encodeURIComponent(details)}${meetLink ? `&location=${encodeURIComponent(meetLink)}` : ''}`;
-  })();
+  // What the guest's "add to my calendar" buttons save (no account needed).
+  const calTitle = `${booking?.subject || 'Meeting'}${booking?.hostName ? ` · ${booking.hostName}` : ''}`;
+  const calZone = booking?.hostTimezone || guestTimeZone;
+  const clockToMin = (str) => {
+    const m = String(str || '').match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
+    if (!m) return null;
+    let h = parseInt(m[1], 10);
+    if (m[3]) { const pm = m[3].toUpperCase() === 'PM'; if (pm && h !== 12) h += 12; if (!pm && h === 12) h = 0; }
+    return h * 60 + parseInt(m[2], 10);
+  };
+  const pickedSlot = booking && !booking.isLocked && selectedSlotIndex !== null ? slots[selectedSlotIndex] : null;
 
   const handleConfirm = async () => {
     if (!guestName.trim()) return;
@@ -427,6 +427,9 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose, isLoggedIn }) {
             <p className="text-sm text-slate-500 mb-6">{t.bookingSuccessDesc || t.guestViewSuccessDesc}</p>
             {calendarSyncWarning && <p role="status" className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3 mb-4">{calendarSyncWarning}</p>}
             <MeetLinkCard link={meetLink} lang={lang} className="mb-4" />
+            <AddToCalendar lang={lang} className="mb-4 text-start" title={calTitle} date={booking.date}
+              startMin={clockToMin(booking.startTime)} durationMin={booking.duration} timeZone={calZone}
+              meetLink={meetLink} uid={`${bookingId}`} />
 
             {/* Meeting Details */}
             <div className="bg-slate-50 rounded-lg p-4 border border-slate-200 mb-6 text-right">
@@ -651,7 +654,12 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose, isLoggedIn }) {
                     ? `נחכה לאישור של שאר חברי הקבוצה (עוד ${left}). כשכולם יענו, נקבע את הזמן שמתאים לכולם${detectContact(guestContact).type === 'email' ? ' ותקבל/י הזמנה ליומן במייל' : ''}.`
                     : `We’ll wait for the rest of the group (${left} more). Once everyone answers we’ll book the time that suits all${detectContact(guestContact).type === 'email' ? ' and email you a calendar invite' : ''}.`)}
           </p>
-          {booked && <MeetLinkCard link={groupResult.googleCalendar?.meetLink} lang={lang} className="mb-6" />}
+          {booked && <MeetLinkCard link={groupResult.googleCalendar?.meetLink} lang={lang} className="mb-4" />}
+          {booked && slot && (
+            <AddToCalendar lang={lang} className="mb-6 text-start" title={calTitle} date={slot.date || booking.date}
+              startMin={slot.hour * 60 + slot.minute} durationMin={booking.duration} timeZone={calZone}
+              meetLink={groupResult.googleCalendar?.meetLink} uid={`${bookingId}`} />
+          )}
           <AfterBookingCta lang={lang} isLoggedIn={!!isLoggedIn} onClose={onClose} />
         </div>
       );
@@ -838,16 +846,10 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose, isLoggedIn }) {
 
           {/* Both sides get the details: the host is pinged and has it in their calendar;
               the guest saves it here (and gets a Google invite by email if they left one). */}
-          {addToCalendarUrl && (
-            <a
-              href={addToCalendarUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full inline-flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-5 py-3 rounded-xl text-sm font-semibold transition shadow-md mb-3"
-            >
-              <Calendar className="w-4 h-4" />
-              {isRTL ? 'הוסף ליומן שלי' : 'Add to my calendar'}
-            </a>
+          {pickedSlot && (
+            <AddToCalendar lang={lang} className="mb-3 text-start" title={calTitle} date={pickedSlot.date || booking.date}
+              startMin={pickedSlot.hour * 60 + pickedSlot.minute} durationMin={booking.duration} timeZone={calZone}
+              meetLink={meetLink} uid={`${bookingId}`} />
           )}
           <p className="text-xs text-slate-500 mb-6">
             {isRTL

@@ -6,6 +6,7 @@ import { motzashStartMinutes, motzashStartClock } from "../utils/shabbatHelper";
 import { offeredTimesText } from "../utils/shareTimes";
 import MeetLinkCard, { MeetToggle } from "./MeetLinkCard";
 import OpenMeetings from "./OpenMeetings";
+import MyMeetings from "./MyMeetings";
 import EmailShareChooser from "./EmailShareChooser";
 import { prefersMailApp, openMailApp } from "../utils/emailShare";
 
@@ -744,6 +745,14 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
     </div>
   );
 
+  // ── MY MEETINGS: every meeting started, with its status ──
+  if (step === 'mine') {
+    return shell(
+      <MyMeetings lang={lang} apiBase={API_BASE} authHeaders={authHeaders} formatPicked={formatPicked} onManage={() => setStep('start')} />,
+      { onBack: onClose, backArrow: () => setStep('start'), heading: L('הפגישות שלי', 'My meetings'), sub: L('כל מה שתיאמת, ומה המצב של כל פגישה', 'Everything you set up, and where each one stands') }
+    );
+  }
+
   // ── START ──
   if (step === 'start') {
     const hint = contact.type === 'phone'
@@ -756,6 +765,13 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
 
     return shell(
       <>
+        <div className="mx-4 mb-2">
+          <button type="button" onClick={() => setStep('mine')} data-testid="open-my-meetings"
+            className="w-full flex items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold text-slate-800">
+            <span className="flex items-center gap-2"><CalendarCheck className="w-4 h-4 text-blue-600" />{L('הפגישות שלי', 'My meetings')}</span>
+            {isRTL ? <ArrowLeft className="w-4 h-4 text-slate-400" /> : <ArrowRight className="w-4 h-4 text-slate-400" />}
+          </button>
+        </div>
         <OpenMeetings lang={lang} apiBase={API_BASE} authHeaders={authHeaders} formatPicked={formatPicked}
           onBooked={() => { if (onMeetingConfirmed) onMeetingConfirmed(); }}
           onSuggestNew={(item) => { setSubject(item.subject || ''); if (Number.isFinite(item.duration)) setDuration(item.duration); setPicked([]); setStep('pick'); }} />

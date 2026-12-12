@@ -17,6 +17,15 @@ const { createOAuth2ClientWithRefresh, buildGcalEventBody, insertEventWithOption
 const { isValidIsoDate, todayIsoInTimeZone, FRIDAY_SHABBAT_CUTOFF_MIN } = require('../services/mutualAvailability');
 const { getRequestTimeZone } = require('../services/userLocation');
 const shabbatService = require('../services/shabbatService');
+const Reminder = require('../models/Reminder');
+const Booking = require('../models/Booking');
+const MutualBooking = require('../models/MutualBooking');
+const Invite = require('../models/Invite');
+const crypto = require('crypto');
+const { buildMyMeetings } = require('../services/myMeetings');
+const { notifyUser } = require('../services/userNotify');
+const { createMeetingPings } = require('../services/meetingPings');
+const { isShabbatAt } = require('./reminderRoutes');
 
 const DEFAULT_LOCATION_ID = 'jerusalem';
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -138,6 +147,93 @@ function sendError(res, err, fallback) {
 }
 
 // ──────────────────────────────────────────────
+// GET /api/invites/mine
+// Every meeting the user started, with a plain status each (see
+// services/myMeetings.js): links, find-a-time requests and known-time invites.
+// ──────────────────────────────────────────────
+router.get('/mine', requireAuth, async (req, res) => {
+  try {
+    const [bookings, mutuals, user] = await Promise.all([
+      Booking.find({ hostId: req.userId }).sort({ createdAt: -1 }).limit(60).lean(),
+      MutualBooking.find({ $or: [{ hostId: req.userId }, { inviteeId: req.userId }] }).sort({ createdAt: -1 }).limit(40).lean(),
+      User.findById(req.userId).select('schedule').lean()
+    ]);
+    const invites = await Invite.find({ hostId: req.userId, googleEventId: { $exists: true } }).select('googleEventId responses token').lean();
+    const otherIds = [...new Set(mutuals.map(s => String(String(s.hostId) === req.userId ? s.inviteeId : s.hostId)))];
+    const others = otherIds.length ? await User.find({ _id: { $in: otherIds } }).select('displayName email').lean() : [];
+    const names = Object.fromEntries(others.map(u => [String(u._id), u.displayName || u.email]));
+    const items = buildMyMeetings({ bookings, mutuals, userId: req.userId, names, schedule: user && user.schedule, invites });
+    res.json({ ok: true, items });
+  } catch (err) {
+    sendError(res, err, 'Could not load your meetings.');
+  }
+});
+
+// ──────────────────────────────────────────────
+// Public RSVP page (no sign-in): the guest answers on CalendAI.
+//   GET  /api/invites/public/:token
+//   POST /api/invites/public/:token/respond  { name, response: yes|no|maybe }
+// ──────────────────────────────────────────────
+const rsvpLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many requests. Please try again in a minute.', code: 'rate_limited' }
+});
+const TOKEN_RE = /^[A-Za-z0-9_-]{8,40}$/;
+
+router.get('/public/:token', rsvpLimiter, async (req, res) => {
+  try {
+    if (!TOKEN_RE.test(req.params.token)) return res.status(404).json({ error: 'Invite not found.' });
+    const inv = await Invite.findOne({ token: req.params.token }).lean();
+    if (!inv) return res.status(404).json({ error: 'Invite not found.' });
+    res.json({
+      ok: true,
+      invite: {
+        title: inv.title, hostName: inv.hostName, note: inv.note || '',
+        date: inv.date, startTime: inv.startTime, endTime: inv.endTime, timeZone: inv.timeZone,
+        meetLink: inv.meetLink || null
+      }
+    });
+  } catch (err) {
+    console.error('Public invite error:', err.message);
+    res.status(500).json({ error: 'Could not load the invite.' });
+  }
+});
+
+router.post('/public/:token/respond', rsvpLimiter, async (req, res) => {
+  try {
+    if (!TOKEN_RE.test(req.params.token)) return res.status(404).json({ error: 'Invite not found.' });
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim().replace(/\s+/g, ' ').slice(0, 80) : '';
+    const response = req.body?.response;
+    if (!name) return res.status(400).json({ error: 'Please write your name.', code: 'name_required' });
+    if (!['yes', 'no', 'maybe'].includes(response)) return res.status(400).json({ error: 'Pick yes, no or maybe.', code: 'bad_response' });
+    const key = name.toLowerCase();
+    // Answering again with the same name replaces the earlier answer.
+    let inv = await Invite.findOneAndUpdate(
+      { token: req.params.token, 'responses.key': key },
+      { $set: { 'responses.$.response': response, 'responses.$.name': name, 'responses.$.at': new Date() } },
+      { new: true }
+    ).lean();
+    if (!inv) {
+      inv = await Invite.findOneAndUpdate(
+        { token: req.params.token },
+        { $push: { responses: { key, name, response, at: new Date() } } },
+        { new: true }
+      ).lean();
+    }
+    if (!inv) return res.status(404).json({ error: 'Invite not found.' });
+    const label = { yes: 'מגיע/ה', no: 'לא מגיע/ה', maybe: 'אולי' }[response];
+    notifyUser(String(inv.hostId), { title: `📅 ${name}: ${label}`, body: inv.title, url: '/', tag: `invite-${inv.token}` });
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('Invite respond error:', err.message);
+    res.status(500).json({ error: 'Could not save your answer.' });
+  }
+});
+
+// ──────────────────────────────────────────────
 // POST /api/invites/conflicts  { date, startTime, endTime }
 // Lists the host's existing events that overlap the proposed time.
 // ──────────────────────────────────────────────
@@ -167,21 +263,25 @@ router.post('/', inviteLimiter, requireAuth, async (req, res) => {
     if (description !== undefined && description !== null && (typeof description !== 'string' || description.length > 2000)) {
       throw badRequest('invalid_description', 'The description is too long.');
     }
-    if (!Array.isArray(attendees)) throw badRequest('no_attendees', 'Add at least one guest.');
-    const emails = [...new Set(attendees.map(e => (typeof e === 'string' ? e.trim().toLowerCase() : '')).filter(Boolean))];
+    // Guests are recommended, not required: without an email the host makes
+    // the meeting (and its Meet link) and shares the details on WhatsApp.
+    const emails = [...new Set((Array.isArray(attendees) ? attendees : []).map(e => (typeof e === 'string' ? e.trim().toLowerCase() : '')).filter(Boolean))];
     const invalid = emails.filter(e => e.length > 200 || !EMAIL_RE.test(e));
     if (invalid.length) throw badRequest('invalid_email', `Invalid email: ${invalid[0]}`);
     const window = parseWindow(req.body, timeZone);
 
     const { user, calendar } = await getCalendarForUser(req.userId);
     const guests = emails.filter(e => e !== String(user.email || '').toLowerCase());
-    if (!guests.length) throw badRequest('no_attendees', 'Add at least one guest.');
     if (guests.length > MAX_ATTENDEES) throw badRequest('too_many_attendees', `Up to ${MAX_ATTENDEES} guests per invite.`);
 
     const [y, m, d] = window.date.split('-').map(Number);
+    // The guest confirms on a CalendAI page (the link is also in the Google invite).
+    const token = crypto.randomBytes(9).toString('base64url');
+    const rsvpLink = `${(process.env.CLIENT_URL || req.app.get('frontendUrl') || 'https://www.calendai.org').trim().replace(/\/+$/, '')}/?rsvp=${token}`;
+    const baseDescription = description ? description.trim() : 'Sent with CalendAI';
     const requestBody = buildGcalEventBody({
       title: title.trim(),
-      description: description ? description.trim() : 'Sent with CalendAI',
+      description: `${baseDescription}\n\n✅ לאישור הגעה · Confirm here: ${rsvpLink}`,
       eventDate: new Date(y, m - 1, d),
       startHour: Math.floor(window.startMin / 60), startMinute: window.startMin % 60,
       endHour: Math.floor(window.endMin / 60), endMinute: window.endMin % 60,
@@ -189,7 +289,19 @@ router.post('/', inviteLimiter, requireAuth, async (req, res) => {
       attendees: guests.map(email => ({ email })),
       addMeet: addMeet !== false
     });
-    const { event, meetLink } = await insertEventWithOptionalMeet(calendar, { requestBody, sendUpdates: 'all' });
+    // Guests get Google's invite email right away (it carries the Meet link).
+    const { event, meetLink } = await insertEventWithOptionalMeet(calendar, { requestBody, sendUpdates: guests.length ? 'all' : 'none' });
+    let rsvpSaved = true;
+    try {
+      await Invite.create({
+        token, hostId: user._id, hostName: user.displayName || '', title: title.trim(), note: description ? description.trim() : '',
+        date: window.date, startTime: toHHMM(window.startMin), endTime: toHHMM(window.endMin), timeZone,
+        meetLink: meetLink || undefined, googleEventId: event.id || undefined
+      });
+    } catch (saveErr) {
+      rsvpSaved = false;
+      console.error('Invite sent but saving the RSVP page failed:', saveErr.message);
+    }
 
     // Mirror it into the CalendAI schedule so it shows up in the app right
     // away. Google has already emailed the guests at this point, so a failure
@@ -216,8 +328,16 @@ router.post('/', inviteLimiter, requireAuth, async (req, res) => {
       console.error('Invite sent but saving to the schedule failed:', saveErr.message);
     }
 
+    // The host gets a ping about a day before and 30 minutes before (never on Shabbat).
+    const pings = await createMeetingPings({
+      Reminder, userId: user._id, title: title.trim(), date: window.date, startMin: window.startMin,
+      timeZone, isBlocked: instant => isShabbatAt(instant, timeZone), hasMeet: !!meetLink
+    });
+
     res.json({
       ok: true,
+      pings,
+      rsvpLink: rsvpSaved ? rsvpLink : null,
       eventId: event.id || null,
       htmlLink: event.htmlLink || null,
       meetLink,
