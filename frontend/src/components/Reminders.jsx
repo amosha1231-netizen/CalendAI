@@ -42,9 +42,11 @@ const STRINGS = {
     reminder: 'תזכורת', gotIt: 'בוצע', open: 'לתזכורות', count: 'תזכורות',
     days: ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'],
     dayLetters: ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ש'], dayPrefix: 'ביום ', dayJoin: ', ',
-    digestTitle: 'סיכום ערב: הלו״ז של מחר', digestSub: 'כל ערב תקבל התראה עם האירועים של מחר (גם מגוגל קלנדר)',
+    digestTitle: 'סיכום ערב: היום ומחר', digestSub: 'כל ערב תקבל התראה עם סיכום קצר של היום והאירועים של מחר (גם מגוגל קלנדר)',
+    briefTitle: 'סיכום בוקר: הלו״ז של היום', briefSub: 'כל בוקר תקבל התראה עם האירועים של היום (גם מגוגל קלנדר)',
+    briefPro: 'סיכום הבוקר זמין במנוי Pro. אפשר לשדרג בתפריט החשבון ← חבילות ומנוי Pro.',
     digestAt: 'שעת ההתראה', digestNext: 'הסיכום הבא', digestNeedsPush: 'כדי לקבל את הסיכום כשהאפליקציה סגורה, הפעל התראות למעלה.',
-    digestShabbat: 'לא נשלח בשבת',
+    digestShabbat: 'לא נשלח בשבת ובחגים',
     fieldErrors: { title: 'כתוב על מה להזכיר', time: 'בחר שעה', daysOfWeek: 'בחר לפחות יום אחד', date: 'בחר תאריך עתידי' }
   },
   en: {
@@ -75,9 +77,11 @@ const STRINGS = {
     reminder: 'Reminder', gotIt: 'Done', open: 'Reminders', count: 'reminders',
     days: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
     dayLetters: ['S', 'M', 'T', 'W', 'T', 'F', 'S'], dayPrefix: '', dayJoin: ', ',
-    digestTitle: "Evening digest: tomorrow's schedule", digestSub: "Every evening, get a notification with tomorrow's events (Google Calendar too)",
+    digestTitle: 'Evening digest: today and tomorrow', digestSub: "Every evening, get a short recap of today and tomorrow's events (Google Calendar too)",
+    briefTitle: "Morning brief: today's schedule", briefSub: "Every morning, get a notification with today's events (Google Calendar too)",
+    briefPro: 'The morning brief is a Pro feature. Upgrade in the account menu → Packages and Pro.',
     digestAt: 'Send at', digestNext: 'Next digest', digestNeedsPush: 'To get it while the app is closed, turn on notifications above.',
-    digestShabbat: 'Not sent on Shabbat',
+    digestShabbat: 'Not sent on Shabbat or Jewish holidays',
     fieldErrors: { title: 'Say what to remind you about', time: 'Pick a time', daysOfWeek: 'Pick at least one day', date: 'Pick a future date' }
   }
 };
@@ -518,31 +522,47 @@ function ReminderEditor({ s, lang, isRtl, initial, onCancel, onSaved }) {
 }
 
 // ── Full-screen sheet ──
-// ── Evening digest (tomorrow's schedule, the evening before) ──
-function EveningDigestPanel({ s, lang, push }) {
-  const [digest, setDigest] = useState(null); // { enabled, time, nextFireAt }
+// ── Evening digest (recap of today + tomorrow) and morning brief (today, Pro) ──
+const DIGEST_KINDS = {
+  evening: { url: '/api/reminders/evening-digest', key: 'digest', time: '21:00', icon: '🌙', title: 'digestTitle', sub: 'digestSub' },
+  morning: { url: '/api/reminders/morning-brief', key: 'brief', time: '07:00', icon: '☀️', title: 'briefTitle', sub: 'briefSub' }
+};
+
+function EveningDigestPanel({ s, lang, push, kind = 'evening' }) {
+  const cfg = DIGEST_KINDS[kind] || DIGEST_KINDS.evening;
+  const [digest, setDigest] = useState(null); // { enabled, time, nextFireAt, pro? }
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
 
   useEffect(() => {
     let alive = true;
-    api.get('/api/reminders/evening-digest')
-      .then(res => { if (alive) setDigest(res.data.digest); })
-      .catch(() => { if (alive) setDigest({ enabled: false, time: '21:00', nextFireAt: null }); });
+    api.get(cfg.url)
+      .then(res => { if (alive) setDigest(res.data[cfg.key]); })
+      .catch(() => { if (alive) setDigest({ enabled: false, time: cfg.time, nextFireAt: null }); });
     return () => { alive = false; };
-  }, []);
+  }, [cfg.url, cfg.key, cfg.time]);
 
   const save = async patch => {
+    const prev = digest;
     const next = { ...digest, ...patch };
+    if (kind === 'morning' && next.enabled && digest.pro === false) {
+      setNote(s.briefPro);
+      return;
+    }
     setDigest(next);
     setBusy(true); setNote('');
     try {
-      const res = await api.put('/api/reminders/evening-digest', {
+      const res = await api.put(cfg.url, {
         enabled: next.enabled, time: next.time, lang: lang === 'he' ? 'he' : 'en', timezone: getUserTimeZone()
       });
-      setDigest(res.data.digest);
+      setDigest(res.data[cfg.key]);
     } catch (e) {
-      setNote(errorMessage(e, s));
+      if (e && e.response && e.response.status === 402) {
+        setDigest({ ...prev, enabled: false, pro: false });
+        setNote(s.briefPro);
+      } else {
+        setNote(errorMessage(e, s));
+      }
     }
     setBusy(false);
   };
@@ -551,12 +571,15 @@ function EveningDigestPanel({ s, lang, push }) {
   return (
     <div className="rounded-2xl border border-indigo-200 bg-indigo-50/60 p-3">
       <div className="flex items-start gap-3">
-        <span className="text-2xl w-10 h-10 shrink-0 rounded-xl bg-white flex items-center justify-center">🌙</span>
+        <span className="text-2xl w-10 h-10 shrink-0 rounded-xl bg-white flex items-center justify-center">{cfg.icon}</span>
         <div className="flex-1 min-w-0">
-          <p className="font-semibold text-slate-800 text-sm">{s.digestTitle}</p>
-          <p className="text-sm text-slate-600">{s.digestSub}</p>
+          <p className="font-semibold text-slate-800 text-sm">
+            {s[cfg.title]}
+            {kind === 'morning' && <span className="ms-2 align-middle rounded-full bg-amber-100 text-amber-700 text-[10px] font-bold px-1.5 py-0.5">PRO</span>}
+          </p>
+          <p className="text-sm text-slate-600">{s[cfg.sub]}</p>
         </div>
-        <button onClick={() => save({ enabled: !digest.enabled })} disabled={busy} role="switch" aria-checked={digest.enabled} aria-label={s.digestTitle}
+        <button onClick={() => save({ enabled: !digest.enabled })} disabled={busy} role="switch" aria-checked={digest.enabled} aria-label={s[cfg.title]}
           className={`relative w-12 h-7 shrink-0 rounded-full transition disabled:opacity-60 ${digest.enabled ? 'bg-indigo-600' : 'bg-slate-300'}`}>
           <span className={`absolute top-1 w-5 h-5 rounded-full bg-white shadow transition-all ${digest.enabled ? 'start-6' : 'start-1'}`} />
         </button>
@@ -646,6 +669,7 @@ export default function Reminders({ lang = 'he', user, onClose, onChanged, onReq
           ) : (
             <>
               <NotificationsPanel s={s} lang={lang} push={push} />
+              <EveningDigestPanel s={s} lang={lang} push={push} kind="morning" />
               <EveningDigestPanel s={s} lang={lang} push={push} />
               {error && <p className="text-sm text-rose-600" role="alert">{error}</p>}
               {reminders === null ? (
