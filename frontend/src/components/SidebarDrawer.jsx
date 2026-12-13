@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { X, BarChart3, Zap, Settings, Download, Moon, Sun, Target, Trophy, Activity, Share2, MapPin, Loader2, ExternalLink, CheckCircle, Mic, Globe, User, LogOut, LogIn, Crown, Briefcase, Compass } from 'lucide-react';
+import { X, BarChart3, Zap, Settings, Download, Moon, Sun, Target, Trophy, Activity, Share2, MapPin, Loader2, ExternalLink, CheckCircle, Mic, Globe, User, LogOut, LogIn, Crown, Briefcase, Compass, Star } from 'lucide-react';
 import safeStorage from '../utils/safeStorage';
 import { getDeviceTimeZone, setDetectedLocation, presetLocationForTimeZone } from '../utils/userLocation';
 import { getDailyTipsPrefs, setDailyTipsPrefs } from '../utils/weather';
@@ -7,7 +7,7 @@ import SiriSetupModal from './SiriSetupModal';
 import OutlookCalendarCard from './OutlookCalendarCard';
 import DownloadAppButtons from './DownloadAppButtons';
 import { openCheckout, readCheckoutResponse, notifyCreditsPurchased } from '../utils/lemonCheckout';
-import { isNativeApp } from '../utils/nativeApp';
+import { isNativeApp, isAndroidApp } from '../utils/nativeApp';
 import { isIapAvailable, manageSubscriptionUrl } from '../utils/inAppPurchase';
 
 const CATEGORY_KEYWORDS = {
@@ -140,7 +140,7 @@ function isDesktopDevice() {
   }
 }
 
-export default function SidebarDrawer({ isOpen, onClose, schedule, lang, onLangChange, t, user, isPro, onUpgradeToPro, onOpenNativePaywall, onOpenPlans, onOpenBusiness, onOpenGuide, onLogout, onLogin, onOpenShareModal, selectedLocation, onLocationChange, selectedTimezone, onTimezoneChange, timezoneOptions, initialTab = 'settings', title, side = 'right' }) {
+export default function SidebarDrawer({ isOpen, onClose, schedule, lang, onLangChange, t, user, isPro, onUpgradeToPro, onOpenNativePaywall, onOpenPlans, onOpenBusiness, onOpenGuide, onLogout, onLogin, onOpenShareModal, onShareApp, selectedLocation, onLocationChange, selectedTimezone, onTimezoneChange, timezoneOptions, initialTab = 'settings', title, side = 'right' }) {
   const [activeTab, setActiveTab] = useState(initialTab);
   const [settingsData, setSettingsData] = useState({
     lang: lang,
@@ -894,6 +894,28 @@ export default function SidebarDrawer({ isOpen, onClose, schedule, lang, onLangC
 
               {/* Outlook calendar sync */}
               <OutlookCalendarCard lang={lang} user={user} />
+
+              {/* Share the app, and rate it from the Android app */}
+              <div className="border-t border-slate-200 pt-4 mt-2 space-y-2">
+                <button
+                  type="button"
+                  onClick={onShareApp}
+                  className="w-full max-w-full box-border flex items-center justify-center gap-2 px-3 py-2.5 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-lg hover:bg-indigo-100 transition text-sm font-medium"
+                >
+                  <Share2 className="w-4 h-4" />
+                  {lang === 'he' ? 'שתפו את CalendAI' : 'Share CalendAI'}
+                </button>
+                {isAndroidApp() && (
+                  <button
+                    type="button"
+                    onClick={() => { window.location.href = 'https://play.google.com/store/apps/details?id=com.amos.calendai'; }}
+                    className="w-full max-w-full box-border flex items-center justify-center gap-2 px-3 py-2.5 bg-amber-50 text-amber-700 border border-amber-200 rounded-lg hover:bg-amber-100 transition text-sm font-medium"
+                  >
+                    <Star className="w-4 h-4" />
+                    {lang === 'he' ? 'דרגו אותנו ב-Google Play' : 'Rate us on Google Play'}
+                  </button>
+                )}
+              </div>
 
               <button
                 onClick={handleSettingsSave}

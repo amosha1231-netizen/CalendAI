@@ -22,6 +22,14 @@ export function isNativeApp() {
   }
 }
 
+export function isAndroidApp() {
+  try {
+    return Capacitor.getPlatform() === 'android';
+  } catch (e) {
+    return false;
+  }
+}
+
 /** Navigate to an OAuth start URL (Google / Microsoft) in the right place. */
 export async function startOAuth(url) {
   if (!isNativeApp()) {

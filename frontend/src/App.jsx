@@ -13,6 +13,8 @@ import LocationSelector from "./components/LocationSelector";
 import Privacy from "./components/Privacy";
 import ErrorBoundary from "./components/ErrorBoundary";
 import SidebarDrawer from "./components/SidebarDrawer";
+import { Share } from "@capacitor/share";
+import { installAndroidBack } from "./utils/androidBack";
 import FirstRunGuide, { shouldAutoShowGuide, markGuideDone } from "./components/FirstRunGuide";
 import FriendGiftModal from "./components/FriendGiftModal";
 import { captureInviteFromUrl, redeemPendingInvite, claimPromoOnce, friendInviteMessage, usePromoActive } from "./utils/friendInvite";
@@ -720,6 +722,17 @@ function AppRoutes() {
 
   const handleShareApp = useCallback(async () => {
     const shareUrl = 'https://www.calendai.org/';
+    // Android's web view has no navigator.share, so the app uses the system share sheet.
+    if (isNativeApp()) {
+      try {
+        await Share.share({
+          title: 'CalendAI',
+          text: t.shareAppDesc || (lang === 'he' ? 'CalendAI - העוזר החכם שלך לניהול הזמן' : 'CalendAI - your smart time assistant'),
+          url: shareUrl,
+        });
+      } catch (e) {} // closing the share sheet rejects; nothing to do
+      return;
+    }
     if (navigator.share) {
       try {
         await navigator.share({
@@ -735,7 +748,57 @@ function AppRoutes() {
     } else {
       copyToClipboardFallback(shareUrl);
     }
-  }, []);
+  }, [lang, t]);
+
+  const closeTopScreenRef = useRef(() => false);
+  closeTopScreenRef.current = () => {
+    const layers = [
+      [showPrivacy, () => setShowPrivacy(false)],
+      [showLoginPrompt, () => setShowLoginPrompt(false)],
+      [showGuestLimitModal, () => setShowGuestLimitModal(false)],
+      [showCreditsModal, () => setShowCreditsModal(false)],
+      [iapSheet, () => setIapSheet(null)],
+      [showEmailAuth, () => setShowEmailAuth(false)],
+      [showGuide, () => setShowGuide(false)],
+      [showPlans, () => setShowPlans(false)],
+      [editModalData, () => setEditModalData(null)],
+      [dayDetailModal, () => setDayDetailModal(null)],
+      [isRescheduleOpen, () => setIsRescheduleOpen(false)],
+      [isFreeSlotsOpen, () => setIsFreeSlotsOpen(false)],
+      [showProviderBooking, () => setShowProviderBooking(false)],
+      [showProviderProfileEditor, () => setShowProviderProfileEditor(false)],
+      [showProviderDirectory, () => setShowProviderDirectory(false)],
+      [navSheet, () => setNavSheet(null)],
+      [isSidebarOpen, () => setIsSidebarOpen(false)],
+      [showChallengeDetail, () => setShowChallengeDetail(false)],
+      [showPublicGoals, () => setShowPublicGoals(false)],
+      [showHistoryModal, () => setShowHistoryModal(false)],
+      [homeworkDetail, () => setHomeworkDetail(null)],
+      [coursesSheet, () => setCoursesSheet(null)],
+      [showJournal, () => setShowJournal(false)],
+      [showExpenses, () => setShowExpenses(false)],
+      [showReminders, () => setShowReminders(false)],
+      [showAlarmSettings, () => setShowAlarmSettings(false)],
+      [showWeather, () => setShowWeather(false)],
+      [showTasks, () => setShowTasks(false)],
+      [routinesView, () => setRoutinesView(null)],
+      [showManualEvent, () => setShowManualEvent(false)],
+      [showWizard, () => setShowWizard(false)],
+      [showSendInvite, () => setShowSendInvite(false)],
+      [showMobileSearch, () => setShowMobileSearch(false)],
+      [currentView === 'mutual' || currentView === 'booking', () => setCurrentView('dashboard')],
+    ];
+    const open = layers.find(([isOpen]) => isOpen);
+    if (!open) return false;
+    open[1]();
+    return true;
+  };
+  const langRef = useRef(lang);
+  langRef.current = lang;
+  useEffect(() => installAndroidBack(
+    () => closeTopScreenRef.current(),
+    () => (langRef.current === 'he' ? 'לצאת מ-CalendAI?' : 'Exit CalendAI?')
+  ), []);
 
   function copyToClipboardFallback(text) {
     if (navigator.clipboard) {
@@ -3468,6 +3531,7 @@ function AppRoutes() {
 
       {/* Sidebar Drawer */}
       <SidebarDrawer
+        onShareApp={handleShareApp}
         isOpen={isSidebarOpen}
         // Slides in from the avatar's side: right in Hebrew, left in English.
         side={lang === 'he' ? 'right' : 'left'}
