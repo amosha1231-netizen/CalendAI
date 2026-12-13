@@ -117,6 +117,40 @@ round is one `git log`/`git show` away if it's ever needed.
 
 ## Latest run notes
 
+### Round 175 (2026-12-13): fast verify-only check, no drift since round 174
+
+Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
+(frontend): clean. `node --test` (backend): 321 tests, 305 pass, 16 fail —
+checked every `not ok` by exact test name: all 16 are the same documented
+`mongodb-memory-server` set as every round since 129 (credit concurrency x2,
+webhook idempotency x1, booking-link claim race x1, mutual session
+claim/cancel races x6, provider booking claim/cancel races x3, owner-refill/
+owner-match tests x3); no `accountRoutes.test.js` whole-file flake this run.
+`node --check` on all 9 in-scope backend files plus `server.js`/
+`aiService.js`: clean. Confirmed the 5 original scope items are still
+present in the code (`setInputText("")` in `frontend/src/App.jsx`; `multer`
++ `parseImageWithVision` + `/api/parse-image` in
+`backend/server.js`/`aiService.js`).
+
+Drift check: `git fetch origin master` — moved `fa278ca` → `0888b41` (this
+is the same commit round 172-174 already recorded and diffed — PR #134,
+"Weekly next/prev week, monthly tap-a-day, day view blocks by real length";
+confirmed again it touches only calendar-view files with no overlap with
+any of the 10 in-scope mutual/provider files). `gh api
+repos/.../pulls?state=all --paginate` (136 PRs, checked in full) — none
+with `base.ref == wip/mutual-provider-booking`.
+
+Items 1-4 are unchanged and still open, still blocked on the same human
+decision from round 117/136/145/171 (rebase `wip/mutual-provider-booking`
+onto master, or close this branch out). No response has arrived since round
+171's re-escalation (2026-12-12) — a little over a day of wall-clock time so
+far, still short of the ~5-day gap that triggered that re-escalation.
+
+No push notification this round: pure re-confirmation of round 174's
+already-sent (non-)finding — no new finding, no drift reaching in-scope
+files, no regression, and round 171's re-escalation from yesterday still
+stands with no further silence gap elapsed yet.
+
 ### Round 174 (2026-12-13): fast verify-only check, no drift since round 173
 
 Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
