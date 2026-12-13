@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { X, Zap, Package, Check, Loader2, Sparkles } from 'lucide-react';
+import { X, Zap, Package, Check, Loader2, Sparkles, Gift } from 'lucide-react';
+import { usePromoActive } from '../utils/friendInvite';
 import api from '../api/axios';
 import { toBody } from './TasksToday';
 
@@ -30,7 +31,8 @@ const STR = {
     free: 'בהרשמה מקבלים עד {n} נקודות מתנה.',
     loading: 'טוען חבילות...',
     close: 'סגור',
-    loginFirst: 'צריך להתחבר כדי לקנות.'
+    loginFirst: 'צריך להתחבר כדי לקנות.',
+    promo: 'מבצע: מי שנרשם עכשיו עם Google או Apple מקבל חודש Pro מתנה, בלי כרטיס אשראי. ספרו לחברים 🙂'
   },
   en: {
     title: 'Packages',
@@ -52,7 +54,8 @@ const STR = {
     free: 'New accounts get up to {n} free points.',
     loading: 'Loading packages...',
     close: 'Close',
-    loginFirst: 'Sign in to buy.'
+    loginFirst: 'Sign in to buy.',
+    promo: 'Offer: anyone who signs up now with Google or Apple gets a free Pro month, no card needed. Tell your friends 🙂'
   }
 };
 
@@ -73,6 +76,7 @@ export default function PlansSheet({ lang = 'he', user, credits, onClose, onBuy,
   const s = STR[lang] || STR.en;
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState(false);
+  const promoActive = usePromoActive();
 
   useEffect(() => {
     let alive = true;
@@ -106,6 +110,13 @@ export default function PlansSheet({ lang = 'he', user, credits, onClose, onBuy,
           {typeof credits === 'number' && (
             <div className="inline-flex items-center gap-1.5 text-sm font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-full px-3 py-1">
               <Zap className="w-4 h-4" /> {fill(s.balance, { n: Math.floor(credits) })}
+            </div>
+          )}
+
+          {promoActive && (
+            <div className="flex items-start gap-2.5 rounded-2xl bg-white border border-violet-200 px-3.5 py-3 text-sm font-semibold text-slate-800 leading-snug">
+              <Gift className="w-5 h-5 shrink-0 text-violet-600" aria-hidden="true" />
+              <span>{s.promo}</span>
             </div>
           )}
 

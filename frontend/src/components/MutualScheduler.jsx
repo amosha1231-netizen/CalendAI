@@ -1,10 +1,13 @@
 import React, { useState, useCallback, useEffect, useRef, useMemo } from "react";
-import { Calendar, Clock, Loader2, X, Check, Mail, AlertCircle, Users, Sparkles, Phone, Send, Copy, MessageCircle, ShieldCheck, ArrowRight, ArrowLeft, UserCheck } from "lucide-react";
+import { Calendar, Clock, Loader2, X, Check, Mail, AlertCircle, Users, Sparkles, Phone, Send, Copy, MessageCircle, ShieldCheck, ArrowRight, ArrowLeft, UserCheck, CalendarCheck, CalendarClock } from "lucide-react";
 import safeStorage from "../utils/safeStorage";
 import { detectContact } from "../utils/contactDetect";
 import { motzashStartMinutes, motzashStartClock } from "../utils/shabbatHelper";
+import { offeredTimesText } from "../utils/shareTimes";
 import MeetLinkCard, { MeetToggle } from "./MeetLinkCard";
 import OpenMeetings from "./OpenMeetings";
+import EmailShareChooser from "./EmailShareChooser";
+import { prefersMailApp, openMailApp } from "../utils/emailShare";
 
 const API_BASE = import.meta.env.VITE_API_URL || "";
 
@@ -46,9 +49,8 @@ const DAY_PARTS = [
   ['ערב', 'Evening', 16 * 60, 24 * 60]
 ];
 
-// The short message sent on WhatsApp / SMS / email. Lists the times only when
-// there are a few; otherwise sums them up, so the friend opens the link (which
-// also stays up to date when a time is no longer free).
+// The short message sent on WhatsApp / SMS / email. Always lists the times
+// (grouped by day, runs as ranges) so the friend sees them before opening the link.
 export function buildShareMessage({ lang, picked, link, title, duration, groupSize = 1, note = '' }) {
   if (!link) return '';
   const he = lang === 'he';
@@ -57,18 +59,7 @@ export function buildShareMessage({ lang, picked, link, title, duration, groupSi
     const date = new Date(y, m - 1, d);
     return he ? `${DAY_NAMES_HE[DAY_KEYS[date.getDay()]]} ${d}.${m}` : `${DAY_SHORT_EN[date.getDay()]} ${d}.${m}`;
   };
-  const n = picked.length;
-  const dates = [...new Set(picked.map(p => p.date))].sort();
-  let times;
-  if (n <= 3) {
-    times = picked.map(p => `• ${dayOf(p.date)} · ${hhmm(p.start)}`).join('\n');
-  } else if (dates.length === 1) {
-    times = he ? `הצעתי ${n} זמנים ביום ${dayOf(dates[0])}.` : `I offered ${n} times on ${dayOf(dates[0])}.`;
-  } else {
-    times = he
-      ? `הצעתי ${n} זמנים בין ${dayOf(dates[0])} ל${dayOf(dates[dates.length - 1])}.`
-      : `I offered ${n} times between ${dayOf(dates[0])} and ${dayOf(dates[dates.length - 1])}.`;
-  }
+  const times = offeredTimesText(picked, p => dayOf(p));
   const noteLine = note && note.trim() ? `\n📝 ${note.trim()}` : '';
   if (groupSize > 1) {
     return he
@@ -284,8 +275,10 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
       .then(data => {
         if (cancelled || !data || !Array.isArray(data.busy)) return;
         const windows = data.busy
-          .filter(b => b && b.source === 'google' && Number.isFinite(b.startMinutes) && Number.isFinite(b.endMinutes))
-          .map(b => [b.startMinutes, b.endMinutes, b.title || '']);
+          // google: events only in Google Calendar; held: a friend already
+          // marked this time on another open meeting link (see open meetings).
+          .filter(b => b && (b.source === 'google' || b.source === 'held') && Number.isFinite(b.startMinutes) && Number.isFinite(b.endMinutes))
+          .map(b => [b.startMinutes, b.endMinutes, b.source === 'held' ? `${L('ממתין לתשובה', 'Pending')}: ${b.title || ''}` : (b.title || '')]);
         setGoogleBusy(prev => ({ ...prev, [activeDayIso]: windows }));
       })
       .catch(() => { /* Google busy times are a bonus; the app's schedule still applies */ });
@@ -559,6 +552,7 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
     setStep('pick');
   };
 
+  const [emailDraft, setEmailDraft] = useState(null);
   const openExternal = (url) => {
     try {
       const w = window.open(url, '_blank');
@@ -577,7 +571,9 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
   const sendEmail = () => {
     const to = contact.type === 'email' ? contact.value : '';
     const subj = L(`תיאום ${meetingTitle}`, `Scheduling: ${meetingTitle}`);
-    openExternal(`mailto:${to}?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(shareMessage)}`);
+    const draft = { to, subject: subj, body: shareMessage };
+    if (prefersMailApp()) openMailApp(draft);
+    else setEmailDraft(draft);
   };
   const copyMessage = async () => {
     try {
@@ -723,9 +719,10 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
   };
 
   // ===================== Render =====================
-  const title = t.mutualTitle || L('תיאום פגישה עם חבר', 'Meet a friend');
+  const title = L('מציעים זמנים', 'Suggest times');
   const shell = (children, { onBack, backArrow, icon, heading, sub, backDisabled } = {}) => (
     <div className="booking-container" dir={isRTL ? 'rtl' : 'ltr'} role="dialog" aria-modal="true" aria-label={title}>
+      <EmailShareChooser open={!!emailDraft} email={emailDraft} isHebrew={isRTL} onClose={() => setEmailDraft(null)} />
       <div className="booking-header">
         <button onClick={onBack || onClose} className="booking-close-btn" disabled={backDisabled} aria-label={L('סגור', 'Close')}>
           <X className="w-5 h-5" />
@@ -736,7 +733,7 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
           </button>
         )}
         <div className="booking-header-content">
-          {icon || <Users className="w-6 h-6 text-blue-600" />}
+          {icon || <CalendarClock className="w-6 h-6 text-blue-600" />}
           <div>
             <h2 className="booking-title">{heading || title}</h2>
             {sub && <p className="booking-subtitle">{sub}</p>}
@@ -891,15 +888,15 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
         {onOpenInvite && (
           <button type="button" onClick={onOpenInvite}
             className="mx-4 mb-6 w-[calc(100%-2rem)] rounded-xl border border-slate-200 bg-white p-3 flex items-center gap-3 text-start hover:bg-slate-50">
-            <span className="w-9 h-9 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0"><Calendar className="w-5 h-5" /></span>
+            <span className="w-9 h-9 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0"><CalendarCheck className="w-5 h-5" /></span>
             <span className="flex-1 min-w-0">
-              <span className="block text-sm font-semibold text-slate-800">{L('הזמנה ליומן Google עם Meet', 'Google Calendar invite with Meet')}</span>
-              <span className="block text-xs text-slate-500">{L('כשכבר יודעים מתי, לכמה משתתפים', 'When the time is already set, for several guests')}</span>
+              <span className="block text-sm font-semibold text-slate-800">{L('כבר יודעים מתי? שולחים הזמנה', 'Already know when? Send an invite')}</span>
+              <span className="block text-xs text-slate-500">{L('הפגישה נכנסת ליומן של כולם, אפשר עם Meet', 'Goes into everyone’s calendar, Meet optional')}</span>
             </span>
           </button>
         )}
       </>,
-      { backDisabled: lookupLoading, sub: L('בחר כמה זמנים שנוחים לך ושלח לחבר', 'Pick a few times that suit you and send them') }
+      { backDisabled: lookupLoading, sub: L('בוחרים כמה זמנים, והצד השני בוחר מה מתאים לו', 'Pick a few times, they choose the one that suits them') }
     );
   }
 

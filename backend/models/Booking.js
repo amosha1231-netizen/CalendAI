@@ -36,6 +36,15 @@ const bookingDeclineSchema = new mongoose.Schema({
   email: String,
   phone: String,
   note: String,
+  // Other times the friend picked instead ("none of these, but these work").
+  proposals: {
+    type: [new mongoose.Schema({
+      date: { type: String, required: true },
+      hour: { type: Number, required: true, min: 0, max: 23 },
+      minute: { type: Number, required: true, min: 0, max: 59 }
+    }, { _id: false })],
+    default: []
+  },
   at: { type: Date, default: Date.now }
 }, { _id: false });
 

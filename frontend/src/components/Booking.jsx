@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import EmailShareChooser from "./EmailShareChooser";
+import { prefersMailApp, openMailApp } from "../utils/emailShare";
 import { Calendar, Clock, Loader2, Sparkles, X, Check, Sun, Moon, MapPin, Filter, Eye, EyeOff, Square, Mail, Phone, MessageSquare, AlertCircle, Share2, ExternalLink, Copy, Download, Users, Send } from "lucide-react";
 import ShabbatGate from "./ShabbatGate";
 import safeStorage from "../utils/safeStorage";
@@ -379,10 +381,11 @@ function BookingScreen({ schedule, lang, t, onClose, onConfirm, user }) {
     window.open(`https://wa.me/?text=${text}`, '_blank');
   };
 
+  const [emailDraft, setEmailDraft] = useState(null);
   const handleEmailShare = () => {
-    const subject = encodeURIComponent(t.shareEmailSubject);
-    const body = encodeURIComponent(`${t.shareEmailBody}${shareLink}`);
-    window.open(`mailto:?subject=${subject}&body=${body}`, '_blank');
+    const draft = { subject: t.shareEmailSubject || 'Invitation to Schedule a Meeting - CalendAI', body: `${t.shareEmailBody || 'Pick a time that works for you at:'}${shareLink}` };
+    if (prefersMailApp()) openMailApp(draft);
+    else setEmailDraft(draft);
   };
 
   const handleAddCalendaiUser = async () => {
@@ -840,6 +843,7 @@ function BookingScreen({ schedule, lang, t, onClose, onConfirm, user }) {
   if (step === 'share-link') {
     return (
       <div className="booking-container" dir={isRTL ? 'rtl' : 'ltr'}>
+        <EmailShareChooser open={!!emailDraft} email={emailDraft} isHebrew={isRTL} onClose={() => setEmailDraft(null)} />
         <div className="booking-header">
           <button onClick={() => setStep('select-time')} className="booking-close-btn">
             <X className="w-5 h-5" />

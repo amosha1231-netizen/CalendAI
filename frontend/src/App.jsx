@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from 
 import { motion } from "framer-motion";
 import { BrowserRouter } from "react-router-dom";
 import { AuthProvider, useAuth } from "./context/AuthContext";
-import { Calendar, Send, Clock, AlertCircle, LogIn, LogOut, User, Trash2, CalendarDays, Sparkles, Loader2, AlertTriangle, Wand2, X, MapPin, Shield, Filter, Moon, Edit3, Check, ChevronLeft, ChevronRight, Sun, Bell, BellRing, CalendarCheck, RotateCcw, Share2, Download, Eye, EyeOff, ExternalLink, Copy, Mail, Mic, MicOff, Home, Zap, ChevronDown, ChevronUp, FileText, Layout, Trophy, Image, Upload, Search, CalendarPlus, BookOpen, Users, ListChecks, LayoutGrid, AlarmClock, Wallet, BarChart3, CheckSquare, GraduationCap, Link2, Briefcase, Settings, Plus } from "lucide-react";
+import { Calendar, Send, Clock, AlertCircle, LogIn, LogOut, User, Trash2, CalendarDays, Sparkles, Loader2, AlertTriangle, Wand2, X, MapPin, Shield, Filter, Moon, Edit3, Check, ChevronLeft, ChevronRight, Sun, Bell, BellRing, CalendarCheck, RotateCcw, Share2, Download, Eye, EyeOff, ExternalLink, Copy, Mail, Mic, MicOff, Home, Zap, ChevronDown, ChevronUp, FileText, Layout, Trophy, Image, Upload, Search, CalendarPlus, BookOpen, Users, ListChecks, LayoutGrid, AlarmClock, Wallet, BarChart3, CheckSquare, GraduationCap, Link2, Briefcase, Settings, Plus, CalendarClock } from "lucide-react";
 import { staggerContainerVariants, staggerItemVariants } from "./hooks/useStaggeredAnimation";
 import GlobalSearch from "./components/GlobalSearch";
 import MonthlyCalendar from "./components/MonthlyCalendar";
@@ -14,6 +14,9 @@ import Privacy from "./components/Privacy";
 import ErrorBoundary from "./components/ErrorBoundary";
 import SidebarDrawer from "./components/SidebarDrawer";
 import FirstRunGuide, { shouldAutoShowGuide, markGuideDone } from "./components/FirstRunGuide";
+import FriendGiftModal from "./components/FriendGiftModal";
+import { captureInviteFromUrl, redeemPendingInvite, claimPromoOnce, friendInviteMessage, usePromoActive } from "./utils/friendInvite";
+import AdminInvitesPage from "./pages/AdminInvites";
 import TermsAcceptModal, { TermsCheckbox } from "./components/TermsAcceptModal";
 import { installOverlayScrollLock } from "./utils/overlayScrollLock";
 import BottomNav, { NavSheet, getNavLabels } from "./components/BottomNav";
@@ -68,7 +71,7 @@ import { normalizeCredits, normalizeUserCredits, formatCredits } from "./utils/c
 
 // Below this many points the header chip turns into a "Buy" button (about 10 AI actions left).
 const LOW_CREDITS = 60;
-import { isShabbatNow as isShabbatNowAtUser } from "./utils/shabbatHelper";
+import { isShabbatClosedNow as isShabbatNowAtUser, loadShabbatClosureSetting } from "./utils/shabbatHelper";
 import { getUserTimeZone, setUserTimeZone, presetLocationForTimeZone, formatUtcOffset, PRESET_LOCATIONS } from "./utils/userLocation";
 import { eventsOnDate } from "./utils/eventOccurrence";
 import useLongPress from "./hooks/useLongPress";
@@ -767,6 +770,7 @@ function AppRoutes() {
       setShowShabbatOverlay(isShabbatNowAtUser());
     };
     checkShabbat();
+    loadShabbatClosureSetting().then(checkShabbat);
     const interval = setInterval(checkShabbat, 60000);
     return () => clearInterval(interval);
   }, [selectedTimezone]);
@@ -917,6 +921,28 @@ function AppRoutes() {
     window.addEventListener(CREDITS_PURCHASED_EVENT, refreshSoon);
     return () => window.removeEventListener(CREDITS_PURCHASED_EVENT, refreshSoon);
   }, [hasUser]);
+
+  // ── Friend invite (?invite=CODE): once signed in, redeem the free Pro month ──
+  const [friendGift, setFriendGift] = useState(null);
+  const promoActive = usePromoActive();
+  const friendUserId = user?._id || user?.id || '';
+  useEffect(() => {
+    if (!isAuthenticated || !friendUserId) return undefined;
+    let cancelled = false;
+    try { captureInviteFromUrl(); } catch (e) {}
+    const showGift = (result) => {
+      if (cancelled || !result) return;
+      setFriendGift(friendInviteMessage(result, lang));
+      if (result.ok) [0, 2500].forEach(delay => setTimeout(() => refreshUserCreditsRef.current(), delay));
+    };
+    redeemPendingInvite().then(result => {
+      if (result) return showGift(result);
+      // No personal link: a brand-new Google/Apple account may get the open promotion's month.
+      return claimPromoOnce(String(friendUserId)).then(promo => showGift(promo));
+    }).catch(() => {});
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, friendUserId]);
 
   const saveScheduleState = useCallback(() => {
     scheduleHistoryRef.current.push(JSON.parse(JSON.stringify(schedule)));
@@ -1947,6 +1973,10 @@ function AppRoutes() {
     return <AdminCostsPage />;
   }
 
+  if (typeof window !== 'undefined' && window.location.pathname === '/admin/invites') {
+    return <AdminInvitesPage />;
+  }
+
   if (typeof window !== 'undefined' && window.location.pathname === '/terms') {
     return <TermsPage lang={lang} />;
   }
@@ -2227,16 +2257,19 @@ function AppRoutes() {
         scrollToId('home-composer');
       } else if (id === 'routines') {
         setRoutinesView('today');
-      } else if (id === 'meet') {
-        // One screen for meeting friends: pick times, send a link, or compare calendars.
-        // Businesses live in "My business" (account menu); customers find them in search.
-        setCurrentView('mutual');
       } else {
+        // 'meet' opens two choices: a known time (calendar invite) or suggesting times
+        // (the other side picks; shared by WhatsApp / email / link). Businesses live in
+        // "My business" (account menu); customers find them in search.
         setNavSheet(id);
       }
     };
     const run = (fn) => () => { setNavSheet(null); fn(); };
     const sheetItems = {
+      meet: [
+        { id: 'known-time', label: nl.knownTime, sub: nl.knownTimeSub, icon: CalendarCheck, tone: 'bg-sky-50 text-sky-600', onClick: run(() => setShowSendInvite(true)) },
+        { id: 'suggest-times', label: nl.suggestTimes, sub: nl.suggestTimesSub, icon: CalendarClock, tone: 'bg-violet-50 text-violet-600', onClick: run(() => setCurrentView('mutual')) },
+      ],
       tools: [
         { id: 'tasks', label: lang === 'he' ? 'משימות ואתגרים' : 'Tasks and challenges', sub: lang === 'he' ? 'עיגול לכל משימה, מחליקים כשמסיימים' : 'A circle per task, swipe when done', icon: CheckSquare, tone: 'bg-emerald-50 text-emerald-600', onClick: run(() => setShowTasks(true)) },
         { id: 'courses', label: lang === 'he' ? 'קורסים ושיעורי בית' : 'Courses and homework', sub: lang === 'he' ? 'מרצים: פותחים קורס, ושיעורי הבית מופיעים לסטודנטים ביומן' : 'Lecturers: open a course, homework shows in students\' calendars', icon: GraduationCap, tone: 'bg-violet-50 text-violet-600', onClick: run(() => setCoursesSheet({})) },
@@ -2842,6 +2875,7 @@ function AppRoutes() {
             {calendarView === 'weekly' && (
               <WeekStrip
                 lang={lang}
+                isRTL={isRTL}
                 dayNamesEn={dayNamesEn}
                 todayName={todayName}
                 getDayEvents={getSortedDayEvents}
@@ -2911,7 +2945,22 @@ function AppRoutes() {
 
             {/* Monthly & Yearly */}
             {calendarView === 'monthly' && (
-              <MonthlyCalendar schedule={schedule} lang={lang} />
+              <MonthlyCalendar
+                schedule={schedule}
+                lang={lang}
+                onDayClick={date => {
+                  // Open that date in the day view (dayOffset counts days from today).
+                  const now = new Date();
+                  const today0 = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+                  const picked = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+                  setDayOffset(Math.round((picked - today0) / 86400000));
+                  setCalendarView('day');
+                  try {
+                    const el = typeof document !== 'undefined' ? document.getElementById('home-schedule') : null;
+                    if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  } catch { /* ignore */ }
+                }}
+              />
             )}
           </div>
         </main>
@@ -3360,6 +3409,9 @@ function AppRoutes() {
             </div>
             <h3 className="text-lg font-bold text-slate-800 mb-2">{t.guestLimitTitle}</h3>
             <p className="text-sm text-slate-500 mb-6">{t.guestLimitDesc}</p>
+            {promoActive && (
+              <p className="-mt-3 mb-5 text-sm font-semibold text-violet-700">{lang === 'he' ? 'ומי שנרשם עכשיו עם Google או Apple מקבל חודש Pro מתנה 🎁' : 'Sign up now with Google or Apple and get a free Pro month 🎁'}</p>
+            )}
             <button onClick={() => handleLogin(lang)} className="w-full px-4 py-3 bg-blue-600 text-white rounded-xl font-medium hover:bg-blue-700 transition shadow-lg flex items-center justify-center gap-2"><LogIn className="w-4 h-4" /> {t.loginWithGoogle}</button>
             <button onClick={() => { setShowGuestLimitModal(false); setShowEmailAuth(true); setAuthMode('login'); }}
               className="w-full mt-2 px-4 py-3 bg-white border border-slate-300 text-slate-700 rounded-xl font-medium hover:bg-slate-50 transition shadow-sm flex items-center justify-center gap-2"><Mail className="w-4 h-4" /> {lang === 'he' ? 'התחבר עם אימייל' : 'Login with Email'}</button>
@@ -3450,6 +3502,8 @@ function AppRoutes() {
       />
 
       {showGuide && <FirstRunGuide lang={lang} onClose={closeGuide} />}
+
+      {friendGift && <FriendGiftModal lang={lang} title={friendGift.title} body={friendGift.body} onClose={() => setFriendGift(null)} />}
 
       {/* Signed in but has not ticked the current Terms yet (Google/Microsoft/Apple sign-up, or Terms changed) */}
       {isAuthenticated && user?.currentTermsVersion && user.termsVersion !== user.currentTermsVersion && (

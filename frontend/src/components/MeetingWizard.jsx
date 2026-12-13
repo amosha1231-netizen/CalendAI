@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
+import EmailShareChooser from "./EmailShareChooser";
+import { prefersMailApp, openMailApp } from "../utils/emailShare";
 import { Calendar, Clock, X, Loader2, Check, Share2, Sun, Filter, MessageSquare, Mail, Copy, ChevronRight, ChevronLeft } from "lucide-react";
 import safeStorage from "../utils/safeStorage";
 
@@ -279,14 +281,16 @@ export default function MeetingWizard({ schedule, lang, t, hostName = 'Host', lo
     window.open(`https://wa.me/?text=${text}`, '_blank');
   };
 
+  const [emailDraft, setEmailDraft] = useState(null);
   const handleEmailShare = () => {
-    const subjectText = encodeURIComponent(t.shareEmailSubject || 'Invitation to Schedule a Meeting - CalendAI');
-    const body = encodeURIComponent(`${t.shareEmailBody || 'Pick a time that works for you at:'}${bookingLink}`);
-    window.open(`mailto:?subject=${subjectText}&body=${body}`, '_blank');
+    const draft = { subject: t.shareEmailSubject || 'Invitation to Schedule a Meeting - CalendAI', body: `${t.shareEmailBody || 'Pick a time that works for you at:'}${bookingLink}` };
+    if (prefersMailApp()) openMailApp(draft);
+    else setEmailDraft(draft);
   };
 
   return (
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50" onClick={onClose}>
+      <EmailShareChooser open={!!emailDraft} email={emailDraft} isHebrew={isRTL} onClose={() => setEmailDraft(null)} />
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()} dir={isRTL ? 'rtl' : 'ltr'}>
         
         {/* Header */}

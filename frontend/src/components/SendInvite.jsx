@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { X, Send, Loader2, CheckCircle, AlertCircle, AlertTriangle, Video, Users, Copy, Check, ExternalLink, CalendarPlus } from "lucide-react";
+import { X, Send, Loader2, CheckCircle, AlertCircle, AlertTriangle, Video, Users, Copy, Check, ExternalLink, CalendarCheck } from "lucide-react";
 import api from "../api/axios";
 
 // Google Calendar does the heavy lifting: the event is created on the host's
@@ -9,7 +9,7 @@ import api from "../api/axios";
 const LABELS = {
   he: {
     title: 'שליחת הזמנה ליומן',
-    subtitle: 'כל משתתף יקבל הזמנה של Google עם כן / לא / אולי',
+    subtitle: 'למועד שכבר ידוע. כל משתתף יקבל הזמנה של Google עם כן / לא / אולי',
     meetingTitle: 'נושא הפגישה', meetingTitlePlaceholder: 'למשל: פגישת פרויקט גמר',
     date: 'תאריך', start: 'התחלה', end: 'סיום',
     guests: 'משתתפים', guestsPlaceholder: 'כתובת מייל, ואז Enter', add: 'הוסף',
@@ -41,7 +41,7 @@ const LABELS = {
   },
   en: {
     title: 'Send a calendar invite',
-    subtitle: 'Every guest gets a Google invite with Yes / No / Maybe',
+    subtitle: 'For a time you already know. Every guest gets a Google invite with Yes / No / Maybe',
     meetingTitle: 'Meeting title', meetingTitlePlaceholder: 'e.g. Final project meeting',
     date: 'Date', start: 'Start', end: 'End',
     guests: 'Guests', guestsPlaceholder: 'Email address, then Enter', add: 'Add',
@@ -221,7 +221,7 @@ export default function SendInvite({ lang, user, onClose, onSent }) {
         <div className="flex items-start justify-between mb-5 gap-3">
           <div>
             <h3 className="text-lg font-bold text-slate-800 flex items-center gap-2">
-              <CalendarPlus className="w-5 h-5 text-blue-600" />
+              <CalendarCheck className="w-5 h-5 text-blue-600" />
               {L.title}
             </h3>
             {!result && <p className="text-xs text-slate-500 mt-1">{L.subtitle}</p>}

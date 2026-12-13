@@ -96,10 +96,60 @@ function agreedIndexes(booking) {
 }
 
 /**
- * The offered times still open on this link, each with its index into
- * booking.slots (so clients never rely on array position).
+ * Times a friend already marked on the host's OTHER open links ("held"), so
+ * a host coordinating several meetings at once never has two friends pick
+ * the same hour. One-on-one: every time the friend marked (the host still
+ * has to choose one). Group: the times everyone who answered can make.
+ * Each is { date, start, end, bookingId, subject, names } in minutes.
+ * Released as soon as that link is set, closed, or its times pass.
  */
-function openSlots(booking, { schedule = null, now = new Date() } = {}) {
+function heldTimes(otherBookings, { excludeBookingId = null, now = new Date() } = {}) {
+  const out = [];
+  for (const b of Array.isArray(otherBookings) ? otherBookings : []) {
+    if (!b || b.bookingId === excludeBookingId || b.status !== 'active' || b.isLocked) continue;
+    const responses = Array.isArray(b.responses) ? b.responses : [];
+    if (!responses.length) continue;
+    const marked = normalizeGroupSize(b.groupSize) <= 1
+      ? new Set((responses[0].slotIndexes || []).map(Number))
+      : agreedIndexes(b);
+    if (!marked || !marked.size) continue;
+    const slots = Array.isArray(b.slots) ? b.slots : [];
+    for (const index of marked) {
+      const slot = slots[index];
+      if (!slot || slot.booked) continue;
+      const date = slotDate(b, slot);
+      if (!date || slotIsPast(b, slot, now)) continue;
+      const start = slot.hour * 60 + slot.minute;
+      out.push({
+        date,
+        start,
+        end: start + Number(b.duration || 0),
+        bookingId: b.bookingId,
+        subject: b.subject || '',
+        names: responses.map(r => r.name)
+      });
+    }
+  }
+  return out;
+}
+
+// The held time (from another link) this slot overlaps, or null.
+function slotHeldBy(booking, slot, held) {
+  if (!Array.isArray(held) || !held.length || !slot) return null;
+  const date = slotDate(booking, slot);
+  if (!date) return null;
+  const start = slot.hour * 60 + slot.minute;
+  const end = start + Number(booking.duration || 0);
+  return held.find(h => h.bookingId !== booking.bookingId && h.date === date && start < h.end && end > h.start) || null;
+}
+
+/**
+ * The offered times still open on this link, each with its index into
+ * booking.slots (so clients never rely on array position). `held` (from
+ * heldTimes) hides times a friend already marked on another of the host's
+ * links; a time the host offered knowingly busy (offeredBusy) stays.
+ */
+function openSlots(booking, { schedule = null, now = new Date(), held = null } = {}) {
   const slots = Array.isArray(booking.slots) ? booking.slots : [];
   const agreed = normalizeGroupSize(booking.groupSize) > 1 ? agreedIndexes(booking) : null;
   const out = [];
@@ -108,6 +158,7 @@ function openSlots(booking, { schedule = null, now = new Date() } = {}) {
     if (agreed && !agreed.has(index)) return;
     if (slotIsPast(booking, slot, now)) return;
     if (!slot.offeredBusy && slotClashesSchedule(booking, slot, schedule)) return;
+    if (!slot.offeredBusy && slotHeldBy(booking, slot, held)) return;
     out.push({ ...slot, index });
   });
   return out;
@@ -153,7 +204,7 @@ function groupStatus(booking, opts = {}) {
  * who answered can make it, and whether it now clashes with the host's
  * schedule (the host may still pick it after confirming).
  */
-function pendingSummary(booking, { schedule = null, now = new Date() } = {}) {
+function pendingSummary(booking, { schedule = null, now = new Date(), held = null } = {}) {
   const groupSize = normalizeGroupSize(booking.groupSize);
   const responses = Array.isArray(booking.responses) ? booking.responses : [];
   const marks = responses.map(r => new Set((r.slotIndexes || []).map(Number)));
@@ -162,6 +213,7 @@ function pendingSummary(booking, { schedule = null, now = new Date() } = {}) {
   slots.forEach((slot, index) => {
     if (!slot || slot.booked || slotIsPast(booking, slot, now)) return;
     const votes = marks.filter(m => m.has(index)).length;
+    const heldBy = slotHeldBy(booking, slot, held);
     times.push({
       index,
       date: slotDate(booking, slot),
@@ -170,14 +222,31 @@ function pendingSummary(booking, { schedule = null, now = new Date() } = {}) {
       votes,
       everyone: responses.length > 0 && votes === responses.length,
       busy: slotClashesSchedule(booking, slot, schedule),
-      offeredBusy: !!slot.offeredBusy
+      offeredBusy: !!slot.offeredBusy,
+      // A friend marked this time on another of the host's open links.
+      heldBy: heldBy ? { subject: heldBy.subject, names: heldBy.names } : null
     });
   });
   return {
     groupSize,
     responded: responses.length,
     names: responses.map(r => r.name),
-    declines: (Array.isArray(booking.declines) ? booking.declines : []).map(d => ({ name: d.name, note: d.note || '', at: d.at || null })),
+    declines: (Array.isArray(booking.declines) ? booking.declines : []).map(d => ({
+      key: d.key,
+      name: d.name,
+      note: d.note || '',
+      at: d.at || null,
+      // Other times the friend picked; past ones drop off.
+      proposals: (Array.isArray(d.proposals) ? d.proposals : [])
+        .filter(p => p && p.date && !slotIsPast(booking, p, now))
+        .map(p => ({
+          date: p.date,
+          hour: p.hour,
+          minute: p.minute,
+          busy: slotClashesSchedule(booking, p, schedule),
+          heldBy: slotHeldBy(booking, p, held) ? true : false
+        }))
+    })),
     times
   };
 }
@@ -190,6 +259,8 @@ module.exports = {
   slotIsPast,
   agreedIndexes,
   openSlots,
+  heldTimes,
+  slotHeldBy,
   responderKey,
   groupStatus,
   pendingSummary
