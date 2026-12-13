@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { X, BarChart3, Zap, Settings, Download, Moon, Sun, Target, Trophy, Activity, Share2, MapPin, Loader2, ExternalLink, CheckCircle, Mic, Globe, User, LogOut, LogIn, Crown, Briefcase, Compass, Star } from 'lucide-react';
+import { X, BarChart3, Zap, Settings, Download, Moon, Sun, Target, Trophy, Activity, Share2, MapPin, Loader2, ExternalLink, CheckCircle, Mic, Globe, User, LogOut, LogIn, Crown, Briefcase, Compass, Star, Mail } from 'lucide-react';
 import safeStorage from '../utils/safeStorage';
 import { getDeviceTimeZone, setDetectedLocation, presetLocationForTimeZone } from '../utils/userLocation';
 import { getDailyTipsPrefs, setDailyTipsPrefs } from '../utils/weather';
@@ -895,7 +895,7 @@ export default function SidebarDrawer({ isOpen, onClose, schedule, lang, onLangC
               {/* Outlook calendar sync */}
               <OutlookCalendarCard lang={lang} user={user} />
 
-              {/* Share the app, and rate it from the Android app */}
+              {/* Share the app, send feedback, and rate it from the Android app */}
               <div className="border-t border-slate-200 pt-4 mt-2 space-y-2">
                 <button
                   type="button"
@@ -904,6 +904,16 @@ export default function SidebarDrawer({ isOpen, onClose, schedule, lang, onLangC
                 >
                   <Share2 className="w-4 h-4" />
                   {lang === 'he' ? 'שתפו את CalendAI' : 'Share CalendAI'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.location.href = `mailto:calendai555@gmail.com?subject=${encodeURIComponent(lang === 'he' ? 'משוב על CalendAI' : 'CalendAI feedback')}`;
+                  }}
+                  className="w-full max-w-full box-border flex items-center justify-center gap-2 px-3 py-2.5 bg-slate-50 text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-100 transition text-sm font-medium"
+                >
+                  <Mail className="w-4 h-4" />
+                  {lang === 'he' ? 'שלחו לנו משוב' : 'Send feedback'}
                 </button>
                 {isAndroidApp() && (
                   <button
