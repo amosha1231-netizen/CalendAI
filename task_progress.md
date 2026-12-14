@@ -117,6 +117,36 @@ round is one `git log`/`git show` away if it's ever needed.
 
 ## Latest run notes
 
+### Round 179 (2026-12-14): fast verify-only check, no drift since round 178
+
+Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
+(frontend): clean. `node --test` (backend): 321 tests, 305 pass, 16 fail —
+checked every `not ok` by exact test name: all 16 are the same documented
+`mongodb-memory-server` set as every round since 129 (credit concurrency x2,
+webhook idempotency x1, booking-link claim race x1, mutual session
+claim/cancel races x6, provider booking claim/cancel races x3, owner-refill/
+owner-match tests x3); no `accountRoutes.test.js` whole-file flake this run.
+`node --check` on all 9 in-scope backend files plus `server.js`/
+`aiService.js`: clean. Confirmed the 5 original scope items are still
+present in the code (`setInputText("")` in `frontend/src/App.jsx`; `multer`
++ `parseImageWithVision` + `/api/parse-image` in `backend/server.js`/
+`aiService.js`).
+
+Drift check: `git fetch origin master` — still `0888b41`, unchanged since
+round 175-178. `gh api -X GET repos/.../pulls -f state=all -f per_page=100
+--paginate` — none with `base.ref == wip/mutual-provider-booking`.
+
+Items 1-4 are unchanged and still open, still blocked on the same human
+decision from round 117/136/145/171 (rebase `wip/mutual-provider-booking`
+onto master, or close this branch out). No response has arrived since round
+171's re-escalation (2026-12-12) — about 2 days of wall-clock time so far,
+still short of the ~5-day gap that triggered that re-escalation.
+
+No push notification this round: pure re-confirmation of round 178's
+already-sent (non-)finding — no new finding, no drift reaching in-scope
+files, no regression, and round 171's re-escalation from 2 days ago still
+stands with no further silence gap elapsed yet.
+
 ### Round 178 (2026-12-14): fast verify-only check, no drift since round 177
 
 Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
