@@ -2669,6 +2669,10 @@ function AppRoutes() {
                 <RotateCcw className="w-4 h-4 shrink-0" />
                 <span className="hidden sm:inline">{t.undo}</span>
               </button>
+              <button onClick={() => setShowHistoryModal(true)} aria-label={lang === 'he' ? 'היסטוריית בקשות' : 'Request history'} title={lang === 'he' ? 'היסטוריית בקשות' : 'Request history'} className="flex items-center justify-center gap-1 text-slate-500 hover:text-slate-700 w-11 h-11 sm:w-auto sm:h-auto sm:px-3 sm:py-2.5 rounded-full hover:bg-slate-100 transition text-sm">
+                <Clock className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline">{lang === 'he' ? 'היסטוריה' : 'History'}</span>
+              </button>
               {/* Advanced Toggle */}
               <button
                 onClick={() => setShowAdvanced(!showAdvanced)}
