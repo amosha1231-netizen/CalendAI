@@ -11,6 +11,7 @@ import {
   isNativeReminderPlatform, getNativeReminderPermission, requestNativeReminderPermission,
   syncNativeReminders, sendNativeTestPing, listenForReminderTaps
 } from '../utils/nativeReminders';
+import { registerNativePush, isNativePushRegistered, onNativePushChange } from '../utils/nativePush';
 
 // ── Strings (he, en; fr/es fall back to en) ──
 const STRINGS = {
@@ -745,14 +746,22 @@ export function RemindersPinger({ lang = 'he', user, refreshKey, onReminders, on
   // Native app: the phone itself plays the ping (local notifications).
   const nativePingsRef = useRef(false);
 
+  // iPhone app: the server pings the phone itself (push). While that works the
+  // phone does not also schedule local copies, or every ping would ring twice.
+  const [pushReady, setPushReady] = useState(isNativePushRegistered());
+  useEffect(() => onNativePushChange(setPushReady), []);
+  useEffect(() => {
+    if (user) registerNativePush();
+  }, [user]);
+
   // Native app: hand the coming pings to the phone so they sound with the app closed.
   useEffect(() => {
     if (!isNativeReminderPlatform() || !reminders) return;
-    syncNativeReminders(user ? reminders : [], { channelName: s.channelName })
+    syncNativeReminders(user && !pushReady ? reminders : [], { channelName: s.channelName })
       .then(() => getNativeReminderPermission())
-      .then(p => { nativePingsRef.current = p === 'granted'; })
+      .then(p => { nativePingsRef.current = pushReady || p === 'granted'; })
       .catch(() => {});
-  }, [user, reminders, s.channelName]);
+  }, [user, reminders, s.channelName, pushReady]);
 
   // Tapping a reminder ping opens the reminders screen (a task's opens today).
   const openRef = useRef(onOpenReminders);
