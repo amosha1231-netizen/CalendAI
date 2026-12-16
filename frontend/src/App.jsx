@@ -60,6 +60,7 @@ import translations from "./i18n";
 import safeStorage from "./utils/safeStorage";
 import { prepareImageForUpload } from "./utils/imageResize";
 import { isNativeApp, startOAuth } from './utils/nativeApp';
+import { unregisterNativePush } from './utils/nativePush';
 import { reportClientError, waitUntilVisible } from './utils/clientLog';
 import { isAppleSignInAvailable, signInWithApple } from './utils/appleSignIn';
 import AppleLogo from './components/AppleLogo';
@@ -1613,6 +1614,7 @@ function AppRoutes() {
   // Logging out closes the menu and returns to the start page, where every way to sign in is.
   const handleLogoutToLanding = async () => {
     setIsSidebarOpen(false);
+    try { await unregisterNativePush(); } catch (e) {} // stop pushes to this phone for the account
     try { await handleLogout(); } catch (e) {}
     setCurrentView('landing');
   };
