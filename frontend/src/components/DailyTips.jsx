@@ -7,7 +7,7 @@ import {
   getDailyTipsPrefs, DAILY_TIPS_PREFS_EVENT, locationAlreadyAllowed, detectPreciseLocation
 } from '../utils/weather';
 import { buildDailyTips } from '../utils/dailyTips';
-import { getUserTimeZone, getUserLocation, hasDetectedLocation } from '../utils/userLocation';
+import { getUserTimeZone, getUserLocation } from '../utils/userLocation';
 import { formatClock } from '../utils/timeFormat';
 import { getShabbatWindow } from '../utils/shabbatHelper';
 import { loadDailyTasks, loadTodayStatuses, buildTodayItems, TASKS_CHANGED_EVENT } from '../utils/dailyTasks';
@@ -63,9 +63,10 @@ function useWeather(enabled) {
         const stale = loc.source !== 'gps' || !loc.city || Date.now() - (loc.at || 0) > GPS_STALE_MS;
         if (!triedSilentGps && stale) {
           triedSilentGps = true;
-          // Some app web views have no Permissions API; an earlier saved fix means
-          // location was allowed, so asking again shows no prompt.
-          const allowed = (await locationAlreadyAllowed()) || hasDetectedLocation();
+          // Only refresh silently when the browser confirms permission. App web views
+          // (iOS) have no Permissions API and would show the prompt on every open,
+          // so there we keep the saved fix; the user can refresh it by hand.
+          const allowed = await locationAlreadyAllowed();
           const ok = allowed && await detectPreciseLocation({ lang: langRef }).then(() => true, () => false);
           if (ok && alive) { await loadShared(true); return; }
         }
