@@ -160,3 +160,12 @@ export function normalizeForecast(raw) {
   };
 }
 
+/** The hours that belong to one forecast day (dayUnix is that day's local midnight). */
+export function hoursForDay(hourly = [], dayUnix, timeZone) {
+  const want = localParts(dayUnix + 12 * 3600, timeZone);
+  return hourly.filter(h => {
+    const p = localParts(h.time, timeZone);
+    return p.y === want.y && p.mo === want.mo && p.d === want.d;
+  });
+}
+

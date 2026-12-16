@@ -3,7 +3,7 @@ import { X, MapPin, Loader2, Lightbulb, ChevronDown, ChevronUp, Sunrise, Sunset,
 import WeatherIcon from './WeatherIcon';
 import safeStorage from '../utils/safeStorage';
 import {
-  getWeather, describeWeatherCode, skyTheme, forecastSummary, formatTemp, placeLabel, localParts, isWetCode,
+  getWeather, describeWeatherCode, skyTheme, forecastSummary, formatTemp, placeLabel, localParts, isWetCode, hoursForDay,
   getDailyTipsPrefs, DAILY_TIPS_PREFS_EVENT, locationAlreadyAllowed, detectPreciseLocation
 } from '../utils/weather';
 import { buildDailyTips } from '../utils/dailyTips';
@@ -163,6 +163,7 @@ export function WeatherSheet({ lang = 'he', onClose }) {
   const weather = useWeather(true);
   const [locBusy, setLocBusy] = useState(false);
   const [locError, setLocError] = useState('');
+  const [dayIdx, setDayIdx] = useState(0); // 0 = now; tapping a day below shows that day
   const tz = weather?.location?.timeZone || getUserTimeZone();
   const T = c => formatTemp(c, lang, tz);
   const hm = unix => { const p = localParts(unix, tz); return formatClock(p.hour, p.minute, lang); };
@@ -181,15 +182,21 @@ export function WeatherSheet({ lang = 'he', onClose }) {
   };
 
   const start = weather ? nowHourIndex(weather) : 0;
-  const hours = weather ? weather.hourly.slice(start, start + 24) : [];
+  const picked = weather?.daily?.[dayIdx] || null;
+  const showingToday = dayIdx === 0 || !picked;
+  const hours = weather
+    ? (showingToday ? weather.hourly.slice(start, start + 24) : hoursForDay(weather.hourly, picked.time, tz))
+    : [];
   const today = weather?.daily?.[0];
+  const shown = showingToday ? today : picked;
   const cur = weather?.current;
-  const info = cur ? describeWeatherCode(cur.code, { isDay: cur.isDay, lang }) : null;
+  const info = cur ? describeWeatherCode(showingToday ? cur.code : picked.code, { isDay: showingToday ? cur.isDay : true, lang }) : null;
   const allMin = weather ? Math.min(...weather.daily.map(d => d.min)) : 0;
   const allMax = weather ? Math.max(...weather.daily.map(d => d.max)) : 1;
   const span = Math.max(1, allMax - allMin);
   let summary = '';
-  try { summary = weather ? forecastSummary({ hours, daily: weather.daily, lang, clock: hm, temp: T }) : ''; } catch (e) {}
+  try { summary = weather && showingToday ? forecastSummary({ hours, daily: weather.daily, lang, clock: hm, temp: T }) : ''; } catch (e) {}
+  if (!showingToday && picked && picked.rain >= 20) summary = he ? `סיכוי לגשם עד ${picked.rain}%.` : `Chance of rain up to ${picked.rain}%.`;
   const theme = cur
     ? skyTheme({ code: cur.code, isDay: cur.isDay, nowSec: Date.now() / 1000, sunrise: today?.sunrise, sunset: today?.sunset })
     : 'night';
@@ -231,13 +238,18 @@ export function WeatherSheet({ lang = 'he', onClose }) {
                   {weather.location?.source === 'gps' ? (he ? 'המיקום שלי' : 'My location') : (he ? 'לפי אזור הזמן' : 'By time zone')}
                 </div>
                 <div className="text-[30px] font-normal leading-tight">{placeLabel(weather.location, lang)}</div>
-                <div className="text-[96px] font-thin leading-none tracking-tight" dir="ltr" style={{ marginInlineStart: '0.3em' }}>{T(cur.temp)}</div>
+                {!showingToday && (
+                  <button onClick={() => setDayIdx(0)} className="text-[13px] font-semibold text-white/90 underline underline-offset-2 mt-1">
+                    {he ? `${dayName(picked.time, tz, dayIdx, lang)} ${dayDate(picked.time, tz)} · חזרה לעכשיו` : `${dayName(picked.time, tz, dayIdx, lang)} ${dayDate(picked.time, tz)} · Back to now`}
+                  </button>
+                )}
+                <div className="text-[96px] font-thin leading-none tracking-tight" dir="ltr" style={{ marginInlineStart: '0.3em' }}>{T(showingToday ? cur.temp : picked.max)}</div>
                 <div className="text-[19px] font-medium text-white/85">{info.label}</div>
-                {today && (
+                {shown && (
                   <div className="text-[16px] font-medium mt-0.5 flex items-center justify-center gap-3">
-                    <span>{he ? 'גבוהה' : 'High'} <span dir="ltr">{T(today.max)}</span></span>
+                    <span>{he ? 'גבוהה' : 'High'} <span dir="ltr">{T(shown.max)}</span></span>
                     <span className="text-white/50">·</span>
-                    <span>{he ? 'נמוכה' : 'Low'} <span dir="ltr">{T(today.min)}</span></span>
+                    <span>{he ? 'נמוכה' : 'Low'} <span dir="ltr">{T(shown.min)}</span></span>
                   </div>
                 )}
               </div>
@@ -251,7 +263,7 @@ export function WeatherSheet({ lang = 'he', onClose }) {
                     const p = localParts(h.time, tz);
                     return (
                       <div key={h.time} className="shrink-0 w-[48px] py-1 flex flex-col items-center">
-                        <span className="text-[13px] font-medium" dir="ltr">{i === 0 ? (he ? 'עכשיו' : 'Now') : formatClock(p.hour, 0, lang).replace(':00', '')}</span>
+                        <span className="text-[13px] font-medium" dir="ltr">{i === 0 && showingToday ? (he ? 'עכשיו' : 'Now') : formatClock(p.hour, 0, lang).replace(':00', '')}</span>
                         <span className="h-10 flex flex-col items-center justify-center">
                           <WeatherIcon kind={hi.icon} size={28} title={hi.label} />
                           {h.rain >= 20 && <span className={`text-[10px] font-bold -mt-0.5 ${rainText}`} dir="ltr">{h.rain}%</span>}
@@ -275,7 +287,13 @@ export function WeatherSheet({ lang = 'he', onClose }) {
                   const width = Math.max(6, ((d.max - d.min) / span) * 100);
                   const nowPos = i === 0 && cur ? Math.min(100, Math.max(0, ((cur.temp - allMin) / span) * 100)) : null;
                   return (
-                    <div key={d.time} className={`flex items-center gap-2.5 h-[50px] ${i < weather.daily.length - 1 ? `border-b ${divider}` : ''}`}>
+                    <button
+                      type="button"
+                      key={d.time}
+                      onClick={() => setDayIdx(i)}
+                      aria-pressed={dayIdx === i}
+                      className={`w-full flex items-center gap-2.5 h-[50px] text-start ${dayIdx === i ? 'bg-white/15 rounded-xl px-1.5 -mx-1.5' : ''} ${i < weather.daily.length - 1 ? `border-b ${divider}` : ''}`}
+                    >
                       <span className="w-[62px] min-w-0 leading-tight">
                         <span className="block text-[16px] font-medium truncate">{dayName(d.time, tz, i, lang)}</span>
                         {i > 1 && <span className="block text-[10.5px] text-white/60" dir="ltr">{dayDate(d.time, tz)}</span>}
@@ -295,20 +313,20 @@ export function WeatherSheet({ lang = 'he', onClose }) {
                         )}
                       </span>
                       <span className="w-9 text-[16px] font-medium text-center shrink-0" dir="ltr">{T(d.max)}</span>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
 
-              {today && today.sunrise && (
+              {shown && shown.sunrise && (
                 <div className="grid grid-cols-2 gap-3">
                   <div className={`${glass} rounded-[20px] p-3.5`}>
                     <div className="text-[12px] font-medium text-white/70 flex items-center gap-1.5"><Sunrise className="w-3.5 h-3.5" />{he ? 'זריחה' : 'Sunrise'}</div>
-                    <div className="text-[26px] font-light mt-1" dir="ltr">{hm(today.sunrise)}</div>
+                    <div className="text-[26px] font-light mt-1" dir="ltr">{hm(shown.sunrise)}</div>
                   </div>
                   <div className={`${glass} rounded-[20px] p-3.5`}>
                     <div className="text-[12px] font-medium text-white/70 flex items-center gap-1.5"><Sunset className="w-3.5 h-3.5" />{he ? 'שקיעה' : 'Sunset'}</div>
-                    <div className="text-[26px] font-light mt-1" dir="ltr">{hm(today.sunset)}</div>
+                    <div className="text-[26px] font-light mt-1" dir="ltr">{hm(shown.sunset)}</div>
                   </div>
                 </div>
               )}

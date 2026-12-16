@@ -1,7 +1,7 @@
 // Run: node --test src/utils/weatherFormat.test.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { describeWeatherCode, skyTheme, forecastSummary } from './weatherFormat.js';
+import { describeWeatherCode, skyTheme, forecastSummary, hoursForDay } from './weatherFormat.js';
 
 test('icons follow day and night', () => {
   assert.equal(describeWeatherCode(0, { isDay: true }).icon, 'sun');
@@ -36,3 +36,10 @@ test('dry summary looks at tomorrow', () => {
   const s = forecastSummary({ hours, daily: [{}, { code: 0, max: 19.4 }], lang: 'he' });
   assert.equal(s, 'השעות הקרובות יבשות. מחר בהיר, עד 19°.');
 });
+
+test('hoursForDay keeps only the hours of that day', () => {
+  const day = Date.UTC(2026, 11, 17) / 1000; // 17 Dec, midnight UTC
+  const hourly = [-1, 0, 5, 23, 24].map(h => ({ time: day + h * 3600 }));
+  assert.deepEqual(hoursForDay(hourly, day, 'UTC').map(h => (h.time - day) / 3600), [0, 5, 23]);
+});
+
