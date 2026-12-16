@@ -2875,6 +2875,7 @@ function AppRoutes() {
             {calendarView === 'weekly' && (
               <WeekStrip
                 lang={lang}
+                isRTL={isRTL}
                 dayNamesEn={dayNamesEn}
                 todayName={todayName}
                 getDayEvents={getSortedDayEvents}
@@ -2944,7 +2945,22 @@ function AppRoutes() {
 
             {/* Monthly & Yearly */}
             {calendarView === 'monthly' && (
-              <MonthlyCalendar schedule={schedule} lang={lang} />
+              <MonthlyCalendar
+                schedule={schedule}
+                lang={lang}
+                onDayClick={date => {
+                  // Open that date in the day view (dayOffset counts days from today).
+                  const now = new Date();
+                  const today0 = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+                  const picked = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+                  setDayOffset(Math.round((picked - today0) / 86400000));
+                  setCalendarView('day');
+                  try {
+                    const el = typeof document !== 'undefined' ? document.getElementById('home-schedule') : null;
+                    if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  } catch { /* ignore */ }
+                }}
+              />
             )}
           </div>
         </main>
