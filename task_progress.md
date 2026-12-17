@@ -117,6 +117,39 @@ round is one `git log`/`git show` away if it's ever needed.
 
 ## Latest run notes
 
+### Round 190 (2026-12-17): fast verify-only check, no drift since round 189
+
+Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
+(frontend): clean. `node --test` (backend): 321 tests, 305 pass, 16 fail —
+checked every `not ok` by exact test name: all 16 are the same documented
+`mongodb-memory-server` set as every round since 129 (credit concurrency x2,
+webhook idempotency x1, booking-link claim race x1, mutual session
+claim/cancel races x6, provider booking claim/cancel races x3, owner-refill/
+owner-match tests x3); the first run also showed `test/accountRoutes.test.js`
+failing whole-file — re-ran it standalone and got 4/4 pass, confirming the
+documented test-runner IPC flake from `AGENTS.md`, not a regression. `node
+--check` on all 9 in-scope backend files plus `server.js`/`aiService.js`:
+clean. Confirmed the 5 original scope items are still present in the code
+(`setInputText("")` in `frontend/src/App.jsx`; `multer` +
+`parseImageWithVision` + `/api/parse-image` in `backend/server.js`/
+`aiService.js`).
+
+Drift check: `git fetch origin master` — still `89321a4`, unchanged since
+round 189 (same head as #138, "Add request-history button to the home AI
+box"). `gh api -X GET .../pulls -f state=all -f per_page=100 --paginate`
+(explicit `-X GET`, since `-f` alone defaults `gh api` to POST and 422s) —
+no PR with `base.ref == wip/mutual-provider-booking`.
+
+Items 1-4 are unchanged and still open, still blocked on the same human
+decision from round 117/136/145/171 (rebase `wip/mutual-provider-booking`
+onto master, or close this branch out). No response since round 171's
+re-escalation (2026-12-12 13:05 UTC) — as of this run (2026-12-17 09:10 UTC)
+that's just under 5 days, still short of the ~5-day repeat-notification
+threshold (crosses 2026-12-17 13:05 UTC, about 4 hours after this run). No
+new drift, no new finding, no regression, so per round 189's plan: no push
+notification this round either. The next run, if it lands after 13:05 UTC
+today with still no reply, should re-escalate.
+
 ### Round 189 (2026-12-17): fast verify-only check, no drift since round 188
 
 Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
