@@ -117,6 +117,44 @@ round is one `git log`/`git show` away if it's ever needed.
 
 ## Latest run notes
 
+### Round 189 (2026-12-17): fast verify-only check, no drift since round 188
+
+Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
+(frontend): clean. `node --test` (backend): 321 tests, 305 pass, 16 fail —
+checked every `not ok` by exact test name: all 16 are the same documented
+`mongodb-memory-server` set as every round since 129 (credit concurrency x2,
+webhook idempotency x1, booking-link claim race x1, mutual session
+claim/cancel races x6, provider booking claim/cancel races x3, owner-refill/
+owner-match tests x3); no `accountRoutes.test.js` whole-file flake this run.
+`node --check` on all 9 in-scope backend files plus `server.js`/
+`aiService.js`: clean. Confirmed the 5 original scope items are still
+present in the code (`setInputText("")` in `frontend/src/App.jsx`; `multer`
++ `parseImageWithVision` + `/api/parse-image` in `backend/server.js`/
+`aiService.js`).
+
+Drift check: this session's clone was shallow and `git merge-base` against
+`origin/master` initially came back empty ("unrelated histories") until
+`git fetch --unshallow` was run — worth noting for future rounds hitting the
+same false alarm. After unshallowing: `git fetch origin master` moved by one
+commit since round 188, `0888b41` → `89321a4` (#138, "Add request-history
+button to the home AI box") — `frontend/src/App.jsx` only, +4 lines, no
+overlap with this branch's local edits, not schema-related. `gh api
+.../pulls -f state=all --paginate` (fixed-up jq from round 188's form, which
+needs `.[] |` since `--paginate` wraps pages in an array): still no PR with
+`base.ref == wip/mutual-provider-booking`.
+
+Items 1-4 are unchanged and still open, still blocked on the same human
+decision from round 117/136/145/171 (rebase `wip/mutual-provider-booking`
+onto master, or close this branch out). No response since round 171's
+re-escalation (2026-12-12 13:05 UTC) — as of this run (2026-12-17 ~05:08
+UTC) that's about 4 days 16 hours, still short of the ~5-day repeat-
+notification threshold (crosses ~2026-12-17 13:05 UTC, later today but after
+this run). This round's only drift (#138) is small and unrelated to the
+blocking decision, so per the same reasoning as rounds 172-188: no new
+finding, no regression, nothing that changes the standing escalation — no
+push notification sent this round. The next run, whenever it lands after
+13:05 UTC today, should re-escalate if still no reply.
+
 ### Round 188 (2026-12-16): fast verify-only check, no drift since round 187
 
 Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
