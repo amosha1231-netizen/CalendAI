@@ -35,7 +35,7 @@ export default function GuestBookingView(props) {
   );
 }
 
-function GuestBookingViewScreen({ bookingId, lang, t, onClose, isLoggedIn }) {
+function GuestBookingViewScreen({ bookingId, lang, t, onClose, isLoggedIn, onSignIn }) {
   const [booking, setBooking] = useState(null);
   const [slots, setSlots] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -449,7 +449,7 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose, isLoggedIn }) {
               </div>
             </div>
 
-            <AfterBookingCta lang={lang} isLoggedIn={!!isLoggedIn} onClose={onClose} />
+            <AfterBookingCta lang={lang} isLoggedIn={!!isLoggedIn} onClose={onClose} onSignIn={onSignIn} meeting={{ title: calTitle, date: booking.date, startMin: clockToMin(booking.startTime), durationMin: booking.duration, timeZone: calZone, meetLink }} />
           </div>
         </div>
       );
@@ -660,7 +660,7 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose, isLoggedIn }) {
               startMin={slot.hour * 60 + slot.minute} durationMin={booking.duration} timeZone={calZone}
               meetLink={groupResult.googleCalendar?.meetLink} uid={`${bookingId}`} />
           )}
-          <AfterBookingCta lang={lang} isLoggedIn={!!isLoggedIn} onClose={onClose} />
+          <AfterBookingCta lang={lang} isLoggedIn={!!isLoggedIn} onClose={onClose} onSignIn={onSignIn} meeting={booked && slot ? { title: calTitle, date: slot.date || booking.date, startMin: slot.hour * 60 + slot.minute, durationMin: booking.duration, timeZone: calZone, meetLink: groupResult.googleCalendar?.meetLink } : null} />
         </div>
       );
     }
@@ -779,7 +779,7 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose, isLoggedIn }) {
                   : `${host} gets ${declined.count === 1 ? 'the time you suggested' : `the ${declined.count} times you suggested`} and picks one. You'll get an invite once it's set.`)
               : (isRTL ? `${host} יראה שאף זמן לא התאים לך, ויוכל להציע זמנים חדשים.` : `${host} will see that none of the times suit you, and can suggest new ones.`)}
           </p>
-          <AfterBookingCta lang={lang} isLoggedIn={!!isLoggedIn} onClose={onClose} />
+          <AfterBookingCta lang={lang} isLoggedIn={!!isLoggedIn} onClose={onClose} onSignIn={onSignIn} />
         </div>
       </div>
     );
@@ -803,7 +803,7 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose, isLoggedIn }) {
               ? `${host} קיבל/ה את ${n} הזמנים ${hostPicksResult ? 'שסימנת' : 'שסומנו'} ויבחר/תבחר אחד מהם.${hostPicksResult && detectContact(guestContact).type === 'email' ? ' כשייקבע, תקבל/י הזמנה ליומן במייל.' : ''}`
               : `${host} got the ${n} times ${hostPicksResult ? 'you marked' : 'that were marked'} and will choose one.${hostPicksResult && detectContact(guestContact).type === 'email' ? ' Once it is set, a calendar invite will reach your email.' : ''}`}
           </p>
-          <AfterBookingCta lang={lang} isLoggedIn={!!isLoggedIn} onClose={onClose} />
+          <AfterBookingCta lang={lang} isLoggedIn={!!isLoggedIn} onClose={onClose} onSignIn={onSignIn} />
         </div>
       </div>
     );
@@ -857,7 +857,7 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose, isLoggedIn }) {
               : `${booking?.hostName || 'The host'} has been notified and has it in their calendar.${detectContact(guestContact).type === 'email' ? ' A calendar invite is on its way to your email.' : ''}`}
           </p>
 
-          <AfterBookingCta lang={lang} isLoggedIn={!!isLoggedIn} onClose={onClose} />
+          <AfterBookingCta lang={lang} isLoggedIn={!!isLoggedIn} onClose={onClose} onSignIn={onSignIn} meeting={pickedSlot ? { title: calTitle, date: pickedSlot.date || booking.date, startMin: pickedSlot.hour * 60 + pickedSlot.minute, durationMin: booking.duration, timeZone: calZone, meetLink } : null} />
         </div>
       </div>
     );

@@ -16,6 +16,7 @@ import SidebarDrawer from "./components/SidebarDrawer";
 import FirstRunGuide, { shouldAutoShowGuide, markGuideDone } from "./components/FirstRunGuide";
 import FriendGiftModal from "./components/FriendGiftModal";
 import { captureInviteFromUrl, redeemPendingInvite, claimPromoOnce, friendInviteMessage, usePromoActive } from "./utils/friendInvite";
+import { importPendingMeeting } from "./utils/pendingMeeting";
 import AdminInvitesPage from "./pages/AdminInvites";
 import TermsAcceptModal, { TermsCheckbox } from "./components/TermsAcceptModal";
 import { installOverlayScrollLock } from "./utils/overlayScrollLock";
@@ -948,6 +949,19 @@ function AppRoutes() {
       if (result) return showGift(result);
       // No personal link: a brand-new Google/Apple account may get the open promotion's month.
       return claimPromoOnce(String(friendUserId)).then(promo => showGift(promo));
+    }).catch(() => {});
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, friendUserId]);
+
+  // A meeting the guest confirmed before signing in (utils/pendingMeeting): add it to the calendar now.
+  useEffect(() => {
+    if (!isAuthenticated || !friendUserId) return undefined;
+    let cancelled = false;
+    importPendingMeeting().then(result => {
+      if (cancelled || !result || !result.ok) return;
+      fetchSchedule();
+      if (result.added) setSuccess(lang === 'he' ? 'הפגישה נוספה ליומן שלך, ונזכיר לך לפניה 📅' : 'The meeting was added to your calendar, and we will remind you before it 📅');
     }).catch(() => {});
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2009,7 +2023,7 @@ function AppRoutes() {
   if (rsvpToken) {
     return (
       <Suspense fallback={<LuxuryLoader />}>
-        <InviteRsvpView token={rsvpToken} lang={lang} onClose={() => {
+        <InviteRsvpView token={rsvpToken} lang={lang} isLoggedIn={Boolean(user)} onSignIn={() => handleLogin(lang)} onClose={() => {
           window.history.replaceState({}, document.title, window.location.pathname);
           setRsvpToken(null);
         }} />
@@ -2023,6 +2037,7 @@ function AppRoutes() {
         bookingId={guestBookingId}
         lang={lang}
         isLoggedIn={Boolean(user)}
+        onSignIn={() => handleLogin(lang)}
         t={t}
         onClose={() => {
           window.history.replaceState({}, document.title, window.location.pathname);
