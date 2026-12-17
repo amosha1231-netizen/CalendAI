@@ -23,6 +23,7 @@ const MutualBooking = require('../models/MutualBooking');
 const Invite = require('../models/Invite');
 const crypto = require('crypto');
 const { buildMyMeetings } = require('../services/myMeetings');
+const { convertMeetingTime } = require('../services/importMeeting');
 const { notifyUser } = require('../services/userNotify');
 const { createMeetingPings } = require('../services/meetingPings');
 const { isShabbatAt } = require('./reminderRoutes');
@@ -145,6 +146,63 @@ function sendError(res, err, fallback) {
   console.error(fallback, err);
   res.status(500).json({ error: fallback, code: 'server_error' });
 }
+
+// ──────────────────────────────────────────────
+// POST /api/invites/import
+// { title, date, startTime, endTime, timeZone, meetLink? }
+// A guest who confirmed a meeting puts it in their own CalendAI calendar, with
+// the same two pings the host gets. Nothing is written to their Google.
+// ──────────────────────────────────────────────
+router.post('/import', inviteLimiter, requireAuth, async (req, res) => {
+  try {
+    const b = req.body || {};
+    const title = typeof b.title === 'string' ? b.title.trim() : '';
+    if (!title || title.length > 200) throw badRequest('invalid_title', 'A meeting title is required.');
+    if (!isValidIsoDate(b.date)) throw badRequest('invalid_date', 'A valid date (YYYY-MM-DD) is required.');
+    const sMin = parseClock24(b.startTime);
+    const eMin = parseClock24(b.endTime);
+    if (sMin === null || eMin === null || eMin <= sMin) throw badRequest('invalid_time', 'startTime and endTime must be HH:MM.');
+    const fromZone = typeof b.timeZone === 'string' && /^[A-Za-z_]+\/[A-Za-z_+\-0-9\/]+$/.test(b.timeZone) ? b.timeZone : 'Asia/Jerusalem';
+    const toZone = getRequestTimeZone(req);
+    let moved;
+    try {
+      moved = convertMeetingTime({ date: b.date, startTime: b.startTime, endTime: b.endTime, fromZone, toZone });
+    } catch (e) {
+      throw badRequest('invalid_time_zone', 'Unknown time zone.');
+    }
+    if (moved.date < todayIsoInTimeZone(toZone)) throw badRequest('date_in_past', 'The date is in the past.');
+
+    const user = await User.findById(req.userId).select('schedule locationId');
+    if (!user) throw Object.assign(new Error('User not found.'), { status: 404, code: 'user_not_found' });
+    const dayName = DAY_NAMES[new Date(`${moved.date}T12:00:00Z`).getUTCDay()];
+    const startTime = formatTime12(moved.startMin);
+    const already = ((user.schedule && user.schedule[dayName]) || []).some(ev => ev
+      && String(ev.targetDate || '').slice(0, 10) === moved.date && ev.startTime === startTime && ev.title === title);
+    if (already) return res.json({ ok: true, added: false, already: true });
+
+    const meetLink = typeof b.meetLink === 'string' && /^https:\/\//.test(b.meetLink) ? b.meetLink.slice(0, 300) : undefined;
+    const localEvent = {
+      title,
+      day: dayName,
+      startTime,
+      endTime: formatTime12(moved.endMin),
+      recurrence: 'once',
+      location: user.locationId || DEFAULT_LOCATION_ID,
+      targetDate: moved.date,
+      ...(meetLink ? { meetLink } : {})
+    };
+    const push = { [`schedule.${dayName}`]: localEvent };
+    if (moved.date === todayIsoInTimeZone(toZone)) push['schedule.Today'] = localEvent;
+    await User.updateOne({ _id: user._id }, { $push: push, $inc: { scheduleRevision: 1 } });
+    const pings = await createMeetingPings({
+      Reminder, userId: user._id, title, date: moved.date, startMin: moved.startMin,
+      timeZone: toZone, isBlocked: instant => isShabbatAt(instant, toZone), hasMeet: !!meetLink
+    });
+    res.json({ ok: true, added: true, pings });
+  } catch (err) {
+    sendError(res, err, 'Could not add the meeting.');
+  }
+});
 
 // ──────────────────────────────────────────────
 // GET /api/invites/mine

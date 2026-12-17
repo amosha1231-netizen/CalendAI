@@ -103,8 +103,8 @@ export default function OpenMeetings({ lang, apiBase, authHeaders, formatPicked,
         calUrl = ev ? googleCalendarUrl(ev) : '';
       } catch { calUrl = ''; }
       const detailsMsg = L(
-        `היי! 👋 נקבעה הפגישה "${item.subject}" (${item.duration} דק׳)\n📅 ${label(time)}${meetLink ? `\n🎥 קישור Google Meet: ${meetLink}` : ''}${calUrl ? `\n➕ להוספה ליומן: ${calUrl}` : ''}\nנתראה!`,
-        `Hi! 👋 "${item.subject}" is set (${item.duration} min)\n📅 ${label(time)}${meetLink ? `\n🎥 Google Meet: ${meetLink}` : ''}${calUrl ? `\n➕ Add to calendar: ${calUrl}` : ''}\nSee you there!`
+        `היי! 👋 נקבעה הפגישה "${item.subject}" (${item.duration} דק׳)\n📅 ${label(time)}${meetLink ? `\n🎥 קישור Google Meet: ${meetLink}` : ''}${calUrl ? `\n➕ להוספה ליומן: ${calUrl}` : ''}\nנתראה! (נקבע ב-CalendAI)`,
+        `Hi! 👋 "${item.subject}" is set (${item.duration} min)\n📅 ${label(time)}${meetLink ? `\n🎥 Google Meet: ${meetLink}` : ''}${calUrl ? `\n➕ Add to calendar: ${calUrl}` : ''}\nSee you there! (set with CalendAI)`
       );
       setBooked({
         text: L(`נקבע: ${item.subject}${who ? ` עם ${who}` : ''}, ${label(time)}`, `Booked: ${item.subject}${who ? ` with ${who}` : ''}, ${label(time)}`),

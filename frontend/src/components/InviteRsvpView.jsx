@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { Loader2, Check, X, HelpCircle, Calendar, Clock, AlertCircle } from "lucide-react";
 import MeetLinkCard from "./MeetLinkCard";
 import AddToCalendar from "./AddToCalendar";
+import AfterBookingCta from "./AfterBookingCta";
 import safeStorage from "../utils/safeStorage";
 
 const API_BASE = import.meta.env.VITE_API_URL || "";
@@ -17,7 +18,7 @@ const toMin = (hhmm) => {
  * answers (coming / not coming / maybe) that the host sees in "my meetings".
  * No account needed.
  */
-export default function InviteRsvpView({ token, lang, onClose }) {
+export default function InviteRsvpView({ token, lang, onClose, isLoggedIn, onSignIn }) {
   const he = lang !== 'en';
   const L = (h, e) => (he ? h : e);
   const [invite, setInvite] = useState(null);
@@ -106,6 +107,10 @@ export default function InviteRsvpView({ token, lang, onClose }) {
             <AddToCalendar lang={lang} className="mb-4" title={invite.title} date={invite.date} startMin={startMin}
               durationMin={Math.max(endMin - startMin, 15)} timeZone={invite.timeZone} meetLink={invite.meetLink} uid={token} />
           )}
+          {answer !== 'no' && startMin !== null && endMin !== null && (
+            <AfterBookingCta lang={lang} isLoggedIn={!!isLoggedIn} onClose={onClose} onSignIn={onSignIn}
+              meeting={{ title: invite.title, date: invite.date, startMin, durationMin: Math.max(endMin - startMin, 15), timeZone: invite.timeZone, meetLink: invite.meetLink }} />
+          )}
           <button type="button" onClick={() => setAnswer(null)} className="text-xs text-blue-600 font-semibold">{L('לשנות תשובה', 'Change my answer')}</button>
         </div>
       ) : (
@@ -127,7 +132,7 @@ export default function InviteRsvpView({ token, lang, onClose }) {
           </div>
         </>
       )}
-      {onClose && <button type="button" onClick={onClose} className="mt-5 text-xs text-slate-400">{L('סגור', 'Close')}</button>}
+      {onClose && !answer && <button type="button" onClick={onClose} className="mt-5 text-xs text-slate-400">{L('סגור', 'Close')}</button>}
     </>
   );
 }
