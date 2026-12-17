@@ -29,6 +29,11 @@ export async function getHebrewDateString(date) {
     await initHebcal();
     if (HDate) {
       const hd = new HDate(date);
+      // Hebrew letters for the year (e.g. התשפ"ז) instead of 5787
+      if (hd.renderGematriya) {
+        // "כ״ה טֵבֵת תשפ״ז" -> "כ״ה טֵבֵת התשפ״ז" (year with the ה prefix)
+        return hd.renderGematriya().replace(/(\s)(ת[א-ת״׳"']*)$/, '$1ה$2');
+      }
       return hd.render('he');
     }
   } catch (e) {
@@ -82,8 +87,8 @@ export async function getHolidayName(date) {
  * Get today's Hebrew info
  * @returns {Promise<{ hebDate: string, holidays: Array, holidayName: string|null }>}
  */
-export async function getTodayHebrewInfo() {
-  const now = new Date();
+export async function getTodayHebrewInfo(date) {
+  const now = date instanceof Date && !isNaN(date) ? date : new Date();
   const [hebDate, holidays] = await Promise.all([
     getHebrewDateString(now),
     getHolidays(now)
