@@ -1,61 +1,62 @@
 // Run: node --test src/utils/timelineLayout.test.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { layoutDay, eventSpan, formatDuration } from './timelineLayout.js';
+import { layoutBlocks, eventSpan, formatDuration } from './timelineLayout.js';
 
 const toMin = s => { const m = /^(\d{1,2}):(\d{2})$/.exec(s || ''); return m ? +m[1] * 60 + +m[2] : -1; };
-const hours = Array.from({ length: 24 }, (_, i) => i);
 const ev = (title, startTime, endTime) => ({ title, startTime, endTime });
-const layout = (events, expanded = [], reminders = []) => layoutDay({
-  events, reminders, hours, timeToMinutes: toMin, keyOf: e => e.title,
-  reminderHour: r => r.hour, expandedKeys: new Set(expanded),
+const layout = (events, reminders = []) => layoutBlocks({
+  events, reminders, timeToMinutes: toMin, reminderMinutes: r => toMin(r.time), hourHeight: 60, minHeight: 30,
 });
-const titlesAt = (rows, hour) => rows.find(r => r.hour === hour)?.items.map(i => i.event.title);
+const byTitle = (blocks, title) => blocks.find(b => b.event?.title === title);
 
-test('a 7-hour night is one card, and the hours inside it are folded', () => {
-  const rows = layout([ev('sleep', '00:00', '07:00'), ev('meet', '09:00', '10:00')]);
-  assert.deepEqual(titlesAt(rows, 0), ['sleep']);
-  for (let h = 1; h <= 6; h++) assert.equal(rows.find(r => r.hour === h), undefined);
-  assert.deepEqual(titlesAt(rows, 7), []);
-  assert.deepEqual(titlesAt(rows, 9), ['meet']);
-  const all = rows.flatMap(r => r.items.map(i => i.event.title));
-  assert.deepEqual(all, ['sleep', 'meet']);
-});
-
-test('an event inside a folded long event is nested in it', () => {
-  const rows = layout([ev('work', '10:00', '14:00'), ev('haircut', '11:00', '11:30')], [], [{ hour: 12, id: 'r' }]);
-  const work = rows.find(r => r.hour === 10).items[0];
-  assert.equal(work.isLong, true);
-  assert.deepEqual(work.children.map(c => c.event.title), ['haircut']);
-  assert.deepEqual(work.childReminders.map(r => r.id), ['r']);
-  assert.deepEqual(titlesAt(rows, 14), []);
+test('a long event is one block as tall as its real length', () => {
+  const blocks = layout([ev('english', '10:30', '15:00')]);
+  assert.equal(blocks.length, 1);
+  const b = blocks[0];
+  assert.equal(b.top, 630);
+  assert.equal(b.height, 270);
+  assert.equal(b.isLong, true);
+  assert.deepEqual([b.col, b.cols], [0, 1]);
 });
 
-test('unfolded, the hours come back and nested events go to their own rows', () => {
-  const rows = layout([ev('work', '10:00', '14:00'), ev('haircut', '11:00', '11:30')], ['work']);
-  assert.deepEqual(titlesAt(rows, 10), ['work']);
-  assert.deepEqual(titlesAt(rows, 11), ['haircut']);
-  assert.equal(rows.length, 24);
+test('a short event gets the minimum height and is not long', () => {
+  const b = layout([ev('call', '09:00', '09:15')])[0];
+  assert.equal(b.height, 30);
+  assert.equal(b.isLong, false);
 });
 
-test('a short event that crosses an hour is drawn once, not in every hour', () => {
-  const rows = layout([ev('call', '10:30', '11:30')]);
-  assert.deepEqual(titlesAt(rows, 10), ['call']);
-  assert.deepEqual(titlesAt(rows, 11), []);
-  assert.equal(rows.length, 24);
+test('overlapping events sit side by side; later ones go back to full width', () => {
+  const blocks = layout([ev('work', '10:00', '14:00'), ev('haircut', '11:00', '11:30'), ev('dinner', '19:00', '20:00')]);
+  assert.deepEqual([byTitle(blocks, 'work').col, byTitle(blocks, 'work').cols], [0, 2]);
+  assert.deepEqual([byTitle(blocks, 'haircut').col, byTitle(blocks, 'haircut').cols], [1, 2]);
+  assert.deepEqual([byTitle(blocks, 'dinner').col, byTitle(blocks, 'dinner').cols], [0, 1]);
 });
 
-test('an event ending at :30 still hides only the hours it covers', () => {
-  const rows = layout([ev('trip', '08:00', '10:30')]);
-  assert.equal(rows.find(r => r.hour === 9), undefined);
-  assert.equal(rows.find(r => r.hour === 10), undefined);
-  assert.ok(rows.find(r => r.hour === 11));
+test('back-to-back events do not overlap', () => {
+  const blocks = layout([ev('a', '09:00', '10:00'), ev('b', '10:00', '11:00')]);
+  assert.ok(blocks.every(b => b.cols === 1 && b.col === 0));
 });
 
-test('a night past midnight folds to the end of the day with its real duration', () => {
-  assert.deepEqual(eventSpan(ev('sleep', '23:00', '07:00'), toMin), { start: 1380, end: 1440, duration: 480 });
-  const rows = layout([ev('nap', '22:00', '06:00')]);
-  assert.equal(rows.find(r => r.hour === 23), undefined);
-  assert.equal(formatDuration(480, 'he'), '8 שעות');
-  assert.equal(formatDuration(90, 'en'), '1.5h');
+test('a reminder takes its place in the columns', () => {
+  const blocks = layout([ev('work', '10:00', '14:00')], [{ id: 'r', time: '12:00' }]);
+  const r = blocks.find(b => b.kind === 'reminder');
+  assert.equal(r.top, 720);
+  assert.deepEqual([r.col, r.cols], [1, 2]);
+});
+
+test('a night past midnight runs to the end of the day with its real duration', () => {
+  const b = layout([ev('sleep', '23:00', '07:00')])[0];
+  assert.equal(b.top, 1380);
+  assert.equal(b.height, 60);
+  assert.equal(b.span.duration, 480);
+  assert.equal(b.isLong, true);
+});
+
+test('eventSpan and formatDuration', () => {
+  assert.deepEqual(eventSpan(ev('x', '10:30', '15:00'), toMin), { start: 630, end: 900, duration: 270 });
+  assert.equal(eventSpan(ev('x', '', '15:00'), toMin), null);
+  assert.equal(formatDuration(270, 'he'), '4.5 שעות');
+  assert.equal(formatDuration(60, 'he'), 'שעה');
+  assert.equal(formatDuration(270, 'en'), '4.5h');
 });

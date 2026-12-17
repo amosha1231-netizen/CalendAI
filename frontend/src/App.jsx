@@ -15,7 +15,7 @@ import ErrorBoundary from "./components/ErrorBoundary";
 import SidebarDrawer from "./components/SidebarDrawer";
 import FirstRunGuide, { shouldAutoShowGuide, markGuideDone } from "./components/FirstRunGuide";
 import FriendGiftModal from "./components/FriendGiftModal";
-import { captureInviteFromUrl, redeemPendingInvite, claimPromoOnce, friendInviteMessage } from "./utils/friendInvite";
+import { captureInviteFromUrl, redeemPendingInvite, claimPromoOnce, friendInviteMessage, usePromoActive } from "./utils/friendInvite";
 import AdminInvitesPage from "./pages/AdminInvites";
 import TermsAcceptModal, { TermsCheckbox } from "./components/TermsAcceptModal";
 import { installOverlayScrollLock } from "./utils/overlayScrollLock";
@@ -933,6 +933,7 @@ function AppRoutes() {
 
   // ── Friend invite (?invite=CODE): once signed in, redeem the free Pro month ──
   const [friendGift, setFriendGift] = useState(null);
+  const promoActive = usePromoActive();
   const friendUserId = user?._id || user?.id || '';
   useEffect(() => {
     if (!isAuthenticated || !friendUserId) return undefined;
@@ -2692,6 +2693,10 @@ function AppRoutes() {
                 <RotateCcw className="w-4 h-4 shrink-0" />
                 <span className="hidden sm:inline">{t.undo}</span>
               </button>
+              <button onClick={() => setShowHistoryModal(true)} aria-label={lang === 'he' ? 'היסטוריית בקשות' : 'Request history'} title={lang === 'he' ? 'היסטוריית בקשות' : 'Request history'} className="flex items-center justify-center gap-1 text-slate-500 hover:text-slate-700 w-11 h-11 sm:w-auto sm:h-auto sm:px-3 sm:py-2.5 rounded-full hover:bg-slate-100 transition text-sm">
+                <Clock className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline">{lang === 'he' ? 'היסטוריה' : 'History'}</span>
+              </button>
               {/* Advanced Toggle */}
               <button
                 onClick={() => setShowAdvanced(!showAdvanced)}
@@ -2898,6 +2903,7 @@ function AppRoutes() {
             {calendarView === 'weekly' && (
               <WeekStrip
                 lang={lang}
+                isRTL={isRTL}
                 dayNamesEn={dayNamesEn}
                 todayName={todayName}
                 getDayEvents={getSortedDayEvents}
@@ -2967,7 +2973,22 @@ function AppRoutes() {
 
             {/* Monthly & Yearly */}
             {calendarView === 'monthly' && (
-              <MonthlyCalendar schedule={schedule} lang={lang} />
+              <MonthlyCalendar
+                schedule={schedule}
+                lang={lang}
+                onDayClick={date => {
+                  // Open that date in the day view (dayOffset counts days from today).
+                  const now = new Date();
+                  const today0 = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+                  const picked = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+                  setDayOffset(Math.round((picked - today0) / 86400000));
+                  setCalendarView('day');
+                  try {
+                    const el = typeof document !== 'undefined' ? document.getElementById('home-schedule') : null;
+                    if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  } catch { /* ignore */ }
+                }}
+              />
             )}
           </div>
         </main>
@@ -3417,6 +3438,9 @@ function AppRoutes() {
             </div>
             <h3 className="text-lg font-bold text-slate-800 mb-2">{t.guestLimitTitle}</h3>
             <p className="text-sm text-slate-500 mb-6">{t.guestLimitDesc}</p>
+            {promoActive && (
+              <p className="-mt-3 mb-5 text-sm font-semibold text-violet-700">{lang === 'he' ? 'ומי שנרשם עכשיו עם Google או Apple מקבל חודש Pro מתנה 🎁' : 'Sign up now with Google or Apple and get a free Pro month 🎁'}</p>
+            )}
             <button onClick={() => handleLogin(lang)} className="w-full px-4 py-3 bg-blue-600 text-white rounded-xl font-medium hover:bg-blue-700 transition shadow-lg flex items-center justify-center gap-2"><LogIn className="w-4 h-4" /> {t.loginWithGoogle}</button>
             <button onClick={() => { setShowGuestLimitModal(false); setShowEmailAuth(true); setAuthMode('login'); }}
               className="w-full mt-2 px-4 py-3 bg-white border border-slate-300 text-slate-700 rounded-xl font-medium hover:bg-slate-50 transition shadow-sm flex items-center justify-center gap-2"><Mail className="w-4 h-4" /> {lang === 'he' ? 'התחבר עם אימייל' : 'Login with Email'}</button>

@@ -150,8 +150,15 @@ router.get('/check/:code', limiter, async (req, res) => {
 // Is the open promotion on? Public, for the landing-page banner.
 router.get('/promo', async (req, res) => {
   res.set('Cache-Control', 'no-store');
-  const settings = friendInvites.promoSettings();
-  res.json({ active: settings.active, freeDays: friendInvites.FREE_DAYS });
+  try {
+    const settings = friendInvites.promoSettings();
+    let active = settings.active;
+    // Stop advertising it once the total cap is used up.
+    if (active) active = (await User.countDocuments({ friendPromo: true })) < settings.maxTotal;
+    res.json({ active, freeDays: friendInvites.FREE_DAYS });
+  } catch (err) {
+    res.json({ active: false, freeDays: friendInvites.FREE_DAYS });
+  }
 });
 
 // A brand-new Google/Apple account claims the open promotion's free month.

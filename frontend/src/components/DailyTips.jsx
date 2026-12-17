@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { X, MapPin, Loader2, Lightbulb, ChevronDown, ChevronUp, Sunrise, Sunset } from 'lucide-react';
+import { X, MapPin, Loader2, Lightbulb, ChevronDown, ChevronUp, Sunrise, Sunset, CalendarDays } from 'lucide-react';
+import WeatherIcon from './WeatherIcon';
 import safeStorage from '../utils/safeStorage';
 import {
-  getWeather, describeWeatherCode, formatTemp, placeLabel, localParts, isWetCode,
+  getWeather, describeWeatherCode, skyTheme, forecastSummary, formatTemp, placeLabel, localParts, isWetCode,
   getDailyTipsPrefs, DAILY_TIPS_PREFS_EVENT, locationAlreadyAllowed, detectPreciseLocation
 } from '../utils/weather';
 import { buildDailyTips } from '../utils/dailyTips';
@@ -102,7 +103,7 @@ export function WeatherChip({ lang = 'he', onOpen }) {
       title={label}
       className="flex items-center gap-1 h-[42px] px-2.5 rounded-[14px] bg-white shadow-[0_4px_14px_-8px_rgba(40,30,120,0.3)] text-[#2A2D45] font-bold text-[14px] shrink-0"
     >
-      <span className="text-[18px] leading-none" aria-hidden="true">{info.emoji}</span>
+      <WeatherIcon kind={info.icon} size={24} tone="light" />
       <span dir="ltr">{formatTemp(c.temp, lang, tz)}</span>
     </button>
   );
@@ -119,10 +120,42 @@ function dayDate(unixSec, tz) {
 
 function dayName(unixSec, tz, i, lang) {
   if (i === 0) return lang === 'he' ? 'היום' : 'Today';
-  if (i === 1) return lang === 'he' ? 'מחר' : 'Tomorrow';
+  if (i === 1 && lang === 'he') return 'מחר';
   try {
-    return new Date(unixSec * 1000 + 12 * 3600 * 1000).toLocaleDateString(lang === 'he' ? 'he-IL' : 'en-US', { weekday: 'long', timeZone: tz });
+    const name = new Date(unixSec * 1000 + 12 * 3600 * 1000).toLocaleDateString(lang === 'he' ? 'he-IL' : 'en-US', { weekday: lang === 'he' ? 'long' : 'short', timeZone: tz });
+    return lang === 'he' ? name.replace(/^יום\s+/, '') : name;
   } catch (e) { return ''; }
+}
+
+const SKY = {
+  day: { bg: 'linear-gradient(180deg,#3E86D8 0%,#6FA6E6 50%,#A9C6EE 100%)', glow: 'sun' },
+  dayCloudy: { bg: 'linear-gradient(180deg,#5E87B8 0%,#8AA8CC 55%,#B7C8DD 100%)', glow: 'sun' },
+  dawn: { bg: 'linear-gradient(180deg,#4B5BA8 0%,#B48AC4 55%,#F6B99A 100%)', glow: 'sun' },
+  dusk: { bg: 'linear-gradient(180deg,#2E3278 0%,#8E5BA6 55%,#F08E7E 100%)', glow: 'aurora' },
+  night: { bg: 'linear-gradient(180deg,#0B1030 0%,#1B1F4A 55%,#2B2460 100%)', glow: 'aurora', stars: true },
+  nightCloudy: { bg: 'linear-gradient(180deg,#1A1E36 0%,#2C3150 55%,#3A3962 100%)', glow: 'aurora', stars: true, fewStars: true },
+  rain: { bg: 'linear-gradient(180deg,#4A5A78 0%,#6B7B96 55%,#8D9BB2 100%)' },
+  rainNight: { bg: 'linear-gradient(180deg,#151A2E 0%,#262D47 60%,#353B5C 100%)', glow: 'aurora' },
+  storm: { bg: 'linear-gradient(180deg,#1E2033 0%,#363851 55%,#4C4A6A 100%)', glow: 'aurora' },
+  fog: { bg: 'linear-gradient(180deg,#7D8597 0%,#A1A8B6 55%,#C3C8D2 100%)' },
+  snow: { bg: 'linear-gradient(180deg,#7E96B8 0%,#A9BCD6 55%,#D4DFEC 100%)' }
+};
+
+// Stars at fixed spots (no randomness between renders).
+const STARS = Array.from({ length: 48 }, (_, i) => {
+  const a = ((i * 9301 + 49297) % 233280) / 233280;
+  const b = ((i * 7919 + 1237) % 104729) / 104729;
+  return { left: `${(a * 100).toFixed(1)}%`, top: `${(b * 42).toFixed(1)}%`, size: a > 0.85 ? 2.5 : 1.5, op: 0.3 + b * 0.5 };
+});
+
+// Our own temperature colour scale for the range bars.
+function tempColor(c) {
+  if (c <= 0) return '#9FB8FF';
+  if (c <= 8) return '#5BC8E8';
+  if (c <= 14) return '#7FE0C2';
+  if (c <= 20) return '#FFD166';
+  if (c <= 27) return '#FFA24C';
+  return '#FF6B6B';
 }
 
 export function WeatherSheet({ lang = 'he', onClose }) {
@@ -155,118 +188,149 @@ export function WeatherSheet({ lang = 'he', onClose }) {
   const allMin = weather ? Math.min(...weather.daily.map(d => d.min)) : 0;
   const allMax = weather ? Math.max(...weather.daily.map(d => d.max)) : 1;
   const span = Math.max(1, allMax - allMin);
+  let summary = '';
+  try { summary = weather ? forecastSummary({ hours, daily: weather.daily, lang, clock: hm, temp: T }) : ''; } catch (e) {}
+  const theme = cur
+    ? skyTheme({ code: cur.code, isDay: cur.isDay, nowSec: Date.now() / 1000, sunrise: today?.sunrise, sunset: today?.sunset })
+    : 'night';
+  const sky = SKY[theme] || SKY.night;
+  const glass = 'bg-white/[0.12] backdrop-blur-md';
+  const divider = 'border-white/15';
+  const lightSky = ['day', 'dayCloudy', 'dawn', 'fog', 'snow', 'rain'].includes(theme);
+  const rainText = lightSky ? 'text-white' : 'text-[#A8DEFF]';
 
   return toBody(
     <div style={{ zIndex: 10040 }} className="fixed inset-0 flex items-end sm:items-center justify-center" dir={he ? 'rtl' : 'ltr'}>
-      <div className="absolute inset-0 bg-slate-900/40" onClick={onClose} />
-      <div className="relative w-full sm:max-w-md bg-[#F6F5FB] rounded-t-[28px] sm:rounded-[28px] shadow-2xl max-h-[calc(100%-16px)] overflow-y-auto">
-        <div className="sticky top-0 z-10 bg-[#F6F5FB] px-5 pt-5 pb-3 flex items-center justify-between">
-          <div className="min-w-0">
-            <h2 className="text-xl font-extrabold text-[#0E1020]">{he ? 'מזג האוויר' : 'Weather'}</h2>
-            {weather && (
-              <div className="text-xs text-[#6E7189] flex items-center gap-1 mt-0.5">
-                <MapPin className="w-3 h-3" />
-                {placeLabel(weather.location, lang)}
-                {weather.location?.source === 'gps'
-                  ? (weather.location?.city ? (he ? ' · המיקום שלך' : ' · your location') : '')
-                  : (he ? ' (לפי אזור הזמן, לא המיקום שלך)' : ' (by time zone, not your location)')}
-              </div>
-            )}
-          </div>
-          <button onClick={onClose} aria-label={he ? 'סגירה' : 'Close'} className="w-10 h-10 rounded-full bg-white flex items-center justify-center text-slate-600 shadow-sm"><X className="w-5 h-5" /></button>
+      <div className="absolute inset-0 bg-slate-900/50" onClick={onClose} />
+      <div
+        className="relative w-full sm:max-w-md rounded-t-[28px] sm:rounded-[28px] shadow-2xl h-[calc(100%-12px)] sm:h-auto sm:max-h-[calc(100%-32px)] overflow-hidden text-white"
+        style={{ background: sky.bg, transition: 'background 600ms ease' }}
+      >
+        {/* Sky decoration */}
+        <div aria-hidden="true" className="absolute inset-0 pointer-events-none overflow-hidden">
+          {sky.stars && STARS.filter((_, i) => !sky.fewStars || i % 3 === 0).map((st, i) => (
+            <span key={i} className="absolute rounded-full bg-white" style={{ left: st.left, top: st.top, width: st.size, height: st.size, opacity: st.op }} />
+          ))}
+          {sky.glow === 'sun' && <div className="absolute w-72 h-72 -top-24 rounded-full" style={{ insetInlineEnd: '-5rem', background: 'radial-gradient(closest-side, rgba(255,236,170,.7), transparent)' }} />}
+          {sky.glow === 'aurora' && <div className="absolute w-[130%] h-72 -bottom-36 -left-[15%] rounded-full" style={{ background: 'radial-gradient(closest-side, rgba(124,92,255,.42), transparent)' }} />}
         </div>
 
-        <div className="px-5 space-y-4" style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 24px)' }}>
+        <div className="relative h-full overflow-y-auto" style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 24px)' }}>
+          <div className="sticky top-0 z-10 flex justify-end px-4 pt-4">
+            <button onClick={onClose} aria-label={he ? 'סגירה' : 'Close'} className={`w-9 h-9 rounded-full ${glass} flex items-center justify-center text-white`}><X className="w-5 h-5" /></button>
+          </div>
+
           {!weather ? (
-            <div className="py-10 text-center text-sm text-slate-500"><Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-slate-300" />{he ? 'טוען תחזית...' : 'Loading forecast...'}</div>
+            <div className="py-24 text-center text-sm text-white/80"><Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-white/60" />{he ? 'טוען תחזית...' : 'Loading forecast...'}</div>
           ) : (
-            <>
-              {/* Now */}
-              <div className="relative overflow-hidden rounded-[26px] bg-night text-white p-5">
-                <div aria-hidden="true" className="aurora-blob w-52 h-52 bg-[#7C5CFF] opacity-70 -top-20 -left-16" style={{ filter: 'blur(40px)' }} />
-                <div aria-hidden="true" className="aurora-blob w-40 h-40 bg-[#FF6FA8] opacity-40 -bottom-24 left-24" style={{ filter: 'blur(40px)' }} />
-                <div className="relative flex items-center gap-4">
-                  <span className="text-[56px] leading-none" aria-hidden="true">{info.emoji}</span>
-                  <div className="min-w-0">
-                    <div className="text-[44px] font-extrabold leading-none" dir="ltr">{T(cur.temp)}</div>
-                    <div className="text-sm text-white/80 mt-1">{info.label}</div>
+            <div className="px-4 space-y-3">
+              {/* Now: big and light */}
+              <div className="text-center -mt-4 pb-6">
+                <div className="text-[12px] font-medium text-white/80 flex items-center justify-center gap-1">
+                  <MapPin className="w-3 h-3" />
+                  {weather.location?.source === 'gps' ? (he ? 'המיקום שלי' : 'My location') : (he ? 'לפי אזור הזמן' : 'By time zone')}
+                </div>
+                <div className="text-[30px] font-normal leading-tight">{placeLabel(weather.location, lang)}</div>
+                <div className="text-[96px] font-thin leading-none tracking-tight" dir="ltr" style={{ marginInlineStart: '0.3em' }}>{T(cur.temp)}</div>
+                <div className="text-[19px] font-medium text-white/85">{info.label}</div>
+                {today && (
+                  <div className="text-[16px] font-medium mt-0.5 flex items-center justify-center gap-3">
+                    <span>{he ? 'גבוהה' : 'High'} <span dir="ltr">{T(today.max)}</span></span>
+                    <span className="text-white/50">·</span>
+                    <span>{he ? 'נמוכה' : 'Low'} <span dir="ltr">{T(today.min)}</span></span>
                   </div>
-                </div>
-                <div className="relative mt-4 flex flex-wrap gap-x-4 gap-y-1 text-[12.5px] text-white/75">
-                  <span>{he ? 'מרגיש כמו' : 'Feels like'} <b dir="ltr">{T(cur.feels)}</b></span>
-                  {today && <span>{he ? 'היום' : 'Today'} <b dir="ltr">{T(today.min)} – {T(today.max)}</b></span>}
-                  {today && <span>☔ <b dir="ltr">{today.rain}%</b></span>}
-                </div>
+                )}
               </div>
 
-              {/* Next 24 hours */}
-              <div className="bg-white rounded-[22px] shadow-soft p-3">
-                <div className="text-xs font-bold text-[#A3A6BB] px-1 mb-2">{he ? '24 השעות הקרובות' : 'Next 24 hours'}</div>
-                <div className="flex gap-1 overflow-x-auto pb-1" style={{ scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch' }}>
+              {/* Summary + next 24 hours */}
+              <div className={`${glass} rounded-[20px] px-3.5 pt-3 pb-2.5`}>
+                {summary && <p className={`text-[14px] leading-snug pb-2.5 mb-2 border-b ${divider}`}>{summary}</p>}
+                <div className="flex gap-1 overflow-x-auto" style={{ scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch' }}>
                   {hours.map((h, i) => {
                     const hi = describeWeatherCode(h.code, { isDay: h.isDay, lang });
                     const p = localParts(h.time, tz);
                     return (
-                      <div key={h.time} className={`shrink-0 w-[52px] rounded-2xl py-2 flex flex-col items-center gap-1 ${i === 0 ? 'bg-brand-soft' : ''}`}>
-                        <span className="text-[11px] font-semibold text-[#6E7189]" dir="ltr">{i === 0 ? (he ? 'עכשיו' : 'Now') : formatClock(p.hour, 0, lang).replace(':00', '')}</span>
-                        <span className="text-[20px] leading-none" aria-hidden="true">{hi.emoji}</span>
-                        <span className="text-[13px] font-bold text-[#0E1020]" dir="ltr">{T(h.temp)}</span>
-                        <span className={`text-[10.5px] font-semibold ${h.rain >= 20 ? 'text-sky-600' : 'text-transparent'}`} dir="ltr">{h.rain}%</span>
+                      <div key={h.time} className="shrink-0 w-[48px] py-1 flex flex-col items-center">
+                        <span className="text-[13px] font-medium" dir="ltr">{i === 0 ? (he ? 'עכשיו' : 'Now') : formatClock(p.hour, 0, lang).replace(':00', '')}</span>
+                        <span className="h-10 flex flex-col items-center justify-center">
+                          <WeatherIcon kind={hi.icon} size={28} title={hi.label} />
+                          {h.rain >= 20 && <span className={`text-[10px] font-bold -mt-0.5 ${rainText}`} dir="ltr">{h.rain}%</span>}
+                        </span>
+                        <span className="text-[16px] font-medium" dir="ltr">{T(h.temp)}</span>
                       </div>
                     );
                   })}
                 </div>
               </div>
 
-              {/* Seven days */}
-              <div className="bg-white rounded-[22px] shadow-soft divide-y divide-[#F0EEF6]">
+              {/* Next days */}
+              <div className={`${glass} rounded-[20px] px-3.5 py-2`}>
+                <div className={`text-[12px] font-medium text-white/70 pb-1.5 border-b ${divider} flex items-center gap-1.5`}>
+                  <CalendarDays className="w-3.5 h-3.5" />
+                  {he ? `תחזית ל-${weather.daily.length} ימים` : `${weather.daily.length}-day forecast`}
+                </div>
                 {weather.daily.map((d, i) => {
                   const di = describeWeatherCode(d.code, { lang });
                   const left = ((d.min - allMin) / span) * 100;
-                  const width = Math.max(8, ((d.max - d.min) / span) * 100);
+                  const width = Math.max(6, ((d.max - d.min) / span) * 100);
+                  const nowPos = i === 0 && cur ? Math.min(100, Math.max(0, ((cur.temp - allMin) / span) * 100)) : null;
                   return (
-                    <div key={d.time} className="flex items-center gap-3 px-4 py-3">
-                      <span className="w-16 min-w-0 leading-tight">
-                        <span className="block text-sm font-bold text-[#0E1020] truncate">{dayName(d.time, tz, i, lang)}</span>
-                        {i > 0 && <span className="block text-[10.5px] text-[#A3A6BB]" dir="ltr">{dayDate(d.time, tz)}</span>}
+                    <div key={d.time} className={`flex items-center gap-2.5 h-[50px] ${i < weather.daily.length - 1 ? `border-b ${divider}` : ''}`}>
+                      <span className="w-[62px] min-w-0 leading-tight">
+                        <span className="block text-[16px] font-medium truncate">{dayName(d.time, tz, i, lang)}</span>
+                        {i > 1 && <span className="block text-[10.5px] text-white/60" dir="ltr">{dayDate(d.time, tz)}</span>}
                       </span>
-                      <span className="text-[20px] w-7 text-center" aria-hidden="true" title={di.label}>{di.emoji}</span>
-                      <span className={`w-10 text-[11.5px] font-semibold ${d.rain >= 20 ? 'text-sky-600' : 'text-[#A3A6BB]'}`} dir="ltr">☔{d.rain}%</span>
-                      <span className="text-[13px] text-[#6E7189] w-8 text-end" dir="ltr">{T(d.min)}</span>
-                      <span className="flex-1 h-1.5 rounded-full bg-[#F0EEF6] relative">
-                        <span className="absolute h-1.5 rounded-full bg-aurora" style={{ insetInlineStart: `${left}%`, width: `${Math.min(100 - left, width)}%` }} />
+                      <span className="w-9 flex flex-col items-center shrink-0">
+                        <WeatherIcon kind={di.icon} size={26} title={di.label} />
+                        {d.rain >= 20 && <span className={`text-[10px] font-bold -mt-0.5 ${rainText}`} dir="ltr">{d.rain}%</span>}
                       </span>
-                      <span className="text-[13px] font-bold text-[#0E1020] w-8" dir="ltr">{T(d.max)}</span>
+                      <span className="w-9 text-[16px] text-white/55 text-center shrink-0" dir="ltr">{T(d.min)}</span>
+                      <span className="flex-1 h-[5px] rounded-full bg-black/20 relative">
+                        <span
+                          className="absolute h-[5px] rounded-full"
+                          style={{ insetInlineStart: `${left}%`, width: `${Math.min(100 - left, width)}%`, background: `linear-gradient(to ${he ? 'left' : 'right'}, ${tempColor(d.min)}, ${tempColor(d.max)})` }}
+                        />
+                        {nowPos != null && (
+                          <span className="absolute -top-[3px] w-[11px] h-[11px] rounded-full bg-white border-2 border-black/25" style={{ insetInlineStart: `calc(${nowPos}% - 5.5px)` }} />
+                        )}
+                      </span>
+                      <span className="w-9 text-[16px] font-medium text-center shrink-0" dir="ltr">{T(d.max)}</span>
                     </div>
                   );
                 })}
               </div>
 
               {today && today.sunrise && (
-                <div className="flex items-center justify-around bg-white rounded-[22px] shadow-soft py-3 text-sm text-[#2A2D45]">
-                  <span className="flex items-center gap-1.5"><Sunrise className="w-4 h-4 text-amber-500" />{he ? 'זריחה' : 'Sunrise'} <b dir="ltr">{hm(today.sunrise)}</b></span>
-                  <span className="flex items-center gap-1.5"><Sunset className="w-4 h-4 text-orange-500" />{he ? 'שקיעה' : 'Sunset'} <b dir="ltr">{hm(today.sunset)}</b></span>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className={`${glass} rounded-[20px] p-3.5`}>
+                    <div className="text-[12px] font-medium text-white/70 flex items-center gap-1.5"><Sunrise className="w-3.5 h-3.5" />{he ? 'זריחה' : 'Sunrise'}</div>
+                    <div className="text-[26px] font-light mt-1" dir="ltr">{hm(today.sunrise)}</div>
+                  </div>
+                  <div className={`${glass} rounded-[20px] p-3.5`}>
+                    <div className="text-[12px] font-medium text-white/70 flex items-center gap-1.5"><Sunset className="w-3.5 h-3.5" />{he ? 'שקיעה' : 'Sunset'}</div>
+                    <div className="text-[26px] font-light mt-1" dir="ltr">{hm(today.sunset)}</div>
+                  </div>
                 </div>
               )}
 
               {weather.location?.source !== 'gps' && (
                 <div>
-                  <button onClick={useExact} disabled={locBusy} className="w-full h-11 rounded-2xl bg-white border border-[#ECEAF3] text-sm font-semibold text-brand flex items-center justify-center gap-2 disabled:opacity-60">
+                  <button onClick={useExact} disabled={locBusy} className={`w-full h-11 rounded-2xl ${glass} text-sm font-semibold text-white flex items-center justify-center gap-2 disabled:opacity-60`}>
                     {locBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <MapPin className="w-4 h-4" />}
                     {he ? 'תחזית לפי המיקום המדויק שלי' : 'Use my exact location'}
                   </button>
-                  <p className="text-[11px] text-[#A3A6BB] mt-1.5 text-center">
+                  <p className="text-[11px] text-white/70 mt-1.5 text-center">
                     {he ? 'כרגע התחזית לפי אזור הזמן שבחרת.' : 'The forecast now follows your chosen time zone.'}
                   </p>
-                  {locError && <p className="text-xs text-rose-600 mt-1 text-center">{locError}</p>}
+                  {locError && <p className="text-xs text-rose-200 mt-1 text-center">{locError}</p>}
                 </div>
               )}
 
-              <p className="text-[11px] text-[#A3A6BB] text-center">
+              <p className="text-[11px] text-white/60 text-center pt-1">
                 {he ? 'נתוני מזג אוויר: ' : 'Weather data: '}
                 <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" className="underline">Open-Meteo.com</a>
               </p>
-            </>
+            </div>
           )}
         </div>
       </div>

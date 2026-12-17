@@ -71,3 +71,26 @@ test('everyone else gets 404', async () => {
   assert.equal((await get(tokenFor(passwordOnly))).status, 404, 'owner email without Google is not trusted');
   assert.equal((await get('not-a-token')).status, 404, 'bad token');
 });
+
+test('promo cost report is owner-only and returns only aggregates', async () => {
+  await User.create({ email: 'owner@example.com', googleId: 'g-owner', aiCredits: 1 });
+  await User.create({
+    email: 'promo@example.com', googleId: 'g-promo', friendPromo: true, friendInviteRedeemedAt: new Date(),
+    friendProEndsAt: new Date(Date.now() + 86400000),
+    aiCreditsLedger: [{ action: 'quick-add', requestText: 'secret text', providerCostUSD: 0.002, rawCostUSD: 0.001 }]
+  });
+  const owner = await User.findOne({ email: 'owner@example.com' });
+  const other = await User.findOne({ email: 'promo@example.com' });
+  const url = `${baseUrl}/api/admin/promo-cost-report`;
+  assert.equal((await fetch(url)).status, 404);
+  assert.equal((await fetch(url, { headers: { Authorization: `Bearer ${tokenFor(other)}` } })).status, 404);
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${tokenFor(owner)}` } });
+  assert.equal(res.status, 200);
+  const text = await res.text();
+  assert.ok(!text.includes('secret text') && !text.includes('promo@example.com'));
+  const body = JSON.parse(text);
+  assert.equal(body.groups.promo.accounts, 1);
+  assert.equal(body.groups.promo.requests, 1);
+  assert.ok(Math.abs(body.groups.promo.totalCostUSD - 0.002) < 1e-9);
+  assert.equal(body.conversion.stillInFreeMonth, 1);
+});

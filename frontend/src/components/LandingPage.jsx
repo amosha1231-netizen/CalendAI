@@ -229,8 +229,19 @@ export default function LandingPage({ t, lang, onLogin, onMicrosoftLogin, onAppl
               <Sparkles className="inline w-3.5 h-3.5 text-brand -mt-0.5 me-1" aria-hidden="true" />{c.poweredBy}
             </p>
 
+            {invite && (
+              <div className="mt-6 inline-flex items-center gap-2 max-w-md rounded-2xl bg-white/85 border border-[#E3DEFF] px-4 py-2.5 text-start shadow-sm">
+                <Gift className="w-5 h-5 shrink-0 text-brand" aria-hidden="true" />
+                <span className="text-[14px] font-semibold text-[#0E1020] leading-snug">
+                  {invite.promo
+                    ? (lang === 'he' ? 'מבצע למצטרפים חדשים: חודש Pro מתנה, בלי כרטיס אשראי' : 'New-member offer: a free Pro month, no card needed')
+                    : (lang === 'he' ? 'חודש Pro מתנה מחכה לך, בלי כרטיס אשראי' : 'A free Pro month is waiting for you, no card needed')}
+                </span>
+              </div>
+            )}
+
             {/* Sign-in */}
-            <div className="mt-7 flex flex-col gap-2.5 max-w-md mx-auto lg:mx-0">
+            <div className="mt-4 flex flex-col gap-2.5 max-w-md mx-auto lg:mx-0">
               {onAppleLogin && (
                 <AuthButton onClick={onAppleLogin} className="!bg-black !text-white !border-black hover:!bg-neutral-800">
                   <AppleLogo className="w-5 h-5" />
@@ -363,6 +374,12 @@ export default function LandingPage({ t, lang, onLogin, onMicrosoftLogin, onAppl
             <div className="relative">
               <h2 className="text-2xl sm:text-3xl font-extrabold mb-3 tracking-tight">{t.landingCtaTitle}</h2>
               <p className="text-white/70 text-lg mb-7">{t.landingCtaSubtitle}</p>
+              {invite && (
+                <p className="-mt-3 mb-6 inline-flex items-center gap-1.5 text-[15px] font-semibold text-white">
+                  <Gift className="w-4 h-4" aria-hidden="true" />
+                  {lang === 'he' ? 'חודש Pro מתנה לנרשמים עכשיו' : 'A free Pro month for new sign-ups'}
+                </p>
+              )}
               <button onClick={onLogin} className="inline-flex items-center justify-center gap-2 h-14 px-8 rounded-2xl bg-white text-night font-bold text-base hover:bg-slate-50 transition">
                 <LogIn className="w-5 h-5" /> {t.landingLoginWithGoogle}
               </button>
