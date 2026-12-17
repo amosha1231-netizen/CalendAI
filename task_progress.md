@@ -117,6 +117,36 @@ round is one `git log`/`git show` away if it's ever needed.
 
 ## Latest run notes
 
+### Round 192 (2026-12-17): fast verify-only check, no drift since round 191
+
+Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
+(frontend): clean. `node --test` (backend): 321 tests, 305 pass, 16 fail —
+confirmed by exact test name to be only the documented `mongodb-memory-server`
+set (credit concurrency x2, webhook idempotency x1, booking-link claim race
+x1, mutual session claim/cancel races x6, provider booking claim/cancel races
+x3, owner-refill/owner-match tests x3). `node --check` on all 9 in-scope
+backend files plus `server.js`/`aiService.js`: clean. Confirmed the 5 original
+scope items are still present in the code (`setInputText("")` in
+`frontend/src/App.jsx`; `multer` + `parseImageWithVision` + `/api/parse-image`
+in `backend/server.js`/`aiService.js`).
+
+Drift check: `git fetch origin master` — moved `c3ab999` → `684da8f` (#140,
+"Owner-only aggregate AI cost report by account group (promo vs others)").
+`git diff c3ab999..684da8f --stat` against the 10 in-scope files plus shared
+dependents (`User.js`, `server.js`, `App.jsx`): empty — touches none of them
+(pure admin-reporting feature). `gh api -X GET repos/.../pulls -f state=all
+-f per_page=100 --paginate` (144 PRs, checked in full) — none with
+`base.ref == wip/mutual-provider-booking`.
+
+Items 1-4 are unchanged and still open, still blocked on the same human
+decision from round 117/136/145/171/191 (rebase `wip/mutual-provider-booking`
+onto master, or close this branch out). Round 191 (this same day, ~13:08 UTC)
+already re-escalated after the 5-day silence threshold was crossed; this
+round, about 4 hours later, found no new finding, no drift reaching in-scope
+files, and no regression, so per the established cadence no repeat
+notification is sent — it would just be noise on top of round 191's already-
+sent one.
+
 ### Round 191 (2026-12-17): fast verify-only check, no drift — re-escalating item 1 (5-day threshold now crossed)
 
 Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
