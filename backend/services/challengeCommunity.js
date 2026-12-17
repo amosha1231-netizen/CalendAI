@@ -148,11 +148,11 @@ async function seedOfficialPosts(ChallengePost, goalIdByKey, list = OFFICIAL_POS
 }
 
 // The owner approved, in general, posts of this kind (wellbeing and good
-// character, nothing against Jewish law). So the written batch (order 1..8)
+// character, nothing against Jewish law). So the written batches (order 1..16)
 // is approved at boot: the first AUTO_PUBLISH_NOW of each challenge appear
 // at once, the rest take one Monday/Thursday 10:00 slot each. A later batch
 // (order above AUTO_APPROVE_MAX_ORDER) stays pending until the owner approves.
-const AUTO_APPROVE_MAX_ORDER = 8;
+const AUTO_APPROVE_MAX_ORDER = 16;
 const AUTO_PUBLISH_NOW = 2;
 
 /**

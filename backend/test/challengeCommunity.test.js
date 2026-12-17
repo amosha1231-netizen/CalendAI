@@ -53,7 +53,7 @@ test('completion counts each participant from the day they joined', () => {
   assert.equal(cc.completionStats([], [], '2026-11-28').pct, 0);
 });
 
-test('official posts: 8 per launch challenge, unique keys, both languages', () => {
+test('official posts: 16 per launch challenge, unique keys, both languages', () => {
   const keys = new Set();
   const featured = new Set(FEATURED.map(c => c.key));
   const per = {};
@@ -65,7 +65,7 @@ test('official posts: 8 per launch challenge, unique keys, both languages', () =
     assert.ok(p.text.length <= 1500, p.key);
     per[p.challenge] = (per[p.challenge] || 0) + 1;
   }
-  assert.deepEqual(per, { 'water-3l': 8, 'walk-10k': 8, 'sleep-23': 8, 'no-phone-bed': 8, 'read-20': 8 });
+  assert.deepEqual(per, { 'water-3l': 16, 'walk-10k': 16, 'sleep-23': 16, 'no-phone-bed': 16, 'read-20': 16 });
 });
 
 test('seeding inserts as pending and refreshes text only while pending', async () => {
