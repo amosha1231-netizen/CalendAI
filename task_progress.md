@@ -117,6 +117,35 @@ round is one `git log`/`git show` away if it's ever needed.
 
 ## Latest run notes
 
+### Round 193 (2026-12-18): fast verify-only check, no drift since round 192
+
+Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
+(frontend): clean. `node --test` (backend): 321 tests, 305 pass, 16 fail —
+confirmed by exact test name to be only the documented `mongodb-memory-server`
+set (credit concurrency x2, webhook idempotency x1, booking-link claim race
+x1, mutual session claim/cancel races x6, provider booking claim/cancel races
+x3, owner-refill/owner-match tests x3). `node --check` on all 9 in-scope
+backend files plus `server.js`/`aiService.js`: clean. Confirmed the 5 original
+scope items are still present in the code (`setInputText("")` in
+`frontend/src/App.jsx`; `multer` + `parseImageWithVision` + `/api/parse-image`
+in `backend/server.js`/`aiService.js`).
+
+Drift check: `git fetch origin master` — still `684da8f`, unchanged since
+round 192. `gh api -X GET repos/.../pulls -f state=all -f per_page=100
+--paginate --jq 'select(.base.ref == "wip/mutual-provider-booking")'` —
+empty, no PR open against this branch.
+
+Checked for a reply to the standing escalation (`ReadNotifications`): none
+queued.
+
+Items 1-4 are unchanged and still open, still blocked on the same human
+decision from round 117/136/145/171/191 (rebase `wip/mutual-provider-booking`
+onto master, or close this branch out). This run is about 16 hours after
+round 191's re-escalation (2026-12-17 13:08 UTC) — well short of the ~5-day
+repeat-notification threshold, and found no new finding, no drift reaching
+in-scope files, no regression, so per the established cadence no notification
+is sent this round.
+
 ### Round 192 (2026-12-17): fast verify-only check, no drift since round 191
 
 Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
