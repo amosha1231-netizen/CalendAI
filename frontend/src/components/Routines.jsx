@@ -13,7 +13,7 @@ const STRINGS = {
     startFrom: 'התחל מתבנית', suggestFrom: 'הצעות (לא חובה)', stepsOptional: 'לא חובה. בלי שלבים, הרוטינה תסומן כמשימה אחת.', notToday: 'לא מתוכנן להיום', doneToday: 'הושלם היום',
     steps: 'שלבים', of: 'מתוך', streak: 'רצף', days: 'ימים', day: 'יום', bestStreak: 'שיא',
     allDone: 'כל הכבוד! סיימת את הרוטינה', keepGoing: 'ימים ברצף, תמשיך ככה',
-    tapToCheck: 'הקש על עיגול כדי לסמן ✓',
+    tapToCheck: 'הקש על עיגול כדי לסמן ✓', markAll: 'סמן הכל כבוצע',
     share: 'שתף', edit: 'ערוך', del: 'מחק', leave: 'עזוב', copyToMine: 'העתק אליי', join: 'הצטרף', joined: 'אתה בפנים',
     whoIsIn: 'מי עוד בפנים', participants: 'משתתפים', you: 'אתה',
     confirmDelete: 'למחוק את הרוטינה לכולם?', confirmLeave: 'לעזוב את הרוטינה?',
@@ -43,7 +43,7 @@ const STRINGS = {
     startFrom: 'Start from a template', suggestFrom: 'Suggestions (optional)', stepsOptional: 'Optional. With no steps, the routine is ticked as a single task.', notToday: 'Not scheduled today', doneToday: 'Done today',
     steps: 'steps', of: 'of', streak: 'Streak', days: 'days', day: 'day', bestStreak: 'Best',
     allDone: 'Well done! Routine complete', keepGoing: 'days in a row, keep it up',
-    tapToCheck: 'Tap a circle to tick it ✓',
+    tapToCheck: 'Tap a circle to tick it ✓', markAll: 'Mark all done',
     share: 'Share', edit: 'Edit', del: 'Delete', leave: 'Leave', copyToMine: 'Copy to mine', join: 'Join', joined: "You're in",
     whoIsIn: "Who's in", participants: 'participants', you: 'You',
     confirmDelete: 'Delete this routine for everyone?', confirmLeave: 'Leave this routine?',
@@ -398,6 +398,20 @@ function RoutineDetail({ routine, s, isRtl, onClose, onToggle, onEdit, onDelete,
               <span>{s.bestStreak}: {progress.bestStreak || 0}</span>
               {progress.rate != null && <span>{s.successRate}: {progress.rate}%</span>}
             </p>
+            {total > 0 && count < total && (
+              <button
+                type="button"
+                onClick={async () => {
+                  // One at a time so each save sees the previous one.
+                  for (const st of routine.steps) {
+                    if (!done.has(st._id)) await onToggle(routine, st._id, true);
+                  }
+                }}
+                className="mt-3 min-h-[44px] px-4 rounded-xl bg-emerald-500 text-white font-semibold inline-flex items-center gap-2 active:scale-95 transition-transform"
+              >
+                <Check className="w-5 h-5" strokeWidth={3} />{s.markAll}
+              </button>
+            )}
           </div>
         </div>
 
