@@ -9,6 +9,9 @@ export default function MonthlyCalendar({ schedule, lang, onDayClick }) {
   const t = translations[lang] || translations.en;
   const monthNames = t.monthNames || ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const dayNames = t.dayNamesShort || ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const isRTL = lang === 'he';
+  const PrevIcon = isRTL ? ChevronRight : ChevronLeft;
+  const NextIcon = isRTL ? ChevronLeft : ChevronRight;
   const today = new Date();
   const [currentYear, setCurrentYear] = useState(today.getFullYear());
   const [currentMonth, setCurrentMonth] = useState(today.getMonth());
@@ -113,13 +116,13 @@ export default function MonthlyCalendar({ schedule, lang, onDayClick }) {
         {/* Month navigation */}
         <div className="flex items-center justify-between mb-4">
           <button onClick={prevMonth} className="p-2 hover:bg-slate-100 rounded-lg transition">
-            <ChevronRight className="w-5 h-5 text-slate-600" />
+            <PrevIcon className="w-5 h-5 text-slate-600" />
           </button>
           <h3 className="text-lg font-bold text-slate-700">
             {monthNames[currentMonth]} {currentYear}
           </h3>
           <button onClick={nextMonth} className="p-2 hover:bg-slate-100 rounded-lg transition">
-            <ChevronLeft className="w-5 h-5 text-slate-600" />
+            <NextIcon className="w-5 h-5 text-slate-600" />
           </button>
         </div>
 

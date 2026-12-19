@@ -35,8 +35,10 @@ export default function DayView({
     date.getFullYear() === today.getFullYear();
 
   useEffect(() => {
-    getTodayHebrewInfo().then(setHebrewInfo).catch(() => {});
-  }, []);
+    let cancelled = false;
+    getTodayHebrewInfo(date).then(info => { if (!cancelled) setHebrewInfo(info); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [date ? date.getTime() : 0]);
 
   // Task marks (done / postponed / not done) for this day and the 6 days before it.
   const dateKey = toDateKey(date || new Date());
