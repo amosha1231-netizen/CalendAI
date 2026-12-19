@@ -13,7 +13,7 @@ const STRINGS = {
     startFrom: 'התחל מתבנית', suggestFrom: 'הצעות (לא חובה)', stepsOptional: 'לא חובה. בלי שלבים, הרוטינה תסומן כמשימה אחת.', notToday: 'לא מתוכנן להיום', doneToday: 'הושלם היום',
     steps: 'שלבים', of: 'מתוך', streak: 'רצף', days: 'ימים', day: 'יום', bestStreak: 'שיא',
     allDone: 'כל הכבוד! סיימת את הרוטינה', keepGoing: 'ימים ברצף, תמשיך ככה',
-    tapToCheck: 'הקש על עיגול כדי לסמן ✓', markAll: 'סמן הכל כבוצע',
+    tapToCheck: 'הקש על עיגול כדי לסמן ✓', markAll: 'סמן הכל כבוצע', doneBtn: 'בוצע', remaining: 'נשארו', stepsLeft: 'שלבים',
     share: 'שתף', edit: 'ערוך', del: 'מחק', leave: 'עזוב', copyToMine: 'העתק אליי', join: 'הצטרף', joined: 'אתה בפנים',
     whoIsIn: 'מי עוד בפנים', participants: 'משתתפים', you: 'אתה',
     confirmDelete: 'למחוק את הרוטינה לכולם?', confirmLeave: 'לעזוב את הרוטינה?',
@@ -43,7 +43,7 @@ const STRINGS = {
     startFrom: 'Start from a template', suggestFrom: 'Suggestions (optional)', stepsOptional: 'Optional. With no steps, the routine is ticked as a single task.', notToday: 'Not scheduled today', doneToday: 'Done today',
     steps: 'steps', of: 'of', streak: 'Streak', days: 'days', day: 'day', bestStreak: 'Best',
     allDone: 'Well done! Routine complete', keepGoing: 'days in a row, keep it up',
-    tapToCheck: 'Tap a circle to tick it ✓', markAll: 'Mark all done',
+    tapToCheck: 'Tap a circle to tick it ✓', markAll: 'Mark all done', doneBtn: 'Done', remaining: '', stepsLeft: 'steps left',
     share: 'Share', edit: 'Edit', del: 'Delete', leave: 'Leave', copyToMine: 'Copy to mine', join: 'Join', joined: "You're in",
     whoIsIn: "Who's in", participants: 'participants', you: 'You',
     confirmDelete: 'Delete this routine for everyone?', confirmLeave: 'Leave this routine?',
@@ -223,30 +223,22 @@ function Celebration({ show, text, sub }) {
   );
 }
 
-function StepCircle({ step, done, onToggle, color, busy }) {
+function StepRow({ step, done, onToggle, busy }) {
   return (
     <button
+      type="button"
       onClick={onToggle}
       disabled={busy}
-      className="flex flex-col items-center gap-2 w-full select-none"
       aria-pressed={done}
-      aria-label={step.title}
+      className={`w-full flex items-center gap-3 rounded-2xl border p-3.5 text-start select-none active:scale-[0.99] transition ${
+        done ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-white border-slate-200 text-slate-800'
+      }`}
     >
-      <motion.div
-        whileTap={{ scale: 0.88 }}
-        animate={{ scale: done ? [1, 1.12, 1] : 1 }}
-        transition={{ duration: 0.3 }}
-        className={`w-20 h-20 rounded-full flex items-center justify-center border-4 transition-colors ${
-          done ? 'bg-emerald-500 border-emerald-500 shadow-lg shadow-emerald-200' : 'bg-white border-slate-200'
-        }`}
-        style={done ? undefined : { borderColor: color }}
-      >
-        {done
-          ? <Check className="w-10 h-10 text-white" strokeWidth={3} />
-          : <span className="text-3xl leading-none">{step.emoji || '○'}</span>}
-      </motion.div>
-      <span className={`text-sm text-center leading-tight break-words max-w-full ${done ? 'text-emerald-700 font-semibold' : 'text-slate-700'}`}>
-        {step.title}
+      <span className={`w-9 h-9 shrink-0 rounded-full border-[3px] flex items-center justify-center ${done ? 'bg-emerald-500 border-emerald-500' : 'border-slate-300'}`}>
+        {done && <Check className="w-5 h-5 text-white" strokeWidth={3} />}
+      </span>
+      <span className="flex-1 min-w-0 text-lg font-semibold break-words">
+        {step.emoji ? `${step.emoji} ` : ''}{step.title}
       </span>
     </button>
   );
@@ -392,7 +384,7 @@ function RoutineDetail({ routine, s, isRtl, onClose, onToggle, onEdit, onDelete,
                 {progress.challenge.finished ? `🏁 ${s.finished}` : `${s.challengeDay} ${progress.challenge.day} ${s.of} ${progress.challenge.totalDays}`}
               </p>
             )}
-            <p className="text-slate-800 font-semibold">{count === total && total > 0 ? s.allDone : s.tapToCheck}</p>
+            <p className="text-slate-800 font-semibold">{count === total && total > 0 ? s.allDone : `${s.remaining} ${total - count} ${s.stepsLeft}`.trim()}</p>
             <p className="text-sm text-slate-500 mt-1 flex items-center gap-3 flex-wrap">
               <span className="inline-flex items-center gap-1"><Flame className="w-4 h-4 text-orange-500" />{s.streak}: {streakAfter}</span>
               <span>{s.bestStreak}: {progress.bestStreak || 0}</span>
@@ -419,13 +411,12 @@ function RoutineDetail({ routine, s, isRtl, onClose, onToggle, onEdit, onDelete,
 
         {restSeconds > 0 && <RestTimer seconds={restSeconds} color={c.ring} s={s} startSignal={restSignal} />}
 
-        <div className="grid grid-cols-3 gap-x-3 gap-y-6 mt-6">
+        <div className="space-y-2.5 mt-6">
           {routine.steps.map(step => (
-            <StepCircle
+            <StepRow
               key={step._id}
               step={step}
               done={done.has(step._id)}
-              color={c.ring}
               onToggle={() => {
                 const willBeDone = !done.has(step._id);
                 onToggle(routine, step._id, willBeDone);
@@ -691,35 +682,44 @@ function Leaderboard({ routine, s, isRtl, onClose }) {
 
 // ── Tabs ──
 
-function RoutineCard({ routine, s, onOpen }) {
+function RoutineCard({ routine, s, onOpen, onToggle, inline }) {
   const c = colorOf(routine.color);
   const done = new Set(routine.doneStepIds || []);
   const total = routine.steps.length;
   const count = routine.steps.filter(st => done.has(st._id)).length;
   const p = routine.progress || {};
   return (
-    <button onClick={() => onOpen(routine)} className="w-full flex items-center gap-3 bg-white rounded-2xl border border-slate-200 p-3 text-start shadow-sm active:scale-[0.99] transition">
-      <ProgressRing value={total ? count / total : 0} size={52} stroke={5} color={c.ring}>
-        <span className="text-xl">{count === total && total > 0 ? '✅' : routine.emoji}</span>
-      </ProgressRing>
-      <span className="flex-1 min-w-0">
-        <span className="block font-semibold text-slate-800 truncate">{routine.title}</span>
-        <span className="block text-sm text-slate-500">
-          {count}/{total} {s.steps}
-          {routine.kind === 'challenge' && p.challenge ? ` · ${s.challengeDay} ${p.challenge.day}/${p.challenge.totalDays}` : ''}
+    <div className="w-full bg-white rounded-2xl border border-slate-200 p-3 shadow-sm">
+      <button onClick={() => onOpen(routine)} className="w-full flex items-center gap-3 text-start active:scale-[0.99] transition">
+        <ProgressRing value={total ? count / total : 0} size={52} stroke={5} color={c.ring}>
+          <span className="text-xl">{count === total && total > 0 ? '✅' : routine.emoji}</span>
+        </ProgressRing>
+        <span className="flex-1 min-w-0">
+          <span className="block font-semibold text-slate-800 truncate">{routine.title}</span>
+          <span className="block text-sm text-slate-500">
+            {count}/{total} {s.steps}
+            {routine.kind === 'challenge' && p.challenge ? ` · ${s.challengeDay} ${p.challenge.day}/${p.challenge.totalDays}` : ''}
+          </span>
         </span>
-      </span>
-      {(p.currentStreak || 0) > 0 && (
-        <span className="text-sm font-semibold text-orange-600 inline-flex items-center gap-0.5"><Flame className="w-4 h-4" />{p.currentStreak}</span>
+        {(p.currentStreak || 0) > 0 && (
+          <span className="text-sm font-semibold text-orange-600 inline-flex items-center gap-0.5"><Flame className="w-4 h-4" />{p.currentStreak}</span>
+        )}
+        {routine.participantCount > 1 && (
+          <span className="text-xs text-slate-500 inline-flex items-center gap-0.5"><Users className="w-3.5 h-3.5" />{routine.participantCount}</span>
+        )}
+      </button>
+      {inline && total > 0 && (
+        <div className="grid grid-cols-1 gap-1.5 mt-3">
+          {routine.steps.map(step => (
+            <StepRow key={step._id} step={step} done={done.has(step._id)} onToggle={() => onToggle(routine, step._id, !done.has(step._id))} />
+          ))}
+        </div>
       )}
-      {routine.participantCount > 1 && (
-        <span className="text-xs text-slate-500 inline-flex items-center gap-0.5"><Users className="w-3.5 h-3.5" />{routine.participantCount}</span>
-      )}
-    </button>
+    </div>
   );
 }
 
-function TodayTab({ routines, s, lang, onOpen, onCreate, onTemplate }) {
+function TodayTab({ routines, s, lang, onOpen, onCreate, onTemplate, onToggle }) {
   const todays = routines.filter(r => r.progress?.scheduledToday);
   const others = routines.filter(r => !r.progress?.scheduledToday);
   const totals = todays.reduce((acc, r) => {
@@ -768,7 +768,7 @@ function TodayTab({ routines, s, lang, onOpen, onCreate, onTemplate }) {
           </div>
         </div>
       )}
-      {todays.map(r => <RoutineCard key={r._id} routine={r} s={s} onOpen={onOpen} />)}
+      {todays.map(r => <RoutineCard key={r._id} routine={r} s={s} onOpen={onOpen} onToggle={onToggle} inline />)}
       {others.length > 0 && (
         <>
           <p className="text-sm font-semibold text-slate-500 pt-2">{s.notToday}</p>
@@ -1200,6 +1200,7 @@ export default function Routines({ lang = 'he', user, onClose, initialTab = 'tod
                   <TodayTab
                     routines={routines} s={s} lang={lang}
                     onOpen={r => setOpenId(r._id)}
+                    onToggle={toggleStep}
                     onCreate={() => { setEditorError(''); setEditor({ initial: null }); }}
                     onTemplate={tpl => { setEditorError(''); setEditor({ initial: templateToDraft(tpl) }); }}
                   />
