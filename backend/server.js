@@ -362,7 +362,10 @@ app.use('/api/', (req, res, next) => {
 
   // Check if it is currently Shabbat where the requesting user is
   // (their time zone / GPS, sent by the app; Jerusalem when unknown).
-  const shabbatStatus = shabbatService.isShabbatNow(getRequestLocation(req));
+  const requestLocation = getRequestLocation(req);
+  // The closure is for users in Israel only; abroad the app stays open.
+  if (!shabbatService.isClosureLocation(requestLocation)) return next();
+  const shabbatStatus = shabbatService.isShabbatNow(requestLocation);
   if (shabbatStatus) {
     return res.status(503).json({
       isShabbat: true,

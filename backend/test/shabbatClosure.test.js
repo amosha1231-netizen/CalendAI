@@ -19,3 +19,10 @@ test('Shabbat closure is on by default and can be switched off', () => {
     if (saved === undefined) delete process.env.SHABBAT_CLOSURE; else process.env.SHABBAT_CLOSURE = saved;
   }
 });
+
+test('Shabbat closure applies only to users in Israel', () => {
+  assert.strictEqual(shabbatService.isClosureLocation({ timeZone: 'Asia/Jerusalem' }), true);
+  assert.strictEqual(shabbatService.isClosureLocation({ timeZone: 'Asia/Tel_Aviv' }), true);
+  assert.strictEqual(shabbatService.isClosureLocation({ timeZone: 'America/Los_Angeles' }), false);
+  assert.strictEqual(shabbatService.isClosureLocation({ timeZone: 'America/New_York' }), false);
+});
