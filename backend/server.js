@@ -5897,6 +5897,7 @@ app.use('/api/reminders', reminderRoutes);
 app.use('/api/task-status', require('./routes/taskStatusRoutes'));
 app.use('/api/community', require('./routes/communityRoutes'));
 app.use('/api/courses', require('./routes/courseRoutes')); // lecturer courses + homework
+app.use('/api/meetings', require('./routes/meetingRoutes')); // recurring community meetings: join link, calendar, RSVP, messages
 
 // ── Social Provider Bookings (public provider directory) ──
 const providerRoutes = require('./routes/providerRoutes');
@@ -6102,6 +6103,12 @@ mongoReady
       notifyUser: require('./services/userNotify').notifyUser,
       isShabbatAt: reminderRoutes.isShabbatAt
     }).start(5 * 60 * 1000, () => mongoose.connection.readyState === 1);
+    // Community meetings: a push shortly before each occurrence (services/communityMeetings).
+    require('./services/communityMeetings').createMeetingReminderDispatcher({
+      CommunityMeeting: require('./models/CommunityMeeting'),
+      notifyUser: require('./services/userNotify').notifyUser,
+      isShabbatAt: reminderRoutes.isShabbatAt
+    }).start(60 * 1000, () => mongoose.connection.readyState === 1);
     app.listen(PORT, '0.0.0.0', () => {
       console.log(`Backend running at http://localhost:${PORT}`);
       startModelPriceRefresh(); // live AI prices, used when a response reports no cost
