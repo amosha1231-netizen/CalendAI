@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { X, Plus, Check, Flame, Trophy, Share2, Users, Search, Loader2, Trash2, Edit3, Copy, ChevronLeft, ChevronRight, Globe, Lock, Minus, BarChart3, Compass, ListChecks } from 'lucide-react';
 import api from '../api/axios';
 import safeStorage from '../utils/safeStorage';
+import { scheduleRestEnd, cancelRestEnd } from '../utils/restNotification';
 
 // ── Strings (he, en; fr/es fall back to en) ──
 const STRINGS = {
@@ -34,7 +35,9 @@ const STRINGS = {
     routinesToday: 'הרוטינות של היום', openRoutines: 'לרוטינות',
     restTimer: 'טיימר מנוחה', restTimerSub: 'כל הקשה מפעילה ספירה לאחור, למשל מנוחה בין סטים',
     off: 'כבוי', sec: 'שנ׳', tapToRest: 'הקש להתחלת מנוחה', tapToRestart: 'הקש כדי להתחיל מחדש',
-    resting: 'מנוחה', restOver: 'המנוחה נגמרה, קדימה!', stop: 'עצור'
+    resting: 'מנוחה', restOver: 'המנוחה נגמרה, קדימה!', stop: 'עצור',
+    nowLabel: 'עכשיו', setOf: 'סט', ofSets: 'מתוך', finishSet: 'סיימתי סט', finishLastSet: 'סיימתי תרגיל', undoSet: 'בטל סט',
+    addSet: 'סט', pause: 'השהה', resume: 'המשך', skip: 'דלג', setsWord: 'סטים', setsShort: 'סטים:', repsPh: 'חזרות / משקל (לא חובה)', stepRestPh: 'מנוחה (שנ׳)', restEndedTitle: 'המנוחה נגמרה', restEndedBody: 'קדימה, הסט הבא', nextUp: 'הבא'
   },
   en: {
     title: 'Routines & Challenges', tabToday: 'Today', tabProgress: 'My progress', tabDiscover: 'Discover',
@@ -64,7 +67,9 @@ const STRINGS = {
     routinesToday: "Today's routines", openRoutines: 'Routines',
     restTimer: 'Rest timer', restTimerSub: 'Each tap starts a countdown, e.g. rest between sets',
     off: 'Off', sec: 's', tapToRest: 'Tap to start resting', tapToRestart: 'Tap to restart',
-    resting: 'Resting', restOver: 'Rest is over, go!', stop: 'Stop'
+    resting: 'Resting', restOver: 'Rest is over, go!', stop: 'Stop',
+    nowLabel: 'Now', setOf: 'Set', ofSets: 'of', finishSet: 'Set done', finishLastSet: 'Exercise done', undoSet: 'Undo set',
+    addSet: 'set', pause: 'Pause', resume: 'Resume', skip: 'Skip', setsWord: 'sets', setsShort: 'Sets:', repsPh: 'Reps / weight (optional)', stepRestPh: 'Rest (s)', restEndedTitle: 'Rest is over', restEndedBody: 'Go, next set', nextUp: 'Next'
   }
 };
 
@@ -90,13 +95,13 @@ const TEMPLATES = {
   he: [
     { emoji: '☀️', color: 'amber', title: 'רוטינת בוקר', timeOfDay: 'morning', steps: [['🦷', 'צחצוח שיניים'], ['💧', 'כוס מים'], ['💪', 'אימון'], ['🚿', 'מקלחת'], ['🥣', 'ארוחת בוקר']] },
     { emoji: '🌙', color: 'violet', title: 'רוטינת ערב', timeOfDay: 'evening', steps: [['📵', 'בלי מסכים שעה לפני השינה'], ['📖', 'קריאה'], ['🦷', 'צחצוח שיניים'], ['✍️', '3 דברים טובים מהיום']] },
-    { emoji: '💪', color: 'emerald', title: 'כושר', timeOfDay: 'any', days: [0, 2, 4], restSeconds: 45, steps: [['🔥', 'חימום'], ['🏋️', 'אימון כוח'], ['🧘', 'מתיחות']] },
+    { emoji: '💪', color: 'emerald', title: 'כושר', timeOfDay: 'any', days: [0, 2, 4], restSeconds: 45, steps: [['🔥', 'חימום'], ['🏋️', 'אימון כוח', 3], ['🧘', 'מתיחות']] },
     { emoji: '💧', color: 'sky', title: 'אתגר 21 יום: 8 כוסות מים', kind: 'challenge', challengeDays: 21, steps: [['💧', 'בוקר: 2 כוסות'], ['💧', 'צהריים: 3 כוסות'], ['💧', 'ערב: 3 כוסות']] }
   ],
   en: [
     { emoji: '☀️', color: 'amber', title: 'Morning routine', timeOfDay: 'morning', steps: [['🦷', 'Brush teeth'], ['💧', 'Glass of water'], ['💪', 'Workout'], ['🚿', 'Shower'], ['🥣', 'Breakfast']] },
     { emoji: '🌙', color: 'violet', title: 'Evening routine', timeOfDay: 'evening', steps: [['📵', 'No screens an hour before bed'], ['📖', 'Read'], ['🦷', 'Brush teeth'], ['✍️', '3 good things today']] },
-    { emoji: '💪', color: 'emerald', title: 'Fitness', timeOfDay: 'any', days: [0, 2, 4], restSeconds: 45, steps: [['🔥', 'Warm up'], ['🏋️', 'Strength'], ['🧘', 'Stretch']] },
+    { emoji: '💪', color: 'emerald', title: 'Fitness', timeOfDay: 'any', days: [0, 2, 4], restSeconds: 45, steps: [['🔥', 'Warm up'], ['🏋️', 'Strength', 3], ['🧘', 'Stretch']] },
     { emoji: '💧', color: 'sky', title: '21-day challenge: 8 glasses of water', kind: 'challenge', challengeDays: 21, steps: [['💧', 'Morning: 2 glasses'], ['💧', 'Noon: 3 glasses'], ['💧', 'Evening: 3 glasses']] }
   ]
 };
@@ -104,7 +109,7 @@ const TEMPLATES = {
 function templateToDraft(tpl) {
   return {
     title: tpl.title, emoji: tpl.emoji, color: tpl.color, description: '',
-    steps: tpl.steps.map(([emoji, title]) => ({ emoji, title })),
+    steps: tpl.steps.map(([emoji, title, sets]) => ({ emoji, title, sets: sets || 1 })),
     days: tpl.days || [], timeOfDay: tpl.timeOfDay || 'any',
     kind: tpl.kind || 'routine', challengeDays: tpl.challengeDays || 21, restSeconds: tpl.restSeconds || 0, isPublic: false
   };
@@ -223,7 +228,7 @@ function Celebration({ show, text, sub }) {
   );
 }
 
-function StepRow({ step, done, onToggle, busy }) {
+function StepRow({ step, done, onToggle, busy, sub }) {
   return (
     <button
       type="button"
@@ -239,6 +244,7 @@ function StepRow({ step, done, onToggle, busy }) {
       </span>
       <span className="flex-1 min-w-0 text-lg font-semibold break-words">
         {step.emoji ? `${step.emoji} ` : ''}{step.title}
+        {sub ? <span className="block text-sm font-normal text-slate-500">{sub}</span> : null}
       </span>
     </button>
   );
@@ -269,14 +275,21 @@ function beep(ctx) {
   } catch (e) {}
 }
 
-/** Countdown that (re)starts on every tap, or when startSignal changes. */
-function RestTimer({ seconds, color, s, startSignal }) {
-  const [endAt, setEndAt] = useState(null);
+/** Countdown that (re)starts when startSignal.n changes, or on a tap. */
+function RestTimer({ seconds, color, s, startSignal, big }) {
+  const [endAt, setEndAt] = useState(null);       // running: when it ends
+  const [pausedLeft, setPausedLeft] = useState(null); // paused: ms left
+  const [totalMs, setTotalMs] = useState(seconds * 1000);
   const [now, setNow] = useState(() => Date.now());
   const [over, setOver] = useState(false);
   const audioRef = useRef(null);
 
-  const start = useCallback(() => {
+  const notify = useCallback((at) => {
+    scheduleRestEnd(at, { title: `⏱️ ${s.restEndedTitle}`, body: s.restEndedBody, channelName: s.restTimer });
+  }, [s]);
+
+  const start = useCallback((secs) => {
+    const sec = typeof secs === 'number' && secs > 0 ? secs : seconds;
     try {
       if (!audioRef.current && typeof window !== 'undefined') {
         const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -284,14 +297,46 @@ function RestTimer({ seconds, color, s, startSignal }) {
       }
       if (audioRef.current && audioRef.current.state === 'suspended') audioRef.current.resume();
     } catch (e) {}
+    const at = Date.now() + sec * 1000;
     setOver(false);
+    setPausedLeft(null);
     setNow(Date.now());
-    setEndAt(Date.now() + seconds * 1000);
-  }, [seconds]);
+    setTotalMs(sec * 1000);
+    setEndAt(at);
+    notify(at);
+  }, [seconds, notify]);
 
-  const firstSignal = useRef(startSignal);
+  const stop = useCallback(() => {
+    setEndAt(null); setPausedLeft(null); cancelRestEnd();
+  }, []);
+
+  const pause = useCallback(() => {
+    setEndAt(cur => {
+      if (cur) setPausedLeft(Math.max(0, cur - Date.now()));
+      return null;
+    });
+    cancelRestEnd();
+  }, []);
+
+  const resume = useCallback(() => {
+    if (pausedLeft == null) return;
+    const at = Date.now() + pausedLeft;
+    setPausedLeft(null); setNow(Date.now()); setEndAt(at); notify(at);
+  }, [pausedLeft, notify]);
+
+  const adjust = useCallback((deltaSec) => {
+    if (endAt) {
+      const at = Math.max(Date.now() + 1000, endAt + deltaSec * 1000);
+      setEndAt(at); setTotalMs(t => Math.max(1000, t + deltaSec * 1000)); notify(at);
+    } else if (pausedLeft != null) {
+      setPausedLeft(Math.max(1000, pausedLeft + deltaSec * 1000));
+      setTotalMs(t => Math.max(1000, t + deltaSec * 1000));
+    }
+  }, [endAt, pausedLeft, notify]);
+
+  const firstSignal = useRef(startSignal && startSignal.n);
   useEffect(() => {
-    if (startSignal !== firstSignal.current) start();
+    if (startSignal && startSignal.n !== firstSignal.current) start(startSignal.seconds);
   }, [startSignal, start]);
 
   useEffect(() => {
@@ -309,32 +354,64 @@ function RestTimer({ seconds, color, s, startSignal }) {
     return () => clearInterval(id);
   }, [endAt]);
 
+  // Keep the screen on while resting, so the phone does not lock mid-workout.
+  const keepAwake = !!endAt || pausedLeft != null;
+  useEffect(() => {
+    if (!keepAwake) return undefined;
+    let lock = null;
+    let cancelled = false;
+    const request = async () => {
+      try {
+        if (typeof navigator === 'undefined' || !navigator.wakeLock) return;
+        if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+        lock = await navigator.wakeLock.request('screen');
+        if (cancelled) { try { lock.release(); } catch (e) {} }
+      } catch (e) {}
+    };
+    request();
+    const onVisible = () => { request(); };
+    try { document.addEventListener('visibilitychange', onVisible); } catch (e) {}
+    return () => {
+      cancelled = true;
+      try { document.removeEventListener('visibilitychange', onVisible); } catch (e) {}
+      try { if (lock) lock.release(); } catch (e) {}
+    };
+  }, [keepAwake]);
+
   useEffect(() => () => {
     try { if (audioRef.current) audioRef.current.close(); } catch (e) {}
+    cancelRestEnd();
   }, []);
 
   const running = !!endAt;
-  const remaining = running ? Math.max(0, Math.ceil((endAt - now) / 1000)) : seconds;
-  const elapsed = running ? 1 - (endAt - now) / (seconds * 1000) : 0;
+  const paused = pausedLeft != null;
+  const leftMs = running ? Math.max(0, endAt - now) : (paused ? pausedLeft : seconds * 1000);
+  const remaining = Math.ceil(leftMs / 1000);
+  const elapsed = (running || paused) ? 1 - leftMs / Math.max(1000, totalMs) : 0;
+  const ctrl = 'min-h-[44px] px-3.5 rounded-xl bg-slate-100 text-slate-700 font-semibold text-sm active:scale-95 transition-transform';
 
   return (
-    <div className="mt-5 rounded-3xl bg-white border border-slate-200 p-4 flex items-center gap-4">
-      <button type="button" onClick={start} aria-label={running ? s.tapToRestart : s.tapToRest}
-        className="shrink-0 rounded-full active:scale-95 transition-transform">
-        <ProgressRing value={running ? elapsed : (over ? 1 : 0)} size={88} stroke={8} color={color}>
-          <span className="text-xl font-bold text-slate-800 tabular-nums" aria-live="polite">{formatClock(remaining)}</span>
-        </ProgressRing>
-      </button>
-      <button type="button" onClick={start} className="flex-1 min-w-0 text-start min-h-[44px]">
-        <span className="block font-semibold text-slate-800">⏱️ {running ? s.resting : over ? s.restOver : s.restTimer}</span>
-        <span className="block text-sm text-slate-500">{running ? s.tapToRestart : s.tapToRest}</span>
-      </button>
-      {running && (
-        <button type="button" onClick={() => setEndAt(null)} aria-label={s.stop}
-          className="w-11 h-11 shrink-0 rounded-xl text-slate-400 hover:text-slate-600 flex items-center justify-center">
-          <X className="w-5 h-5" />
+    <div className="mt-4 rounded-3xl bg-white border border-slate-200 p-4">
+      <div className={`flex items-center gap-4 ${big ? 'flex-col' : ''}`}>
+        <button type="button" onClick={() => start()} aria-label={running || paused ? s.tapToRestart : s.tapToRest}
+          className="shrink-0 rounded-full active:scale-95 transition-transform">
+          <ProgressRing value={(running || paused) ? elapsed : (over ? 1 : 0)} size={big ? 170 : 88} stroke={big ? 12 : 8} color={color}>
+            <span className={`${big ? 'text-5xl' : 'text-xl'} font-bold text-slate-800 tabular-nums`} aria-live="polite">{formatClock(remaining)}</span>
+          </ProgressRing>
         </button>
-      )}
+        <div className={`flex-1 min-w-0 ${big ? 'text-center' : 'text-start'}`}>
+          <span className="block font-semibold text-slate-800">⏱️ {running ? s.resting : paused ? s.pause : over ? s.restOver : s.restTimer}</span>
+          {!(running || paused) && <span className="block text-sm text-slate-500">{s.tapToRest}</span>}
+          {(running || paused) && (
+            <div className={`mt-2 flex flex-wrap gap-2 ${big ? 'justify-center' : ''}`}>
+              <button type="button" className={ctrl} onClick={() => adjust(-15)}>−15</button>
+              <button type="button" className={ctrl} onClick={running ? pause : resume}>{running ? `⏸ ${s.pause}` : `▶ ${s.resume}`}</button>
+              <button type="button" className={ctrl} onClick={() => adjust(15)}>+15</button>
+              <button type="button" className={ctrl} onClick={stop}>{s.skip} ⏭</button>
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
@@ -369,7 +446,44 @@ function RoutineDetail({ routine, s, isRtl, onClose, onToggle, onEdit, onDelete,
   const streakAfter = (progress.currentStreak || 0);
   const restSeconds = routine.restSeconds || 0;
   // Ticking a step done starts the rest, same as tapping the timer.
-  const [restSignal, setRestSignal] = useState(0);
+  const [restSignal, setRestSignal] = useState({ n: 0, seconds: 0 });
+  const startRest = secs => setRestSignal(r => ({ n: r.n + 1, seconds: secs }));
+
+  // Workout mode: sets per exercise, tracked for today on this device.
+  const isWorkout = restSeconds > 0 || routine.steps.some(st => (st.sets || 1) > 1);
+  const setsKey = `calendai-sets-${routine._id}-${new Date().toLocaleDateString('en-CA')}`;
+  const [setsState, setSetsState] = useState(() => {
+    try { return JSON.parse(safeStorage.getItem(setsKey) || '') || { done: {}, delta: {} }; } catch (e) { return { done: {}, delta: {} }; }
+  });
+  const updateSets = fn => setSetsState(prev => {
+    const next = fn(prev);
+    try { safeStorage.setItem(setsKey, JSON.stringify(next)); } catch (e) {}
+    return next;
+  });
+  const totalSetsOf = st => Math.max(1, (st.sets || 1) + ((setsState.delta || {})[st._id] || 0));
+  const setsDoneOf = st => (setsState.done || {})[st._id] || 0;
+  const currentStep = isWorkout ? routine.steps.find(st => !done.has(st._id)) : null;
+  const finishSet = () => {
+    if (!currentStep) return;
+    const total = totalSetsOf(currentStep);
+    const n = Math.min(total, setsDoneOf(currentStep) + 1);
+    updateSets(p => ({ ...p, done: { ...p.done, [currentStep._id]: n } }));
+    const stepFinished = n >= total;
+    if (stepFinished) onToggle(routine, currentStep._id, true);
+    const lastOfAll = stepFinished && count + 1 >= routine.steps.length;
+    const rest = currentStep.restSeconds || restSeconds;
+    if (!lastOfAll && rest > 0) startRest(rest);
+  };
+  const undoSet = () => {
+    if (!currentStep || setsDoneOf(currentStep) < 1) return;
+    updateSets(p => ({ ...p, done: { ...p.done, [currentStep._id]: setsDoneOf(currentStep) - 1 } }));
+  };
+  const changeSets = d => {
+    if (!currentStep) return;
+    const total = totalSetsOf(currentStep);
+    if (total + d < Math.max(1, setsDoneOf(currentStep)) || total + d > 20) return;
+    updateSets(p => ({ ...p, delta: { ...p.delta, [currentStep._id]: ((p.delta || {})[currentStep._id] || 0) + d } }));
+  };
 
   return (
     <Sheet onClose={onClose} isRtl={isRtl} title={`${routine.emoji} ${routine.title}`} s={s}>
@@ -409,18 +523,51 @@ function RoutineDetail({ routine, s, isRtl, onClose, onToggle, onEdit, onDelete,
 
         {routine.description && <p className="text-slate-600 text-sm mt-4">{routine.description}</p>}
 
-        {restSeconds > 0 && <RestTimer seconds={restSeconds} color={c.ring} s={s} startSignal={restSignal} />}
+        {isWorkout && currentStep && (
+          <div className={`mt-5 rounded-3xl ${c.soft} p-5 text-center`}>
+            <p className="text-sm text-slate-500">{s.nowLabel}</p>
+            <p className="text-2xl font-extrabold text-slate-800 break-words">{currentStep.emoji ? `${currentStep.emoji} ` : ''}{currentStep.title}</p>
+            {totalSetsOf(currentStep) > 1 && (
+              <>
+                <p className={`mt-1 font-semibold ${c.text}`}>
+                  {s.setOf} {Math.min(totalSetsOf(currentStep), setsDoneOf(currentStep) + 1)} {s.ofSets} {totalSetsOf(currentStep)}
+                </p>
+                <div className="mt-2 flex justify-center gap-1.5" aria-hidden="true">
+                  {Array.from({ length: totalSetsOf(currentStep) }).map((_, i) => (
+                    <span key={i} className={`w-3 h-3 rounded-full ${i < setsDoneOf(currentStep) ? 'bg-emerald-500' : 'bg-slate-300'}`} />
+                  ))}
+                </div>
+              </>
+            )}
+            {currentStep.reps ? <p className="mt-1 text-slate-600">{currentStep.reps}</p> : null}
+            <button type="button" onClick={finishSet}
+              className="mt-4 w-full min-h-[56px] rounded-2xl bg-emerald-500 text-white text-lg font-bold inline-flex items-center justify-center gap-2 active:scale-95 transition-transform">
+              <Check className="w-6 h-6" strokeWidth={3} />
+              {setsDoneOf(currentStep) + 1 >= totalSetsOf(currentStep) ? s.finishLastSet : s.finishSet}
+            </button>
+            <div className="mt-2 flex justify-center gap-2">
+              <button type="button" onClick={() => changeSets(-1)} aria-label={`− ${s.addSet}`} className="min-h-[44px] px-4 rounded-xl bg-white border border-slate-200 text-slate-600 font-semibold">− {s.addSet}</button>
+              <button type="button" onClick={() => changeSets(1)} aria-label={`+ ${s.addSet}`} className="min-h-[44px] px-4 rounded-xl bg-white border border-slate-200 text-slate-600 font-semibold">+ {s.addSet}</button>
+              {setsDoneOf(currentStep) > 0 && (
+                <button type="button" onClick={undoSet} className="min-h-[44px] px-4 rounded-xl bg-white border border-slate-200 text-slate-600 font-semibold">↩ {s.undoSet}</button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {restSeconds > 0 && <RestTimer seconds={restSeconds} color={c.ring} s={s} startSignal={restSignal} big={isWorkout} />}
 
         <div className="space-y-2.5 mt-6">
           {routine.steps.map(step => (
             <StepRow
               key={step._id}
               step={step}
+              sub={(step.sets || 1) > 1 || step.reps ? [(step.sets || 1) > 1 ? `${step.sets} ${s.setsWord}` : '', step.reps].filter(Boolean).join(' · ') : ''}
               done={done.has(step._id)}
               onToggle={() => {
                 const willBeDone = !done.has(step._id);
                 onToggle(routine, step._id, willBeDone);
-                if (willBeDone && restSeconds > 0 && count + 1 < total) setRestSignal(n => n + 1);
+                if (willBeDone && restSeconds > 0 && count + 1 < total) startRest(restSeconds);
               }}
             />
           ))}
@@ -529,7 +676,8 @@ function RoutineEditor({ initial, s, isRtl, onClose, onSave, saving, error, lang
           <p className="text-xs text-slate-500">{s.stepsOptional}</p>
           <div className="mt-1 space-y-2">
             {draft.steps.map((st, i) => (
-              <div key={st._id || `new-${i}`} className="flex items-center gap-2">
+              <div key={st._id || `new-${i}`}>
+              <div className="flex items-center gap-2">
                 <input value={st.emoji} onChange={e => setStep(i, { emoji: e.target.value.slice(0, 4) })} placeholder="🙂" aria-label={s.icon}
                   className="w-12 min-h-[44px] rounded-xl border border-slate-300 text-center text-base bg-white" />
                 <input value={st.title} onChange={e => setStep(i, { title: e.target.value })} maxLength={80} placeholder={s.stepPh}
@@ -538,6 +686,19 @@ function RoutineEditor({ initial, s, isRtl, onClose, onSave, saving, error, lang
                   className="w-11 h-11 shrink-0 rounded-xl text-slate-400 hover:text-red-500 flex items-center justify-center" aria-label={s.del}>
                   <Minus className="w-5 h-5" />
                 </button>
+              </div>
+              {(draft.restSeconds || 0) > 0 && (
+                <div className="mt-1.5 flex items-center gap-2 ps-14 flex-wrap">
+                  <span className="text-sm text-slate-500">{s.setsShort}</span>
+                  <button type="button" aria-label={`− ${s.setsWord}`} onClick={() => setStep(i, { sets: Math.max(1, (st.sets || 1) - 1) })}
+                    className="w-11 h-11 rounded-xl bg-white border border-slate-200 text-lg font-bold text-slate-600">−</button>
+                  <span className="w-6 text-center font-bold tabular-nums">{st.sets || 1}</span>
+                  <button type="button" aria-label={`+ ${s.setsWord}`} onClick={() => setStep(i, { sets: Math.min(20, (st.sets || 1) + 1) })}
+                    className="w-11 h-11 rounded-xl bg-white border border-slate-200 text-lg font-bold text-slate-600">+</button>
+                  <input value={st.reps || ''} onChange={e => setStep(i, { reps: e.target.value.slice(0, 20) })} placeholder={s.repsPh} maxLength={20}
+                    className="flex-1 min-w-[8rem] min-h-[44px] rounded-xl border border-slate-300 px-3 text-sm bg-white" />
+                </div>
+              )}
               </div>
             ))}
           </div>

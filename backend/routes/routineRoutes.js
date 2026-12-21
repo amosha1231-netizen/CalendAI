@@ -77,7 +77,13 @@ function parseRoutineInput(body, existing) {
   const existingIds = new Set(existing ? existing.steps.map(s => String(s._id)) : []);
   const steps = rawSteps
     .map(s => {
-      const step = { title: cleanText(s && s.title, 80), emoji: cleanText(s && s.emoji, 16) };
+      const step = {
+        title: cleanText(s && s.title, 80),
+        emoji: cleanText(s && s.emoji, 16),
+        sets: Math.min(20, Math.max(1, parseInt(s && s.sets, 10) || 1)),
+        reps: cleanText(s && s.reps, 20),
+        restSeconds: Math.min(MAX_REST_SECONDS, Math.max(0, parseInt(s && s.restSeconds, 10) || 0))
+      };
       if (s && s._id && existingIds.has(String(s._id))) step._id = s._id;
       return step;
     })
@@ -131,7 +137,10 @@ function serializeRoutine(routine, userId, extra = {}) {
     description: r.description,
     emoji: r.emoji,
     color: r.color,
-    steps: (r.steps || []).map(s => ({ _id: String(s._id), title: s.title, emoji: s.emoji })),
+    steps: (r.steps || []).map(s => ({
+      _id: String(s._id), title: s.title, emoji: s.emoji,
+      sets: s.sets || 1, reps: s.reps || '', restSeconds: s.restSeconds || 0
+    })),
     days: r.days || [],
     timeOfDay: r.timeOfDay,
     kind: r.kind,
@@ -434,7 +443,7 @@ router.post('/:id/copy', async (req, res) => {
       description: source.description,
       emoji: source.emoji,
       color: source.color,
-      steps: source.steps.map(s => ({ title: s.title, emoji: s.emoji })),
+      steps: source.steps.map(s => ({ title: s.title, emoji: s.emoji, sets: s.sets || 1, reps: s.reps || '', restSeconds: s.restSeconds || 0 })),
       days: source.days,
       timeOfDay: source.timeOfDay,
       kind: source.kind,

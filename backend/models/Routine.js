@@ -5,7 +5,10 @@ const mongoose = require('mongoose');
 // found and joined by others; any one can be shared by its link code.
 const stepSchema = new mongoose.Schema({
   title: { type: String, required: true, trim: true, maxlength: 80 },
-  emoji: { type: String, default: '', maxlength: 16 }
+  emoji: { type: String, default: '', maxlength: 16 },
+  sets: { type: Number, min: 1, max: 20, default: 1 }, // workout sets; 1 = a plain step
+  reps: { type: String, default: '', maxlength: 20, trim: true }, // optional, e.g. "10" or "3x10 · 40kg"
+  restSeconds: { type: Number, min: 0, max: 600, default: 0 } // 0 = use the routine's rest
 });
 
 const participantSchema = new mongoose.Schema({
