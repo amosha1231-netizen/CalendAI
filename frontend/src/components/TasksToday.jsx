@@ -39,7 +39,9 @@ const STR = {
     community: 'קהילה',
     noTasks: 'עוד אין משימות. כתבו אחת או בחרו מהרעיונות.',
     failed: 'לא נשמר. נסו שוב.',
-    close: 'סגירה'
+    close: 'סגירה',
+    challengesTitle: 'האתגרים שלי',
+    showAll: 'הצגת הכל'
   },
   en: {
     title: "Today's tasks",
@@ -70,7 +72,9 @@ const STR = {
     community: 'Community',
     noTasks: 'No tasks yet. Write one or pick an idea.',
     failed: 'Not saved. Try again.',
-    close: 'Close'
+    close: 'Close',
+    challengesTitle: 'My challenges',
+    showAll: 'Show all'
   }
 };
 const strings = lang => STR[lang] || STR.en;
@@ -131,14 +135,79 @@ function Circle({ item, status, size = 56, onClick }) {
   );
 }
 
+const PREVIEW_COUNT = 5;
+
+/** One compact card (tasks or challenges): short preview, tap to open everything. */
+function GroupCard({ title, items, statuses, lang, onCircle, onOpenAll, onAdd, addLabel }) {
+  const s = strings(lang);
+  const done = items.filter(i => statuses[i.key] === 'done').length;
+  const shown = items.slice(0, PREVIEW_COUNT);
+  const rest = items.length - shown.length;
+  return (
+    <div className="bg-white rounded-[22px] shadow-soft p-3.5">
+      <div className="flex items-center justify-between mb-2.5">
+        <button type="button" onClick={onOpenAll} className="font-bold text-slate-800 text-start">{title}</button>
+        <span className="flex items-center gap-2">
+          <span className="text-xs font-semibold text-slate-400">{fill(s.of, { done, total: items.length })}</span>
+          {onAdd && <button onClick={onAdd} aria-label={addLabel} className="w-8 h-8 rounded-full bg-violet-50 text-violet-600 flex items-center justify-center"><Plus className="w-4 h-4" /></button>}
+        </span>
+      </div>
+      <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden mb-3">
+        <div className="h-full bg-emerald-500 transition-all" style={{ width: `${items.length ? (done / items.length) * 100 : 0}%` }} />
+      </div>
+      <div className="flex items-start gap-1">
+        {shown.map((item, i) => (
+          <Circle key={item.key} item={item} status={statuses[item.key]} onClick={() => onCircle(i)} />
+        ))}
+        {rest > 0 && (
+          <button type="button" onClick={onOpenAll} className="flex flex-col items-center shrink-0 w-[68px]" aria-label={s.showAll}>
+            <span dir="ltr" className="w-14 h-14 rounded-full bg-violet-50 text-violet-700 font-extrabold text-sm flex items-center justify-center">+{rest}</span>
+          </button>
+        )}
+        <button type="button" onClick={onOpenAll} aria-label={s.showAll} className="ms-auto self-center text-violet-400 text-xl px-1">{lang === 'he' ? '‹' : '›'}</button>
+      </div>
+    </div>
+  );
+}
+
+/** Bottom sheet with every circle of one group. */
+function GroupSheet({ title, items, statuses, lang, onCircle, onClose }) {
+  const s = strings(lang);
+  const done = items.filter(i => statuses[i.key] === 'done').length;
+  return toBody(
+    <div style={{ zIndex: 10030 }} className="fixed inset-0 flex items-end justify-center" dir={lang === 'he' ? 'rtl' : 'ltr'}>
+      <div className="absolute inset-0 bg-slate-900/40" onClick={onClose} />
+      <div className="relative w-full sm:max-w-md bg-white rounded-t-[28px] shadow-2xl max-h-[85%] overflow-y-auto px-4 pt-3" style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 20px)' }}>
+        <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto mb-3" />
+        <div className="flex items-center justify-between mb-2">
+          <h2 className="text-lg font-extrabold text-slate-800">{title}</h2>
+          <span className="flex items-center gap-2">
+            <span className="text-xs font-semibold text-slate-400">{fill(s.of, { done, total: items.length })}</span>
+            <button onClick={onClose} aria-label={s.close} className="w-8 h-8 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center"><X className="w-4 h-4" /></button>
+          </span>
+        </div>
+        <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden mb-4">
+          <div className="h-full bg-emerald-500" style={{ width: `${items.length ? (done / items.length) * 100 : 0}%` }} />
+        </div>
+        <div className="grid grid-cols-4 gap-y-3">
+          {items.map((item, i) => (
+            <div key={item.key} className="flex justify-center"><Circle item={item} status={statuses[item.key]} onClick={() => onCircle(i)} /></div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /**
- * Home card: one circle per task. Shown only when there is a task; otherwise a
- * small "write a task" entry. Tapping a circle opens it in the middle to swipe.
+ * Home: two compact cards, tasks and challenges. Each shows a short preview;
+ * tapping opens the full list. Tapping a circle opens it in the middle to swipe.
  */
 export function TasksTodayCard({ lang = 'he', user, todayEvents, onManage, onOpenChallenge }) {
   const s = strings(lang);
   const { items, statuses, setStatuses, loaded } = useTodayTasks({ user, todayEvents, lang });
-  const [focusIndex, setFocusIndex] = useState(null);
+  const [focus, setFocus] = useState(null); // { group, index }
+  const [sheet, setSheet] = useState(null); // 'tasks' | 'challenges'
 
   if (!loaded) return null;
   if (items.length === 0) {
@@ -153,34 +222,42 @@ export function TasksTodayCard({ lang = 'he', user, todayEvents, onManage, onOpe
       </button>
     );
   }
-  const done = items.filter(i => statuses[i.key] === 'done').length;
+  const groups = {
+    tasks: items.filter(i => i.source !== 'challenge'),
+    challenges: items.filter(i => i.source === 'challenge')
+  };
+  const titles = { tasks: s.title, challenges: s.challengesTitle };
+  const focusItems = focus ? groups[focus.group] : [];
   return (
-    <div className="bg-white rounded-[22px] shadow-soft p-3.5">
-      <div className="flex items-center justify-between mb-2.5">
-        <span className="font-bold text-slate-800">{s.title}</span>
-        <span className="flex items-center gap-2">
-          <span className="text-xs font-semibold text-slate-400">{fill(s.of, { done, total: items.length })}</span>
-          <button onClick={onManage} aria-label={s.add} className="w-8 h-8 rounded-full bg-violet-50 text-violet-600 flex items-center justify-center"><Plus className="w-4 h-4" /></button>
-        </span>
-      </div>
-      <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden mb-3">
-        <div className="h-full bg-emerald-500 transition-all" style={{ width: `${(done / items.length) * 100}%` }} />
-      </div>
-      <div className="flex gap-1 overflow-x-auto pb-1 -mx-1 px-1" style={{ scrollbarWidth: 'none' }}>
-        {items.map((item, i) => (
-          <Circle key={item.key} item={item} status={statuses[item.key]} onClick={() => setFocusIndex(i)} />
-        ))}
-      </div>
-      {focusIndex !== null && (
+    <div className="space-y-2.5">
+      {groups.tasks.length > 0 ? (
+        <GroupCard title={titles.tasks} items={groups.tasks} statuses={statuses} lang={lang}
+          onCircle={i => setFocus({ group: 'tasks', index: i })} onOpenAll={() => setSheet('tasks')} onAdd={onManage} addLabel={s.add} />
+      ) : (
+        <button onClick={onManage} className="w-full flex items-center gap-3 bg-white rounded-[22px] border border-dashed border-violet-300 p-3 text-start">
+          <span className="flex-1 font-semibold text-slate-800">{s.emptyTitle}</span>
+          <span className="text-sm text-slate-500 truncate">{s.emptySub}</span>
+          <Plus className="w-5 h-5 text-violet-600 shrink-0" />
+        </button>
+      )}
+      {groups.challenges.length > 0 && (
+        <GroupCard title={titles.challenges} items={groups.challenges} statuses={statuses} lang={lang}
+          onCircle={i => setFocus({ group: 'challenges', index: i })} onOpenAll={() => setSheet('challenges')} />
+      )}
+      {sheet && groups[sheet].length > 0 && !focus && (
+        <GroupSheet title={titles[sheet]} items={groups[sheet]} statuses={statuses} lang={lang}
+          onCircle={i => setFocus({ group: sheet, index: i })} onClose={() => setSheet(null)} />
+      )}
+      {focus && focusItems.length > 0 && (
         <TaskFocus
           lang={lang}
           user={user}
-          items={items}
-          startIndex={focusIndex}
+          items={focusItems}
+          startIndex={focus.index}
           statuses={statuses}
           onMarked={(key, status) => setStatuses(prev => ({ ...prev, [key]: status }))}
-          onClose={() => setFocusIndex(null)}
-          onOpenChallenge={onOpenChallenge ? (id) => { setFocusIndex(null); onOpenChallenge(id); } : null}
+          onClose={() => setFocus(null)}
+          onOpenChallenge={onOpenChallenge ? (id) => { setFocus(null); setSheet(null); onOpenChallenge(id); } : null}
         />
       )}
     </div>

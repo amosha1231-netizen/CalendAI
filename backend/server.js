@@ -362,7 +362,10 @@ app.use('/api/', (req, res, next) => {
 
   // Check if it is currently Shabbat where the requesting user is
   // (their time zone / GPS, sent by the app; Jerusalem when unknown).
-  const shabbatStatus = shabbatService.isShabbatNow(getRequestLocation(req));
+  const requestLocation = getRequestLocation(req);
+  // The closure is for users in Israel only; abroad the app stays open.
+  if (!shabbatService.isClosureLocation(requestLocation)) return next();
+  const shabbatStatus = shabbatService.isShabbatNow(requestLocation);
   if (shabbatStatus) {
     return res.status(503).json({
       isShabbat: true,
@@ -5957,6 +5960,7 @@ app.use('/api/reminders', reminderRoutes);
 app.use('/api/task-status', require('./routes/taskStatusRoutes'));
 app.use('/api/community', require('./routes/communityRoutes'));
 app.use('/api/courses', require('./routes/courseRoutes')); // lecturer courses + homework
+app.use('/api/meetings', require('./routes/meetingRoutes')); // recurring community meetings: join link, calendar, RSVP, messages
 
 // ── Social Provider Bookings (public provider directory) ──
 const providerRoutes = require('./routes/providerRoutes');
@@ -6135,13 +6139,24 @@ mongoReady
         return !owner || scheduleHasTask(owner.schedule, reminder.title);
       }
     }).start(30000, () => mongoose.connection.readyState === 1);
-    // Evening digest: tomorrow's schedule, pushed the evening before (services/eveningDigest).
+    // Evening digest: a recap of today + tomorrow's schedule, pushed the evening before (services/eveningDigest).
     require('./services/eveningDigest').createDigestDispatcher({
       User,
       PushSubscription: require('./models/PushSubscription'),
       push: require('./services/webPush'),
       isShabbatAt: reminderRoutes.isShabbatAt,
-      fetchGoogleEvents: require('./services/googleCalendar').listGoogleEventsForDay
+      fetchGoogleEvents: require('./services/googleCalendar').listGoogleEventsForDay,
+      TaskCheckin: require('./models/TaskCheckin')
+    }).start(60000, () => mongoose.connection.readyState === 1);
+    // Morning brief (Pro): today's schedule, pushed in the morning (same service, kind 'morning').
+    require('./services/eveningDigest').createDigestDispatcher({
+      kind: 'morning',
+      User,
+      PushSubscription: require('./models/PushSubscription'),
+      push: require('./services/webPush'),
+      isShabbatAt: reminderRoutes.isShabbatAt,
+      fetchGoogleEvents: require('./services/googleCalendar').listGoogleEventsForDay,
+      isPro: require('./services/subscriptions').isProActive
     }).start(60000, () => mongoose.connection.readyState === 1);
     // Homework due tomorrow: a push at 18:00 the evening before (services/courseHomework).
     require('./services/courseHomework').createHomeworkReminderDispatcher({
@@ -6151,6 +6166,12 @@ mongoReady
       notifyUser: require('./services/userNotify').notifyUser,
       isShabbatAt: reminderRoutes.isShabbatAt
     }).start(5 * 60 * 1000, () => mongoose.connection.readyState === 1);
+    // Community meetings: a push shortly before each occurrence (services/communityMeetings).
+    require('./services/communityMeetings').createMeetingReminderDispatcher({
+      CommunityMeeting: require('./models/CommunityMeeting'),
+      notifyUser: require('./services/userNotify').notifyUser,
+      isShabbatAt: reminderRoutes.isShabbatAt
+    }).start(60 * 1000, () => mongoose.connection.readyState === 1);
     app.listen(PORT, '0.0.0.0', () => {
       console.log(`Backend running at http://localhost:${PORT}`);
       startModelPriceRefresh(); // live AI prices, used when a response reports no cost

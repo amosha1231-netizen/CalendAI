@@ -108,6 +108,15 @@ const userSchema = new mongoose.Schema({
     nextFireAt: { type: Date },
     lastSentAt: { type: Date }
   },
+  // Morning brief (Pro): a push in the morning with today's schedule (services/eveningDigest, kind 'morning').
+  morningBrief: {
+    enabled: { type: Boolean, default: false },
+    time: { type: String, default: '07:00' },
+    timezone: { type: String },
+    lang: { type: String, default: 'he' },
+    nextFireAt: { type: Date },
+    lastSentAt: { type: Date }
+  },
   createdAt: { type: Date, default: Date.now }
 });
 
@@ -119,5 +128,6 @@ userSchema.index(
   { unique: true, partialFilterExpression: { 'providerProfile.slug': { $type: 'string' } } }
 );
 userSchema.index({ 'eveningDigest.enabled': 1, 'eveningDigest.nextFireAt': 1 }, { sparse: true });
+userSchema.index({ 'morningBrief.enabled': 1, 'morningBrief.nextFireAt': 1 }, { sparse: true });
 
 module.exports = mongoose.models.User || mongoose.model('User', userSchema);
