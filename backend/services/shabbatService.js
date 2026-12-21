@@ -120,6 +120,15 @@ function isClosureEnabled() {
   return !['off', 'false', '0', 'no'].includes(v);
 }
 
+/**
+ * The closure applies only to users in Israel (by time zone). Abroad the app
+ * stays open on Shabbat, including for App Store / Play reviewers.
+ */
+function isClosureLocation(location) {
+  const loc = normalizeLocation(location);
+  return ISRAEL_ZONES.has(loc.timeZone);
+}
+
 /** Is it Shabbat right now at this location (Jerusalem when omitted)? */
 function isShabbatNow(location) {
   return isShabbatTime(new Date(), location).isShabbat;
@@ -262,6 +271,7 @@ module.exports = {
   isYomTovTime,
   isRestTime,
   isClosureEnabled,
+  isClosureLocation,
   isShabbatTime,
   isShabbatNow,
   isShabbatDay,

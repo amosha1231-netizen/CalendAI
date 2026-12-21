@@ -157,5 +157,11 @@ export async function loadShabbatClosureSetting() {
 
 /** Should the app be closed right now (closure on and Shabbat where the user is)? */
 export function isShabbatClosedNow(location) {
-  return closureEnabled && isShabbatNow(location);
+  if (!closureEnabled) return false;
+  // Closed only for users in Israel; abroad the app stays open on Shabbat.
+  try {
+    const loc = location || getUserLocation();
+    if (!['Asia/Jerusalem', 'Asia/Tel_Aviv'].includes(loc.timeZone)) return false;
+  } catch (e) {}
+  return isShabbatNow(location);
 }
