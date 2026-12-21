@@ -199,7 +199,68 @@ function getShabbatStatus(location) {
   };
 }
 
+// ── Jewish holidays (Yom Tov) ──────────────────────────────
+// Days on which, like Shabbat, nothing is pushed: Rosh Hashana, Yom Kippur,
+// Sukkot I, Shmini Atzeret, Pesach I and VII, Shavuot (plus the second days
+// outside Israel). Uses @hebcal/core so the dates never need a table.
+let hebcal = null;
+function loadHebcal() {
+  if (hebcal === null) {
+    try { hebcal = require('@hebcal/core'); } catch (e) { hebcal = false; }
+  }
+  return hebcal || null;
+}
+
+const ISRAEL_ZONES = new Set(['Asia/Jerusalem', 'Asia/Tel_Aviv']);
+
+/** YYYY-MM-DD of `date` in `timeZone`. */
+function localIsoDate(date, timeZone) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+}
+
+/** Is this calendar day (YYYY-MM-DD) a Yom Tov? `inIsrael` picks one-day or two-day holidays. */
+function isYomTovDate(isoDate, inIsrael = true) {
+  const lib = loadHebcal();
+  if (!lib || !isIsoDate(isoDate)) return false;
+  try {
+    const [y, m, d] = isoDate.split('-').map(Number);
+    const events = lib.HebrewCalendar.getHolidaysOnDate(new Date(y, m - 1, d), inIsrael) || [];
+    return events.some(ev => (ev.getFlags() & lib.flags.CHAG) !== 0);
+  } catch (e) {
+    return false;
+  }
+}
+
+/**
+ * Does `date` fall in a Yom Tov at this location? Like Shabbat, a holiday runs
+ * from candle-lighting on the evening before to havdalah on its own evening.
+ */
+function isYomTovTime(date, location) {
+  try {
+    const when = date instanceof Date && !isNaN(date.getTime()) ? date : new Date();
+    const loc = normalizeLocation(location);
+    const inIsrael = ISRAEL_ZONES.has(loc.timeZone);
+    const noon = localNoon(when, loc.timeZone, 0);
+    const today = localIsoDate(noon, loc.timeZone);
+    const tomorrow = localIsoDate(new Date(noon.getTime() + DAY_MS), loc.timeZone);
+    const sunset = getSunset(noon, loc).getTime();
+    if (isYomTovDate(today, inIsrael) && when.getTime() < sunset + HAVDALAH_OFFSET * 60000) return true;
+    if (isYomTovDate(tomorrow, inIsrael) && when.getTime() >= sunset + CANDLE_LIGHTING_OFFSET * 60000) return true;
+    return false;
+  } catch (e) {
+    return false;
+  }
+}
+
+/** Shabbat or Yom Tov: the times when nothing is sent to users. */
+function isRestTime(date, location) {
+  return isShabbatTime(date, location).isShabbat === true || isYomTovTime(date, location);
+}
+
 module.exports = {
+  isYomTovDate,
+  isYomTovTime,
+  isRestTime,
   isClosureEnabled,
   isShabbatTime,
   isShabbatNow,

@@ -8,6 +8,7 @@
  * Without them push is off and the app falls back to in-app pings.
  */
 const webpush = require('web-push');
+const apns = require('./apns');
 
 let configured = null;
 
@@ -39,6 +40,8 @@ function getPublicKey() {
  * @returns {Promise<{ ok: boolean, gone?: boolean, error?: string }>} gone = the browser dropped it.
  */
 async function send(subscription, payload) {
+  // An iPhone app registered with an Apple device token: go through APNs.
+  if (subscription && subscription.platform === 'ios') return apns.send(subscription, payload);
   if (!isConfigured()) return { ok: false, error: 'not-configured' };
   try {
     await webpush.sendNotification(
@@ -53,4 +56,9 @@ async function send(subscription, payload) {
   }
 }
 
-module.exports = { isConfigured, getPublicKey, send };
+/** Can the server push to anybody: browsers (VAPID) or iPhones (APNs)? */
+function isAnyConfigured() {
+  return isConfigured() || apns.isConfigured();
+}
+
+module.exports = { isConfigured, isAnyConfigured, getPublicKey, send };

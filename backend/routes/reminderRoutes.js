@@ -11,8 +11,10 @@ const { getRequestTimeZone, buildLocation, DEFAULT_TIMEZONE } = require('../serv
 const schedule = require('../services/reminderSchedule');
 const shabbatService = require('../services/shabbatService');
 const webPush = require('../services/webPush');
+const apns = require('../services/apns');
 const User = require('../models/User');
-const { nextDigestFire, DEFAULT_TIME: DIGEST_DEFAULT_TIME } = require('../services/eveningDigest');
+const { nextDigestFire, DEFAULT_TIME: DIGEST_DEFAULT_TIME, MORNING_DEFAULT_TIME } = require('../services/eveningDigest');
+const { isProActive } = require('../services/subscriptions');
 const { scheduleHasTask } = require('../services/taskPings');
 const { isSinglePingText, wantsNag, isAcked } = require('../services/reminderNag');
 
@@ -53,7 +55,7 @@ function requireUser(req, res) {
 /** True when `instant` falls within Shabbat in the given time zone. */
 function isShabbatAt(instant, timeZone) {
   try {
-    return shabbatService.isShabbatTime(instant, buildLocation({ timeZone })).isShabbat === true;
+    return shabbatService.isRestTime(instant, buildLocation({ timeZone })); // Shabbat and Jewish holidays
   } catch (e) {
     return false;
   }
@@ -156,7 +158,7 @@ router.get('/', async (req, res) => {
       if (a.active !== b.active) return a.active ? -1 : 1;
       return (a.nextFireAt ? new Date(a.nextFireAt).getTime() : Infinity) - (b.nextFireAt ? new Date(b.nextFireAt).getTime() : Infinity);
     });
-    const subscriptions = await PushSubscription.countDocuments({ userId });
+    const subscriptions = await PushSubscription.countDocuments({ userId, platform: { $ne: 'ios' } });
     res.json({ reminders: list, push: { available: webPush.isConfigured(), publicKey: webPush.getPublicKey(), subscriptions } });
   } catch (err) {
     console.error('List reminders error:', err);
@@ -203,6 +205,55 @@ router.put('/evening-digest', async (req, res) => {
     res.json({ digest: { enabled, time, nextFireAt: digest.nextFireAt } });
   } catch (err) {
     console.error('Save evening digest error:', err);
+    res.status(500).json({ error: 'שגיאה בשמירת ההגדרות.' });
+  }
+});
+
+// GET /api/reminders/morning-brief — the "today's schedule" morning push (Pro)
+router.get('/morning-brief', async (req, res) => {
+  const userId = requireUser(req, res);
+  if (!userId) return;
+  try {
+    const user = await User.findById(userId, { morningBrief: 1, proExpiresAt: 1 }).lean();
+    const d = (user && user.morningBrief) || {};
+    const pro = isProActive(user);
+    res.json({ brief: { enabled: d.enabled === true, time: d.time || MORNING_DEFAULT_TIME, nextFireAt: d.enabled && pro ? d.nextFireAt || null : null, pro } });
+  } catch (err) {
+    console.error('Get morning brief error:', err);
+    res.status(500).json({ error: 'שגיאה בטעינת ההגדרות.' });
+  }
+});
+
+// PUT /api/reminders/morning-brief — { enabled, time: "HH:mm", lang }. Turning it on needs Pro.
+router.put('/morning-brief', async (req, res) => {
+  const userId = requireUser(req, res);
+  if (!userId) return;
+  try {
+    const body = req.body || {};
+    const time = schedule.normalizeTime(body.time || MORNING_DEFAULT_TIME);
+    if (!time) return res.status(400).json({ error: INVALID_MESSAGES.time, field: 'time' });
+    const owner = await User.findById(userId, { proExpiresAt: 1 }).lean();
+    if (!owner) return res.status(404).json({ error: 'משתמש לא נמצא.' });
+    const pro = isProActive(owner);
+    const enabled = body.enabled === true;
+    if (enabled && !pro) {
+      return res.status(402).json({ error: 'סיכום הבוקר זמין במנוי Pro.', code: 'pro_required' });
+    }
+    const timezone = getRequestTimeZone(req) || DEFAULT_TIMEZONE;
+    const brief = { enabled, time, timezone, lang: body.lang === 'en' ? 'en' : 'he' };
+    brief.nextFireAt = enabled ? nextDigestFire(brief, new Date(), isShabbatAt, MORNING_DEFAULT_TIME) : null;
+    await User.updateOne({ _id: userId }, {
+      $set: {
+        'morningBrief.enabled': brief.enabled,
+        'morningBrief.time': brief.time,
+        'morningBrief.timezone': brief.timezone,
+        'morningBrief.lang': brief.lang,
+        'morningBrief.nextFireAt': brief.nextFireAt
+      }
+    });
+    res.json({ brief: { enabled, time, nextFireAt: brief.nextFireAt, pro } });
+  } catch (err) {
+    console.error('Save morning brief error:', err);
     res.status(500).json({ error: 'שגיאה בשמירת ההגדרות.' });
   }
 });
@@ -355,11 +406,50 @@ router.post('/push/unsubscribe', async (req, res) => {
   }
 });
 
-// POST /api/reminders/push/test — send a test ping to all the user's browsers
+// POST /api/reminders/push/native-register — save this iPhone app's APNs device token
+router.post('/push/native-register', async (req, res) => {
+  const userId = requireUser(req, res);
+  if (!userId) return;
+  const token = req.body && typeof req.body.token === 'string' ? req.body.token.trim() : '';
+  if (!/^[0-9a-fA-F]{32,200}$/.test(token)) return res.status(400).json({ error: 'Invalid device token.' });
+  // 503 tells the app to keep scheduling its own local pings until the server can push.
+  if (!apns.isConfigured()) return res.status(503).json({ error: 'Push notifications for the app are not configured on the server.' });
+  try {
+    const lower = token.toLowerCase();
+    await PushSubscription.findOneAndUpdate(
+      { endpoint: `apns:${lower}` },
+      { $set: { userId, platform: 'ios', deviceToken: lower, endpoint: `apns:${lower}`, userAgent: String(req.get('user-agent') || '').slice(0, 300) } },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    );
+    // One phone, one account: drop this token from anyone else who used it before.
+    await PushSubscription.deleteMany({ platform: 'ios', deviceToken: lower, userId: { $ne: userId } });
+    const extra = await PushSubscription.find({ userId }).sort({ updatedAt: -1 }).skip(MAX_SUBSCRIPTIONS_PER_USER).select('_id').lean();
+    if (extra.length) await PushSubscription.deleteMany({ _id: { $in: extra.map(s => s._id) } });
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('Native push register error:', err);
+    res.status(500).json({ error: 'Could not save the device token.' });
+  }
+});
+
+// POST /api/reminders/push/native-unregister — forget this iPhone (sign-out)
+router.post('/push/native-unregister', async (req, res) => {
+  const userId = requireUser(req, res);
+  if (!userId) return;
+  const token = req.body && typeof req.body.token === 'string' ? req.body.token.trim().toLowerCase() : '';
+  try {
+    await PushSubscription.deleteOne({ userId, platform: 'ios', deviceToken: token });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: 'Could not remove the device token.' });
+  }
+});
+
+// POST /api/reminders/push/test — send a test ping to all the user's browsers and phones
 router.post('/push/test', async (req, res) => {
   const userId = requireUser(req, res);
   if (!userId) return;
-  if (!webPush.isConfigured()) return res.status(503).json({ error: 'Push notifications are not configured on the server.' });
+  if (!webPush.isAnyConfigured()) return res.status(503).json({ error: 'Push notifications are not configured on the server.' });
   try {
     const subs = await PushSubscription.find({ userId }).lean();
     const lang = req.body && req.body.lang === 'he' ? 'he' : 'en';
