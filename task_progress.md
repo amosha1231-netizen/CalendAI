@@ -178,6 +178,43 @@ round is one `git log`/`git show` away if ever needed.
 
 ## Latest run notes
 
+### Round 205 (2026-12-21): fast verify-only check, master moved but no drift into in-scope files
+
+Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
+(frontend): clean. `node --test` (backend): 321 tests, 305 pass, 16 fail —
+confirmed by exact test name to be only the documented `mongodb-memory-server`
+set (credit concurrency x2, webhook idempotency x1, booking-link claim race
+x1, mutual session claim/cancel races x6, provider booking claim/cancel races
+x3, owner-refill/owner-match tests x3). `node --check` on all 9 in-scope
+backend files plus `server.js`/`aiService.js`/the 3 other boot-required
+models: clean. Confirmed the 5 original scope items are still present in the
+code (`setInputText("")` in `frontend/src/App.jsx`; `multer` +
+`parseImageWithVision` + `/api/parse-image` in `backend/server.js`/
+`aiService.js`).
+
+Drift check: `git fetch origin master` — moved from `684da8f` to `1cccc83`
+(1 new commit, PR #144: "Fix month arrow direction, Hebrew date follows
+selected day, year in Hebrew letters"). Diff touches only
+`frontend/src/components/DayView.jsx`, `MonthlyCalendar.jsx`, and
+`frontend/src/utils/hebrewCalendar.js` — none of the 10 in-scope files, no
+schema touch. Not a conflict; noted for the record only. `gh api -X GET
+repos/.../pulls -f state=all -f per_page=100 --paginate` (145 PRs, one more
+than round 204's 144 — that's #144 above — checked in full) — still none
+with `base.ref == wip/mutual-provider-booking`.
+
+Checked for a reply to the standing escalation (`ReadNotifications`): none
+queued.
+
+Items 1-4 are unchanged and still open, still blocked on the same human
+decision from round 117/136/145/171/191 (rebase `wip/mutual-provider-booking`
+onto master, or close this branch out). Round 191's re-escalation
+(2026-12-17 13:08 UTC) is about 3 days 16 hours old as of this run — still
+short of the ~5-day repeat-notification threshold (crosses ~2026-12-22
+13:08 UTC, roughly a day from now), and this round found no new finding, no
+drift reaching in-scope files, no regression, so per the established cadence
+no notification is sent this round. The next round (whenever it falls after
+~2026-12-22 13:08 UTC) should re-escalate if still no reply.
+
 ### Round 204 (2026-12-20): fast verify-only check, no drift since round 203
 
 Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
