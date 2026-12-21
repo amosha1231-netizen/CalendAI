@@ -36,6 +36,7 @@ import Routines, { consumeSharedRoutineParam, clearSharedRoutineParam } from "./
 import WeekStrip from "./components/WeekStrip";
 import { formatTimeString } from "./utils/timeFormat";
 import { TasksTodayCard, TasksSheet, notifyTasksChanged } from "./components/TasksToday";
+import { MeetingsSheet, consumeMeetingLink, clearPendingMeeting, MEETINGS_CHANGED_EVENT } from "./components/CommunityMeetings";
 import { HomeworkCard, HomeworkChip, HomeworkDetail, CoursesSheet, useHomework, homeworkOnDate, consumeCourseLink, clearPendingCourse } from "./components/Homework";
 import { WeatherChip, WeatherSheet, DailyTipsCard } from "./components/DailyTips";
 import { startLiveSync, sameData } from "./utils/liveSync";
@@ -375,6 +376,20 @@ function AppRoutes() {
     if (code) setCoursesSheet(prev => prev || { code });
   }, [isAuthenticated]);
 
+  // Joining, leaving or changing a meeting changes the calendar: reload it.
+  useEffect(() => {
+    const reload = () => fetchSchedule({ background: true });
+    window.addEventListener(MEETINGS_CHANGED_EVENT, reload);
+    return () => window.removeEventListener(MEETINGS_CHANGED_EVENT, reload);
+  }, [fetchSchedule]);
+
+  // A meeting link opened before signing in, or a tapped meeting notification.
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const link = consumeMeetingLink();
+    if (link) setMeetingsSheet(prev => prev || link);
+  }, [isAuthenticated]);
+
   // ?homework=1 comes from a tapped homework notification.
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -602,6 +617,9 @@ function AppRoutes() {
     const code = consumeCourseLink();
     return code ? { code } : null;
   }); // null | { code? }
+  // Recurring community meetings (components/CommunityMeetings.jsx): a /m/<code> link
+  // opens the join screen, a tapped notification (?meeting=<id>) opens the meeting.
+  const [meetingsSheet, setMeetingsSheet] = useState(() => consumeMeetingLink()); // null | { code? , id? }
   const [homeworkDetail, setHomeworkDetail] = useState(null);
   const homework = useHomework(user);
   const openCourses = useCallback(() => setCoursesSheet({}), []);
@@ -2156,6 +2174,17 @@ function AppRoutes() {
           toggleLanguage={toggleLanguage}
         />
         {emailAuthModal}
+        {meetingsSheet && (
+          <MeetingsSheet
+            key={meetingsSheet.code || meetingsSheet.id || 'meetings'}
+            lang={lang}
+            user={user}
+            initialCode={meetingsSheet.code || null}
+            initialId={meetingsSheet.id || null}
+            onClose={() => { setMeetingsSheet(null); clearPendingMeeting(); fetchSchedule && fetchSchedule(); }}
+            onRequireLogin={() => { setMeetingsSheet(null); if (currentView !== 'landing') handleLogin(lang); }}
+          />
+        )}
         {coursesSheet && (
         <CoursesSheet
           key={coursesSheet.code || 'courses'}
@@ -2197,7 +2226,7 @@ function AppRoutes() {
     const nl = getNavLabels(lang);
     const credits = user ? normalizeCredits(user.aiCredits) : undefined;
     const meetOpen = currentView === 'mutual' || showWizard || showSendInvite;
-    const toolsOpen = showTasks || showReminders || showAlarmSettings || showExpenses || showJournal || showPublicGoals || showChallengeDetail || showHistoryModal || !!coursesSheet;
+    const toolsOpen = showTasks || showReminders || showAlarmSettings || showExpenses || showJournal || showPublicGoals || showChallengeDetail || showHistoryModal || !!coursesSheet || !!meetingsSheet;
     // The account drawer opens from the header avatar; routines live under Tools.
     const activeNav = navSheet || ((routinesView || toolsOpen) ? 'tools' : meetOpen ? 'meet' : 'home');
     const tabs = [
@@ -2272,6 +2301,7 @@ function AppRoutes() {
       ],
       tools: [
         { id: 'tasks', label: lang === 'he' ? 'משימות ואתגרים' : 'Tasks and challenges', sub: lang === 'he' ? 'עיגול לכל משימה, מחליקים כשמסיימים' : 'A circle per task, swipe when done', icon: CheckSquare, tone: 'bg-emerald-50 text-emerald-600', onClick: run(() => setShowTasks(true)) },
+        { id: 'meetings', label: lang === 'he' ? 'מפגשים קבועים' : 'Recurring meetings', sub: lang === 'he' ? 'שולחים קישור לקבוצה, והמפגש נכנס ליומן של כולם' : 'Share a link, the meeting lands in everyone\'s calendar', icon: Users, tone: 'bg-pink-50 text-pink-600', onClick: run(() => setMeetingsSheet({})) },
         { id: 'courses', label: lang === 'he' ? 'קורסים ושיעורי בית' : 'Courses and homework', sub: lang === 'he' ? 'מרצים: פותחים קורס, ושיעורי הבית מופיעים לסטודנטים ביומן' : 'Lecturers: open a course, homework shows in students\' calendars', icon: GraduationCap, tone: 'bg-violet-50 text-violet-600', onClick: run(() => setCoursesSheet({})) },
         { id: 'routines', label: nl.routines, sub: nl.routinesSub, icon: ListChecks, tone: 'bg-violet-50 text-violet-600', onClick: run(() => setRoutinesView('today')) },
         { id: 'alarm', label: nl.alarm, sub: nl.alarmSub, icon: AlarmClock, tone: 'bg-amber-50 text-amber-600', onClick: run(() => setShowAlarmSettings(true)) },
@@ -3628,6 +3658,17 @@ function AppRoutes() {
 
       {showWeather && (
         <WeatherSheet lang={lang} onClose={() => setShowWeather(false)} />
+      )}
+      {meetingsSheet && (
+          <MeetingsSheet
+            key={meetingsSheet.code || meetingsSheet.id || 'meetings'}
+            lang={lang}
+            user={user}
+            initialCode={meetingsSheet.code || null}
+            initialId={meetingsSheet.id || null}
+            onClose={() => { setMeetingsSheet(null); clearPendingMeeting(); fetchSchedule && fetchSchedule(); }}
+            onRequireLogin={() => { setMeetingsSheet(null); if (currentView !== 'landing') handleLogin(lang); }}
+          />
       )}
       {coursesSheet && (
         <CoursesSheet
