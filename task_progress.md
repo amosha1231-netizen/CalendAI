@@ -178,6 +178,36 @@ round is one `git log`/`git show` away if ever needed.
 
 ## Latest run notes
 
+### Round 212 (2026-12-22): fast verify-only check, no drift since round 211, no re-escalation (just sent)
+
+Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
+(frontend): clean. `node --test` (backend): 321 tests, 305 pass, 16 fail —
+confirmed by exact test name to be only the documented `mongodb-memory-server`
+set (credit concurrency x2, webhook idempotency x1, booking-link claim race
+x1, mutual session claim/cancel races x6, provider booking claim/cancel races
+x3, owner-refill/owner-match tests x3). `node --check` on all 9 in-scope
+backend files plus `server.js`/`aiService.js`/the 3 other boot-required
+models: clean. Confirmed the 5 original scope items are still present in the
+code (`setInputText("")` in `frontend/src/App.jsx`; `multer` +
+`parseImageWithVision` + `/api/parse-image` in `backend/server.js`/
+`aiService.js`).
+
+Drift check: `git fetch origin master` — still `e75cb3f`, unchanged since
+round 211. `gh api -X GET repos/.../pulls -f state=all -f per_page=100
+--paginate` (148 PRs, checked in full) — still none with `base.ref ==
+wip/mutual-provider-booking`. `ReadNotifications`: none queued (no reply to
+round 211's re-escalation, which was sent only hours before this run fired).
+
+Items 1-4 are unchanged and still open, still blocked on the same human
+decision from round 117/136/145/171/191/211 (rebase
+`wip/mutual-provider-booking` onto master, or close this branch out). Round
+211 re-escalated this ~5 hours before this run (2026-12-22 13:10 UTC); the
+next ~5-day repeat-notification threshold doesn't cross until roughly
+2026-12-27. No new finding/regression/conflicting drift this round, so per
+the established cadence no notification is sent — withholding until either
+a reply arrives, a real conflicting change lands in an in-scope file, or the
+threshold crosses again.
+
 ### Round 211 (2026-12-22): fast verify-only check, no drift since round 210; re-escalated item 1 (5-day threshold crossed)
 
 Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
