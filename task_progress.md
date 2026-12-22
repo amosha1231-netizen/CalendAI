@@ -178,6 +178,52 @@ round is one `git log`/`git show` away if ever needed.
 
 ## Latest run notes
 
+### Round 209 (2026-12-22): fast verify-only check, master moved (#148) but only additive drift
+
+Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
+(frontend): clean. `node --test` (backend): 321 tests, 305 pass, 16 fail —
+confirmed by exact test name to be only the documented `mongodb-memory-server`
+set (credit concurrency x2, webhook idempotency x1, booking-link claim race
+x1, mutual session claim/cancel races x6, provider booking claim/cancel races
+x3, owner-refill/owner-match tests x3). `node --check` on all 9 in-scope
+backend files plus `server.js`/`aiService.js`/the 3 other boot-required
+models: clean. Confirmed the 5 original scope items are still present in the
+code (`setInputText("")` in `frontend/src/App.jsx`; `multer` +
+`parseImageWithVision` + `/api/parse-image` in `backend/server.js`/
+`aiService.js`).
+
+Drift check: `git fetch origin master` — moved `0e4a9a0` → `e75cb3f` (PR
+#148, "Workout mode for routines" — sets per exercise, rest timer,
+screen-wake) plus, per `git diff --stat` over that range, a much larger
+"community meetings"/invites feature (new `CommunityMeeting`/`Invite`/
+`MeetingMessage` models, `meetingRoutes.js`, `communityMeetings.js`,
+`importMeeting.js`, `meetingPings.js`, `myMeetings.js`, several new frontend
+components) that landed in the same range without its own PR number showing
+up in this diff — 29 files, +3386/-117. Diffed the full range against all 10
+in-scope files plus `backend/models/User.js`: only
+`frontend/src/components/MutualScheduler.jsx` touched (+16 lines) — a new
+"My meetings" entry point/button rendering the new `MyMeetings` component,
+purely additive (new import, new `step === 'mine'` branch, new button in the
+`start` view); nothing removed or renamed, no prop/behavior change to
+existing code paths. `backend/models/User.js` and the other 9 in-scope files:
+untouched. Not a conflict, and doesn't sharpen the open items; noted for the
+record only.
+
+`gh api -X GET repos/.../pulls -f state=all -f per_page=100 --paginate` (148
+PRs, checked in full) — still none with `base.ref ==
+wip/mutual-provider-booking`. `ReadNotifications`: none queued (no reply to
+any prior escalation).
+
+Items 1-4 are unchanged and still open, still blocked on the same human
+decision from round 117/136/145/171/191 (rebase `wip/mutual-provider-booking`
+onto master, or close this branch out). Round 191's re-escalation
+(2026-12-17 13:08 UTC) is about 4 days 16 hours old as of this run — still
+short of the ~5-day repeat-notification threshold (crosses ~2026-12-22
+13:08 UTC, roughly 8 hours from this run), and this round found no new
+finding, no conflicting drift reaching in-scope files, no regression, so per
+the established cadence no notification is sent this round. The next run
+after ~2026-12-22 13:08 UTC should re-escalate if still no reply.
+
 ### Round 208 (2026-12-21): fast verify-only check, no drift since round 207
 
 Fresh `npm install` in both `frontend/` and `backend/`. `npm run build`
