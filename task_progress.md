@@ -178,6 +178,42 @@ round is one `git log`/`git show` away if ever needed.
 
 ## Latest run notes
 
+### Round 215 (2026-12-23): fast verify-only check, master moved (#151) but no drift into in-scope files
+
+`git fetch origin master`: moved `5ac4b45` → `97ad7ce` (PR #151, "Add
+friends from community meetings: participant list and mutual friend
+requests") since round 214's check (which was current as of `5ac4b45`,
+itself one commit past what round 214 compared against). Diffed
+`5ac4b45..origin/master`: touches only `backend/models/Friendship.js`
+(new), `backend/routes/friendRoutes.js` (new),
+`backend/test/friendRoutes.test.js` (new), `backend/routes/
+meetingRoutes.js`, `backend/server.js` (route wiring),
+`frontend/src/components/CommunityMeetings.jsx`,
+`frontend/src/pages/AdminCosts.jsx` — none of the 10 in-scope files.
+Purely additive/unrelated feature, no drift.
+
+Fresh `npm install` in both `frontend/` and `backend/` (backend hit the
+documented `fastdl.mongodb.org` proxy block again, as expected). `npm run
+build` (frontend): clean, same chunk-size warning as every prior round
+(pre-existing, not a regression). `node --test` (backend): 321 tests, 305
+pass, 16 fail — confirmed by exact test name to be exactly the documented
+`mongodb-memory-server` set (credit concurrency x2, webhook idempotency
+x1, booking-link claim race x1, mutual session claim/cancel races x6,
+provider booking claim/cancel races x3, owner-refill/owner-match tests
+x3), identical list to round 214. `node --check` on all 9 in-scope
+backend `.js` files plus `server.js`/`aiService.js`/the 3 other
+boot-required models: clean (the 4 in-scope frontend files are `.jsx`,
+which `node --check` can't parse directly — those are covered by the
+Vite build instead, which passed). `gh api .../pulls` for this branch:
+still only the two closed PRs (#17, #28); no open PR.
+
+Re-escalation check: last escalation was round 211 (2026-12-22), one day
+before this round — nowhere near the ~5-day silence-gap threshold, and no
+new finding/regression/conflicting drift this round, so per the
+round-171 policy this is a routine no-drift round and no notification is
+sent. Item 1 (rebase-vs-close-out decision) remains open and unanswered
+since round 117.
+
 ### Round 214 (2026-12-23): fast verify-only check, master moved (#150) but no drift into in-scope files
 
 Fresh `npm install` in both `frontend/` and `backend/` (backend hit the
