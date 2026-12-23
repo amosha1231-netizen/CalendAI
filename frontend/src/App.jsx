@@ -66,6 +66,7 @@ import { prepareImageForUpload } from "./utils/imageResize";
 import { isNativeApp, startOAuth } from './utils/nativeApp';
 import { unregisterNativePush } from './utils/nativePush';
 import { reportClientError, waitUntilVisible } from './utils/clientLog';
+import { reportLeaving, reportBack } from './utils/backgroundParse';
 import { isAppleSignInAvailable, signInWithApple } from './utils/appleSignIn';
 import AppleLogo from './components/AppleLogo';
 import { isIapAvailable } from './utils/inAppPurchase';
@@ -281,6 +282,12 @@ function AppRoutes() {
   // Set by "Not this: add it as new" so the next send skips the cancel check.
   const noCancelRef = useRef(false);
   const parseButtonRef = useRef(null);
+  // Leaving the app mid-request or with the card open: the server saves the proposal (utils/backgroundParse).
+  const inflightParseRef = useRef(null);   // { text, location, eventType, duration } while the AI works
+  const leftWithParseRef = useRef(false);  // the server was told this proposal may be saved without us
+  const backgroundCheckRef = useRef(null); // promise of the "I'm back" answer
+  const parsePreviewRef = useRef(null);
+  const previewSavingRef = useRef(false);
 
   // Voice-to-Text State
   const [isListening, setIsListening] = useState(false);
@@ -1411,6 +1418,51 @@ function AppRoutes() {
     if (!error) setParseRetryable(false);
   }, [error]);
 
+  useEffect(() => { parsePreviewRef.current = parsePreview; }, [parsePreview]);
+  useEffect(() => { previewSavingRef.current = previewSaving; }, [previewSaving]);
+
+  // Leaving the app before approving: after a few seconds the server saves what the AI
+  // proposed (plain additions only) and sends "I scheduled ... for you". Coming back
+  // within that time cancels it; later, the app shows what was saved.
+  useEffect(() => {
+    if (typeof document === 'undefined') return undefined;
+    const onChange = () => {
+      try {
+        if (document.visibilityState === 'hidden') {
+          if (leftWithParseRef.current || previewSavingRef.current) return;
+          const preview = parsePreviewRef.current;
+          const inflight = inflightParseRef.current;
+          if (preview && preview.items?.length) {
+            leftWithParseRef.current = true;
+            reportLeaving({
+              request: { text: preview.text, location: selectedLocation, eventType: DEFAULT_EVENT_TYPE, duration: DEFAULT_DURATION },
+              items: preview.items, edited: preview.edited, lang, headers: getAuthHeaders()
+            });
+          } else if (inflight) {
+            leftWithParseRef.current = true;
+            reportLeaving({ request: inflight, lang, headers: getAuthHeaders() });
+          }
+        } else if (document.visibilityState === 'visible' && leftWithParseRef.current) {
+          leftWithParseRef.current = false;
+          const check = reportBack(getAuthHeaders()).then(async ({ saved }) => {
+            if (saved) {
+              clearInputDraft();
+              setParsePreview(null);
+              setConflicts([]);
+              setRemindersRefresh(n => n + 1);
+              await fetchSchedule();
+              setSuccess(saved.message || saved.replyMessage || '');
+            }
+            return { saved };
+          });
+          backgroundCheckRef.current = check;
+        }
+      } catch (e) {}
+    };
+    document.addEventListener('visibilitychange', onChange);
+    return () => document.removeEventListener('visibilitychange', onChange);
+  });
+
   const clearInputDraft = () => {
     pendingInputRef.current = "";
     try { safeStorage.removeItem(INPUT_DRAFT_KEY); } catch (e) {}
@@ -1444,6 +1496,9 @@ function AppRoutes() {
     setCancelPreview(null);
     const noCancel = noCancelRef.current;
     noCancelRef.current = false;
+    backgroundCheckRef.current = null;
+    leftWithParseRef.current = false;
+    inflightParseRef.current = { text: submittedText, location: selectedLocation, eventType: DEFAULT_EVENT_TYPE, duration: DEFAULT_DURATION };
     const startedAt = Date.now();
     let stage = 'send';
     let httpStatus = '';
@@ -1505,6 +1560,11 @@ function AppRoutes() {
       const data = await res.json();
       stage = 'show';
       applyCreditsFromResponse(data);
+      // The server already saved this proposal while we were away: do not show it again.
+      if (backgroundCheckRef.current) {
+        const back = await backgroundCheckRef.current;
+        if (back && back.saved) return;
+      }
       if (data.businessHours) {
         // Opening/closing the business's booking hours: confirm on a card.
         if (data.businessHours.action === 'ask') restoreInput();
@@ -1549,6 +1609,7 @@ function AppRoutes() {
         setError(err.message);
       }
     } finally {
+      inflightParseRef.current = null;
       setLoading(false);
     }
   };
@@ -1557,6 +1618,7 @@ function AppRoutes() {
     if (!parsePreview || previewSaving) return;
     setPreviewSaving(true);
     setError("");
+    backgroundCheckRef.current = null;
     try {
       const events = parsePreview.items.map(({ key, conflicts: _conflicts, ...ev }) => ev);
       const res = await fetch(`${API_BASE}/api/parse-schedule/confirm`, {
