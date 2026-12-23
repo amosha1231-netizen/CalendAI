@@ -16,6 +16,7 @@ const mongoose = require('mongoose');
 const CommunityMeeting = require('../models/CommunityMeeting');
 const MeetingMessage = require('../models/MeetingMessage');
 const User = require('../models/User');
+const Friendship = require('../models/Friendship');
 const { notifyUser } = require('../services/userNotify');
 const { publicName, checkPostText, israelDate, addDays } = require('../services/challengeCommunity');
 const cm = require('../services/communityMeetings');
@@ -247,6 +248,34 @@ router.get('/:id', async (req, res) => {
   } catch (err) {
     console.error('Meeting page error:', err);
     res.status(500).json({ error: 'שגיאה בטעינת המפגש.' });
+  }
+});
+
+// GET /api/meetings/:id/members → who is in the meeting (first name + initial), with my friendship state
+router.get('/:id/members', async (req, res) => {
+  try {
+    const userId = requireUser(req, res);
+    if (!userId) return;
+    const meeting = await loadMeeting(req, res, userId);
+    if (!meeting) return;
+    const ids = everyoneOf(meeting);
+    const nameOf = await namesFor(ids);
+    const uid = new ObjectId(userId);
+    const rows = await Friendship.find({ $or: [{ requesterId: uid }, { recipientId: uid }] }).lean();
+    const byOther = new Map(rows.map(f => [String(String(f.requesterId) === userId ? f.recipientId : f.requesterId), f]));
+    const organizerId = String(meeting.organizerId?._id || meeting.organizerId);
+    res.json({
+      members: ids.map(id => {
+        const f = byOther.get(String(id));
+        let friend = 'none';
+        if (String(id) === userId) friend = 'me';
+        else if (f) friend = f.status === 'accepted' ? 'friends' : (String(f.requesterId) === userId ? 'requested' : 'incoming');
+        return { userId: String(id), name: nameOf(id), organizer: String(id) === organizerId, friend, ...(friend === 'incoming' ? { requestId: String(f._id) } : {}) };
+      })
+    });
+  } catch (err) {
+    console.error('Meeting members error:', err);
+    res.status(500).json({ error: 'שגיאה בטעינת המשתתפים.' });
   }
 });
 

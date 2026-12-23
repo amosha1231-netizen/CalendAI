@@ -5961,6 +5961,7 @@ app.use('/api/task-status', require('./routes/taskStatusRoutes'));
 app.use('/api/community', require('./routes/communityRoutes'));
 app.use('/api/courses', require('./routes/courseRoutes')); // lecturer courses + homework
 app.use('/api/meetings', require('./routes/meetingRoutes')); // recurring community meetings: join link, calendar, RSVP, messages
+app.use('/api/friends', require('./routes/friendRoutes')); // mutual friends list, requests come from shared community meetings
 
 // ── Social Provider Bookings (public provider directory) ──
 const providerRoutes = require('./routes/providerRoutes');

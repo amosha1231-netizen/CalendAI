@@ -46,6 +46,8 @@ const STR = {
     rulesTitle: 'כללי הקהילה', rules: ['כותבים בכבוד, בלי קללות או הסתה.', 'בלי קישורים, פרסומות, מיילים או מספרי טלפון.', 'ההודעות גלויות לכל המשתתפים עם השם הפרטי ואות ראשונה של משפחה.', 'הודעה שמקבלת כמה דיווחים מוסתרת עד שהמארגן בודק אותה.'], agree: 'אני מסכים/ה לכללים',
     joinTitle: 'הצטרפות למפגש', joinSub: 'המפגש ייכנס ליומן שלכם כל שבוע. אפשר לעזוב בכל רגע.', joinNow: 'הצטרפות ושמירה ביומן', loginToJoin: 'התחברות כדי להצטרף',
     alreadyIn: 'כבר הצטרפת', yours: 'זה המפגש שלך', open: 'פתיחת המפגש', joinedOk: 'הצטרפת! המפגש נכנס ליומן ✓', noCalendar: 'הצטרפת, אבל לא הצלחנו לעדכן את היומן. נסו לרענן.',
+    participants: 'משתתפים', addFriend: 'הוסף כחבר', requested: 'נשלחה בקשה', approve: 'אישור', decline: 'דחייה', friendsNow: 'חבר ✓', youLabel: 'אני', organizerTag: 'מארגן/ת',
+    friendRequests: 'בקשות חברות', myFriends: n => `החברים שלי (${n})`, noFriends: 'עוד אין חברים. אפשר להוסיף אותם מתוך מפגש.', removeFriend: 'הסרה', friendAdded: 'הבקשה נשלחה',
     codeLabel: 'קוד', haveCode: 'יש לי קישור או קוד', codePh: 'קוד המפגש', go: 'המשך', needLogin: 'צריך להתחבר כדי ליצור ולהצטרף.', login: 'התחברות'
   },
   en: {
@@ -71,6 +73,8 @@ const STR = {
     rulesTitle: 'Community rules', rules: ['Be respectful: no insults or incitement.', 'No links, ads, emails or phone numbers.', 'Messages are visible to everyone with your first name and last initial.', 'A message with several reports is hidden until the organizer reviews it.'], agree: 'I agree to the rules',
     joinTitle: 'Join the meeting', joinSub: 'It lands in your calendar every week. You can leave any time.', joinNow: 'Join and save to calendar', loginToJoin: 'Sign in to join',
     alreadyIn: 'You already joined', yours: 'This is your meeting', open: 'Open the meeting', joinedOk: 'Joined! It is in your calendar ✓', noCalendar: 'Joined, but we could not update your calendar. Try refreshing.',
+    participants: 'Participants', addFriend: 'Add as friend', requested: 'Request sent', approve: 'Accept', decline: 'Decline', friendsNow: 'Friend ✓', youLabel: 'Me', organizerTag: 'Organizer',
+    friendRequests: 'Friend requests', myFriends: n => `My friends (${n})`, noFriends: 'No friends yet. Add them from a meeting.', removeFriend: 'Remove', friendAdded: 'Request sent',
     codeLabel: 'Code', haveCode: 'I have a link or code', codePh: 'Meeting code', go: 'Continue', needLogin: 'Sign in to create or join.', login: 'Sign in'
   }
 };
@@ -102,13 +106,16 @@ export function consumeMeetingLink() {
     const m = window.location.pathname.match(/^\/m\/([A-Za-z0-9-]{4,16})\/?$/);
     const params = new URLSearchParams(window.location.search);
     const id = params.get('meeting');
+    const friendsTap = params.get('friends') === '1';
     if (m) { try { safeStorage.setItem(PENDING_KEY, m[1].toUpperCase()); } catch (e) { /* ignore */ } }
-    if (m || id) {
+    if (m || id || friendsTap) {
       params.delete('meeting');
+      params.delete('friends');
       const rest = params.toString();
       window.history.replaceState({}, document.title, (m ? '/' : window.location.pathname) + (rest ? `?${rest}` : ''));
     }
     if (id && /^[a-f0-9]{24}$/i.test(id)) return { id };
+    if (friendsTap) return {};
     let pending = null;
     try { pending = safeStorage.getItem(PENDING_KEY); } catch (e) { /* ignore */ }
     return pending ? { code: pending } : null;
@@ -266,6 +273,75 @@ function RsvpBox({ lang, occ, onAnswer }) {
   );
 }
 
+function Participants({ lang, meetingId }) {
+  const s = strings(lang);
+  const [open, setOpen] = useState(false);
+  const [list, setList] = useState(null);
+  const [err, setErr] = useState('');
+  const load = useCallback(async () => {
+    try { const r = await api.get(`/api/meetings/${meetingId}/members`); setList(r.data.members); setErr(''); } catch (e) { setErr(errText(e, s)); }
+  }, [meetingId, s]);
+  useEffect(() => { if (open && !list) load(); }, [open, list, load]);
+  const act = async (fn) => { try { await fn(); await load(); } catch (e) { setErr(errText(e, s)); } };
+  return (
+    <div className="bg-white rounded-2xl p-3.5 space-y-2">
+      <button onClick={() => setOpen(o => !o)} className="w-full flex items-center justify-between text-sm font-extrabold text-slate-800">
+        <span>{s.participants}</span><span className="text-slate-400 text-xs">{open ? '▲' : '▼'}</span>
+      </button>
+      {open && !list && !err && <Spinner />}
+      <Err text={err} />
+      {open && list && list.map(p => (
+        <div key={p.userId} className="flex items-center gap-2 text-sm">
+          <span className="w-8 h-8 rounded-full bg-violet-100 text-violet-700 font-bold flex items-center justify-center shrink-0">{Array.from(p.name)[0]}</span>
+          <span className="flex-1 min-w-0 truncate text-slate-800">{p.name}{p.organizer ? <span className="text-xs text-violet-600"> · {s.organizerTag}</span> : null}</span>
+          {p.friend === 'me' && <span className="text-xs text-slate-400">{s.youLabel}</span>}
+          {p.friend === 'friends' && <span className="text-xs font-bold text-emerald-600">{s.friendsNow}</span>}
+          {p.friend === 'requested' && <span className="text-xs text-slate-400">{s.requested}</span>}
+          {p.friend === 'incoming' && <button onClick={() => act(() => api.post(`/api/friends/${p.requestId}/accept`))} className="h-8 px-3 rounded-lg bg-emerald-600 text-white text-xs font-bold">{s.approve}</button>}
+          {p.friend === 'none' && <button onClick={() => act(() => api.post('/api/friends/request', { userId: p.userId, meetingId }))} className="h-8 px-3 rounded-lg bg-violet-50 text-violet-700 text-xs font-bold">{s.addFriend}</button>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function FriendsBox({ lang }) {
+  const s = strings(lang);
+  const [data, setData] = useState(null);
+  const load = useCallback(async () => { try { const r = await api.get('/api/friends'); setData(r.data); } catch (e) { setData({ friends: [], incoming: [], outgoing: [] }); } }, []);
+  useEffect(() => { load(); }, [load]);
+  const act = async fn => { try { await fn(); } catch (e) { /* ignore, reload shows the truth */ } load(); };
+  if (!data || (!data.friends.length && !data.incoming.length)) return null;
+  return (
+    <div className="space-y-2">
+      {data.incoming.length > 0 && (
+        <div className="bg-amber-50 rounded-2xl p-3.5 space-y-2">
+          <div className="text-sm font-extrabold text-slate-800">{s.friendRequests}</div>
+          {data.incoming.map(f => (
+            <div key={f.id} className="flex items-center gap-2 text-sm">
+              <span className="flex-1 truncate font-bold text-slate-800">{f.name}</span>
+              <button onClick={() => act(() => api.post(`/api/friends/${f.id}/accept`))} className="h-8 px-3 rounded-lg bg-emerald-600 text-white text-xs font-bold">{s.approve}</button>
+              <button onClick={() => act(() => api.delete(`/api/friends/${f.id}`))} className="h-8 px-3 rounded-lg bg-white border border-slate-200 text-slate-600 text-xs font-bold">{s.decline}</button>
+            </div>
+          ))}
+        </div>
+      )}
+      {data.friends.length > 0 && (
+        <div className="bg-white rounded-2xl p-3.5 space-y-2">
+          <div className="text-sm font-extrabold text-slate-800">{s.myFriends(data.friends.length)}</div>
+          {data.friends.map(f => (
+            <div key={f.id} className="flex items-center gap-2 text-sm">
+              <span className="w-8 h-8 rounded-full bg-emerald-100 text-emerald-700 font-bold flex items-center justify-center shrink-0">{Array.from(f.name)[0]}</span>
+              <span className="flex-1 truncate text-slate-800">{f.name}</span>
+              <button onClick={() => act(() => api.delete(`/api/friends/${f.id}`))} className="text-xs text-slate-400">{s.removeFriend}</button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Messages({ lang, meeting }) {
   const s = strings(lang);
   const [items, setItems] = useState(null);
@@ -415,6 +491,7 @@ function MeetingPage({ lang, id, onBack, onClose, onChanged }) {
             </div>
           )}
           {m.mine && m.code && <ShareBox lang={lang} meeting={m} />}
+          <Participants lang={lang} meetingId={m.id} />
           <Messages lang={lang} meeting={m} />
           {m.mine ? (
             <div className="bg-white rounded-2xl p-3.5 space-y-2">
@@ -548,6 +625,7 @@ export function MeetingsSheet({ lang = 'he', user, initialCode = null, initialId
       ) : (
         <button onClick={() => setView({ name: 'new' })} className="w-full h-12 rounded-2xl bg-violet-600 text-white font-bold flex items-center justify-center gap-2"><Plus className="w-5 h-5" />{s.create}</button>
       )}
+      {user && <FriendsBox lang={lang} />}
       {mine === null && <Spinner />}
       {mine && mine.organizing.length > 0 && <div className="space-y-2"><div className="text-sm font-extrabold text-slate-800">{s.organizing}</div>{mine.organizing.map(row)}</div>}
       {mine && mine.joined.length > 0 && <div className="space-y-2"><div className="text-sm font-extrabold text-slate-800">{s.joined}</div>{mine.joined.map(row)}</div>}
