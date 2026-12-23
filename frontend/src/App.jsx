@@ -387,19 +387,6 @@ function AppRoutes() {
     if (code) setCoursesSheet(prev => prev || { code });
   }, [isAuthenticated]);
 
-  // Joining, leaving or changing a meeting changes the calendar: reload it.
-  useEffect(() => {
-    const reload = () => fetchSchedule({ background: true });
-    window.addEventListener(MEETINGS_CHANGED_EVENT, reload);
-    return () => window.removeEventListener(MEETINGS_CHANGED_EVENT, reload);
-  }, [fetchSchedule]);
-
-  // A meeting link opened before signing in, or a tapped meeting notification.
-  useEffect(() => {
-    if (!isAuthenticated) return;
-    const link = consumeMeetingLink();
-    if (link) setMeetingsSheet(prev => prev || link);
-  }, [isAuthenticated]);
 
   // ?homework=1 comes from a tapped homework notification.
   useEffect(() => {
@@ -899,6 +886,20 @@ function AppRoutes() {
       if (!background) console.error("Failed to fetch schedule:", err);
     }
   }, []);
+
+  // Joining, leaving or changing a meeting changes the calendar: reload it.
+  useEffect(() => {
+    const reload = () => fetchSchedule({ background: true });
+    window.addEventListener(MEETINGS_CHANGED_EVENT, reload);
+    return () => window.removeEventListener(MEETINGS_CHANGED_EVENT, reload);
+  }, [fetchSchedule]);
+
+  // A meeting link opened before signing in, or a tapped meeting notification.
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const link = consumeMeetingLink();
+    if (link) setMeetingsSheet(prev => prev || link);
+  }, [isAuthenticated]);
 
   // Changes made in another browser or device on the same account show up here
   // when this tab comes back into view, and every minute while it is open.
