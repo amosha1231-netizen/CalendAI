@@ -178,6 +178,35 @@ round is one `git log`/`git show` away if ever needed.
 
 ## Latest run notes
 
+### Round 216 (2026-12-23): fast verify-only check, no drift since round 215
+
+Fresh `npm install` in both `frontend/` and `backend/` (backend hit the
+documented `fastdl.mongodb.org` proxy block again, as expected). `npm run
+build` (frontend): clean, same pre-existing chunk-size warning. `node
+--test` (backend): 321 tests, 305 pass, 16 fail — confirmed by exact test
+name to be exactly the documented `mongodb-memory-server` set (credit
+concurrency x2, webhook idempotency x1, booking-link claim race x1, mutual
+session claim/cancel races x6, provider booking claim/cancel races x3,
+owner-refill/owner-match tests x3), identical list to round 215. `node
+--check` on all 9 in-scope backend `.js` files plus
+`server.js`/`aiService.js`/the 3 other boot-required models: clean. Scope
+items 1-5 reconfirmed present and unchanged.
+
+Drift check: `git fetch origin master` — still `97ad7ce`, unchanged since
+round 215 (which already diffed PR #151 and found no in-scope-file drift).
+`gh api -X GET repos/.../pulls -f state=all -f base=wip/mutual-provider-booking`:
+empty — no open or closed PR against this branch. `ReadNotifications`: none
+queued (no reply to round 211's re-escalation).
+
+Items 1-4 are unchanged and still open, still blocked on the same human
+decision from round 117/136/145/171/191/211 (rebase
+`wip/mutual-provider-booking` onto master, or close this branch out). Round
+211's re-escalation (2026-12-22 13:10 UTC) is about 1 day 4 hours old as of
+this run — well short of the ~5-day repeat-notification threshold (crosses
+roughly 2026-12-27), and this round found no new finding, no conflicting
+drift, no regression, so per the round-171 policy this is a routine
+no-drift round and no notification is sent.
+
 ### Round 215 (2026-12-23): fast verify-only check, master moved (#151) but no drift into in-scope files
 
 `git fetch origin master`: moved `5ac4b45` → `97ad7ce` (PR #151, "Add
