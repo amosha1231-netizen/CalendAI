@@ -4730,7 +4730,7 @@ app.post('/api/booking/ai-find-slot', aiLimiter, async (req, res) => {
  */
 app.post('/api/booking/create-link', async (req, res) => {
   try {
-    const { subject, duration, slots, day, hostName, startTime, endTime, meetingType, guestTimezone, locationId, inviteeContact, groupSize, addMeet, note } = req.body;
+    const { subject, duration, slots, day, hostName, startTime, endTime, meetingType, guestTimezone, locationId, inviteeContact, groupSize, addMeet, note, friendUserIds } = req.body;
     let { date } = req.body;
     
     // Determine if this is a locked (single exact time) or multi-slot booking
@@ -4818,6 +4818,14 @@ app.post('/api/booking/create-link', async (req, res) => {
     const booking = await Booking.create(bookingData);
 
     const link = `${CLIENT_URL}/book/${bookingId}`;
+
+    // Friends the host ticked from the friends list get the link as a push.
+    if (Array.isArray(friendUserIds) && friendUserIds.length) {
+      await require('./services/friendMeetingPing').pingFriendsAboutMeeting({
+        Friendship: require('./models/Friendship'), notifyUser: require('./services/userNotify').notifyUser,
+        hostId, hostName: bookingData.hostName, friendUserIds, subject: bookingData.subject, bookingId
+      });
+    }
 
     res.json({
       ok: true, bookingId, link, booking: booking.toObject(),
