@@ -628,6 +628,25 @@ const { prepareParsedEvent, sanitizeConfirmedEvents } = require('./services/pars
 const { placeUntimedEvents } = require('./services/autoPlace');
 // A retry of a preview the phone never received is answered from here, free.
 const parsePreviewCache = require('./services/previewCache').createPreviewCache();
+// The AI's proposal when the user leaves the app before approving it:
+// saved by the server after a few seconds, with a push (services/backgroundParse).
+const backgroundParse = require('./services/backgroundParse').createBackgroundSaver({
+  commit: (userId, events, ctx) => requestTimeZone.run(ctx.timeZone || 'Asia/Jerusalem', () => {
+    const schedule = JSON.parse(JSON.stringify(getUserSchedule(userId)));
+    parsePreviewCache.clearUser(userId);
+    return commitParsedEvents(ctx.req, userId, schedule, events, {
+      text: ctx.text, todayName: getTodayDayName(), locationId: ctx.location || DEFAULT_LOCATION_ID,
+      datesFromText: ctx.edited !== true
+    });
+  }),
+  // Never on Shabbat or Jewish holidays (the save itself still happens).
+  notify: (userId, payload) => {
+    try {
+      if (require('./routes/reminderRoutes').isShabbatAt(new Date(), 'Asia/Jerusalem')) return { sent: 0 };
+    } catch (e) { /* fall through: the guard must not block the notice for other reasons */ }
+    return notifyUser(userId, { ...payload, url: '/' });
+  }
+});
 
 // ── Public Goals & Challenges Routes ──
 const goalRoutes = require('./routes/goalRoutes');
@@ -2978,6 +2997,43 @@ app.post('/api/schedule/cancel-items', async (req, res) => {
   }
 });
 
+/**
+ * POST /api/parse-schedule/revert { events, reminderIds }
+ * The "fix" button on the "I scheduled ..." card: removes what a just-made save
+ * added (the events it returned and its reminders), so the user can edit the
+ * proposal and save it again. Google / Outlook copies go with them.
+ */
+app.post('/api/parse-schedule/revert', async (req, res) => {
+  const userId = getAuthenticatedUserId(req);
+  if (!userId || !mongoose.Types.ObjectId.isValid(userId)) return res.status(401).json({ error: 'Login required.' });
+  const events = Array.isArray(req.body?.events) ? req.body.events.slice(0, 50) : [];
+  const reminderIds = (Array.isArray(req.body?.reminderIds) ? req.body.reminderIds : [])
+    .filter(id => mongoose.Types.ObjectId.isValid(id)).slice(0, 50);
+  if (!events.length && !reminderIds.length) return res.status(400).json({ error: 'Nothing to revert.' });
+  try {
+    const schedule = getUserSchedule(userId);
+    const items = events
+      .filter(ev => ev && typeof ev.title === 'string')
+      .map(ev => ({ type: 'event', day: ev.day, title: ev.title, startTime: ev.startTime || '' }));
+    const { changed } = chatCancel.applyToSchedule(schedule, items, 'delete');
+    if (changed) {
+      syncTodayWithCurrentDay(schedule);
+      saveSchedulesNow();
+      await saveScheduleToMongo(userId, schedule);
+    }
+    let removedReminders = 0;
+    if (reminderIds.length) {
+      const result = await ReminderModel.deleteMany({ _id: { $in: reminderIds }, userId });
+      removedReminders = result.deletedCount || 0;
+    }
+    parsePreviewCache.clearUser(userId);
+    res.json({ ok: true, removed: changed + removedReminders });
+  } catch (error) {
+    console.error('[Revert] failed:', error);
+    res.status(500).json({ error: error.message || 'Failed to revert.' });
+  }
+});
+
 app.post('/api/parse-schedule/confirm', aiLimiter, async (req, res) => {
   const userId = getAuthenticatedUserId(req);
   if (!userId || !mongoose.Types.ObjectId.isValid(userId)) {
@@ -2989,6 +3045,7 @@ app.post('/api/parse-schedule/confirm', aiLimiter, async (req, res) => {
   }
   const text = typeof req.body?.text === 'string' ? req.body.text.slice(0, 2000) : '';
   parsePreviewCache.clearUser(userId);
+  backgroundParse.back(userId); // the user approved it themselves
 
   try {
     const schedule = JSON.parse(JSON.stringify(getUserSchedule(userId)));
@@ -3003,6 +3060,59 @@ app.post('/api/parse-schedule/confirm', aiLimiter, async (req, res) => {
     console.error(error);
     res.status(error.status || 500).json({ error: error.message || 'Failed to save events.' });
   }
+});
+
+/**
+ * POST /api/parse-schedule/background
+ * The app went to the background with an AI request pending or its card open.
+ * Body: the request fields (text, location, eventType, duration, recurrence),
+ * plus `events` (the card, when it is showing), `edited`, `lang`.
+ * No AI call, no credit. Only additions are saved; see services/backgroundParse.
+ */
+app.post('/api/parse-schedule/background', aiLimiter, (req, res) => {
+  const userId = getAuthenticatedUserId(req);
+  if (!userId || !mongoose.Types.ObjectId.isValid(userId)) return res.status(401).json({ error: 'Login required.' });
+  const { text, recurrence, location, eventType, duration, edited, hasConflicts, lang } = req.body || {};
+  if (typeof text !== 'string' || !text.trim()) return res.status(400).json({ error: 'Text input is required.' });
+  const timeZone = getCurrentRequestTimeZone();
+  const cacheRequest = { text, recurrence, location, eventType, duration, timeZone };
+  let events = null;
+  let overlaps = hasConflicts === true;
+  const hasOverlap = list => list.some(ev => ev && Array.isArray(ev.conflicts) && ev.conflicts.length > 0);
+  if (Array.isArray(req.body?.events) && req.body.events.length) {
+    overlaps = overlaps || hasOverlap(req.body.events);
+    events = sanitizeConfirmedEvents(req.body.events);
+    if (!events) return res.status(400).json({ error: 'Invalid events.' });
+  } else {
+    const cached = parsePreviewCache.get(userId, cacheRequest);
+    if (cached && Array.isArray(cached.events) && cached.events.length) {
+      overlaps = overlaps || hasOverlap(cached.events);
+      events = sanitizeConfirmedEvents(cached.events);
+    }
+  }
+  const status = backgroundParse.leave(userId, {
+    key: parsePreviewCache.keyFor(userId, cacheRequest),
+    events,
+    ctx: {
+      req, timeZone, text: text.slice(0, 2000), location, edited: edited === true,
+      hasConflicts: overlaps, lang: lang === 'en' ? 'en' : 'he'
+    }
+  });
+  res.json({ status });
+});
+
+/** POST /api/parse-schedule/background/back — the user returned: stop the countdown, report what was saved. */
+app.post('/api/parse-schedule/background/back', (req, res) => {
+  const userId = getAuthenticatedUserId(req);
+  if (!userId || !mongoose.Types.ObjectId.isValid(userId)) return res.status(401).json({ error: 'Login required.' });
+  const { saved } = backgroundParse.back(userId);
+  res.json({
+    saved: saved ? {
+      message: saved.message, replyMessage: saved.replyMessage, count: (saved.events || []).length,
+      // What the "fix" button needs: the proposal as it was, and what to remove again.
+      input: saved.input, savedEvents: saved.events, reminderIds: saved.reminderIds
+    } : null
+  });
 });
 
 app.post('/api/parse-schedule', aiLimiter, async (req, res) => {
@@ -3119,6 +3229,8 @@ app.post('/api/parse-schedule', aiLimiter, async (req, res) => {
       });
       const body = { preview: true, events: previewEvents, replyMessage, aiCredits: remainingCredits };
       if (mongoose.Types.ObjectId.isValid(userId)) parsePreviewCache.set(userId, cacheRequest, body);
+      // The user left the app while the AI worked: start the countdown to save it.
+      if (mongoose.Types.ObjectId.isValid(userId)) backgroundParse.previewReady(userId, parsePreviewCache.keyFor(userId, cacheRequest), previewEvents);
       console.log(`[Parse] Preview sent: ${previewEvents.length} event(s) ${previewEvents.map(e => `${e.day || '?'} ${e.startTime || '?'}-${e.endTime || '?'}`).join(', ')}`);
       return res.json(body);
     }

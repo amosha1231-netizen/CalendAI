@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { X, BarChart3, Zap, Settings, Download, Moon, Sun, Target, Trophy, Activity, Share2, MapPin, Loader2, ExternalLink, CheckCircle, Mic, Globe, User, LogOut, LogIn, Crown, Briefcase, Compass } from 'lucide-react';
 import safeStorage from '../utils/safeStorage';
+import { getAskBeforeSave, setAskBeforeSave } from '../utils/askBeforeSave';
 import { getDeviceTimeZone, setDetectedLocation, presetLocationForTimeZone } from '../utils/userLocation';
 import { getFloatingChatPref, setFloatingChatPref, FLOATING_CHAT_EVENT, isDesktopBrowser } from '../utils/floatingChat';
 import { getDailyTipsPrefs, setDailyTipsPrefs } from '../utils/weather';
@@ -150,6 +151,8 @@ export default function SidebarDrawer({ isOpen, onClose, schedule, lang, onLangC
   });
   const [settingsSaved, setSettingsSaved] = useState(false);
   const [tipsPrefs, setTipsPrefs] = useState(() => getDailyTipsPrefs());
+  const [askBeforeSave, setAskBefore] = useState(() => getAskBeforeSave());
+
   const [floatingChat, setFloatingChat] = useState(() => getFloatingChatPref());
   useEffect(() => {
     const onPref = (e) => setFloatingChat(!!e.detail);
@@ -782,6 +785,23 @@ export default function SidebarDrawer({ isOpen, onClose, schedule, lang, onLangC
                     </label>
                   ))}
                 </div>
+              </div>
+
+              {/* The AI's proposals: saved at once with a fix button, or approved first */}
+              <div>
+                <label className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-slate-50 cursor-pointer">
+                  <span className="text-sm text-slate-700">
+                    {lang === 'he' ? 'שאל אותי לפני שמירה' : 'Ask me before saving'}
+                    <span className="block text-xs text-slate-400">{lang === 'he' ? 'כבוי: ה-AI שומר מיד ומציג "קבעתי" עם כפתור תקן.' : 'Off: the AI saves at once and shows "I scheduled" with a fix button.'}</span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    checked={askBeforeSave}
+                    onChange={(e) => setAskBefore(setAskBeforeSave(e.target.checked))}
+                    className="w-5 h-5 accent-violet-600"
+                  />
+                </label>
               </div>
 
               {/* Floating AI button (desktop browsers only) */}
