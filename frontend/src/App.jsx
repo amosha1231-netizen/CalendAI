@@ -68,6 +68,7 @@ import { isNativeApp, startOAuth } from './utils/nativeApp';
 import { unregisterNativePush } from './utils/nativePush';
 import { reportClientError, waitUntilVisible } from './utils/clientLog';
 import { reportLeaving, reportBack } from './utils/backgroundParse';
+import { getAskBeforeSave } from './utils/askBeforeSave';
 import { isAppleSignInAvailable, signInWithApple } from './utils/appleSignIn';
 import AppleLogo from './components/AppleLogo';
 import { isIapAvailable } from './utils/inAppPurchase';
@@ -1432,7 +1433,7 @@ function AppRoutes() {
     const onChange = () => {
       try {
         if (document.visibilityState === 'hidden') {
-          if (leftWithParseRef.current || previewSavingRef.current) return;
+          if (leftWithParseRef.current || previewSavingRef.current || getAskBeforeSave()) return;
           const preview = parsePreviewRef.current;
           const inflight = inflightParseRef.current;
           if (preview && preview.items?.length) {
@@ -1602,7 +1603,7 @@ function AppRoutes() {
       setConflicts([]);
       // Plain additions are saved right away and shown as "I scheduled ..." with a fix
       // button. Anything that overlaps an existing activity still waits for approval.
-      if (items.every(item => !item.conflicts.length) && await autoSaveItems(items, submittedText)) return;
+      if (!getAskBeforeSave() && items.every(item => !item.conflicts.length) && await autoSaveItems(items, submittedText)) return;
       setParsePreview({ items, text: submittedText, replyMessage: data.replyMessage, edited: false });
     } catch (err) {
       restoreInput();
