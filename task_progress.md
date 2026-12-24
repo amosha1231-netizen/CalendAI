@@ -178,6 +178,48 @@ round is one `git log`/`git show` away if ever needed.
 
 ## Latest run notes
 
+### Round 219 (2026-12-24): fast verify-only check, master moved (#153-156) but no drift into in-scope files
+
+Fresh `npm install` in both `frontend/` and `backend/` (backend hit the
+documented `fastdl.mongodb.org` proxy block again, as expected). `npm run
+build` (frontend): clean, same pre-existing chunk-size warning. `node
+--test` (backend): 321 tests, 305 pass, 16 fail — confirmed by exact test
+name to be exactly the documented `mongodb-memory-server` set (credit
+concurrency x2, webhook idempotency x1, booking-link claim race x1, mutual
+session claim/cancel races x6, provider booking claim/cancel races x3,
+owner-refill/owner-match tests x3), identical list to round 218. `node
+--check` on all 9 in-scope backend `.js` files plus
+`server.js`/`aiService.js`/the 3 other boot-required models: clean. Scope
+items 1-5 reconfirmed present and unchanged (`setInputText("")` in
+`frontend/src/App.jsx`; `multer` + `parseImageWithVision` + `/api/parse-image`
+in `backend/server.js`/`aiService.js`).
+
+Drift check: `git fetch origin master` — moved `97ad7ce` → `cff2804` (4 new
+PRs: #153 Hebrew realistic-duration estimates + Waze navigation for events
+with a location, #154 save the AI's parse proposal server-side when the
+user leaves the app, #155 hide Pro/promotions/upgrade wording inside the
+store apps, #156 draggable floating AI button for desktop). Diffed the
+full range (20 files, +905/-14) against all 10 in-scope files plus
+`backend/models/User.js`: zero overlap — only touches
+`backend/server.js`/`aiService.js`/new `backgroundParse.js` etc.,
+`frontend/src/App.jsx`, and several frontend components/utils outside the
+in-scope list. Purely additive/unrelated feature work, no schema touch, no
+conflict.
+
+`gh api -X GET repos/.../pulls -f state=all -f per_page=100 --paginate`
+(156 PRs, checked in full via `--jq 'select(.base.ref=="wip/mutual-provider-
+booking")'`) — still none. `ReadNotifications`: none queued (no reply to
+round 211's re-escalation).
+
+Items 1-4 are unchanged and still open, still blocked on the same human
+decision from round 117/136/145/171/191/211 (rebase
+`wip/mutual-provider-booking` onto master, or close this branch out). Round
+211's re-escalation (2026-12-22 13:10 UTC) is about 1 day 23 hours old as
+of this run — still short of the ~5-day repeat-notification threshold
+(crosses roughly 2026-12-27), and this round found no new finding, no
+conflicting drift, no regression, so per the round-171 policy this is a
+routine no-drift round and no notification is sent.
+
 ### Round 218 (2026-12-24): fast verify-only check, no drift since round 217
 
 Fresh `npm install` in both `frontend/` and `backend/` (backend hit the
