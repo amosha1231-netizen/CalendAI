@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from "react";
+import { wazeNavigateUrl } from "./utils/waze";
 import { motion } from "framer-motion";
 import { BrowserRouter } from "react-router-dom";
 import { AuthProvider, useAuth } from "./context/AuthContext";
@@ -3341,6 +3342,13 @@ function AppRoutes() {
                         {event.recurrence && <span className="text-blue-500 font-medium">{recurrenceLabels[event.recurrence] || event.recurrence}</span>}
                         {event.reminderMinutesBefore > 0 && <span className="flex items-center gap-1 text-amber-600"><BellRing className="w-2.5 h-2.5" />{t.reminderColon} {event.reminderMinutesBefore} {t.reminderMinutes}</span>}
                       </div>
+                      {event.place && (
+                        <a href={wazeNavigateUrl(event.place)} target="_blank" rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 text-xs font-medium text-sky-700 bg-sky-50 border border-sky-200 rounded-lg px-2.5 py-1.5 hover:bg-sky-100">
+                          <MapPin className="w-3.5 h-3.5" />
+                          <span>{t.navigateWaze || 'Navigate in Waze'}: {event.place}</span>
+                        </a>
+                      )}
                       {event.hasAdvice && event.aiAdvice && (
                         <div className="bg-amber-50 border border-amber-200 rounded-lg p-2 text-xs text-amber-900">
                           <div className="flex items-start gap-1.5"><span className="text-sm">💡</span><span>{event.aiAdvice}</span></div>

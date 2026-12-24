@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { Bell, BellRing, Check, CheckSquare, Loader2, Trash2, AlertTriangle, X, HelpCircle } from "lucide-react";
+import { Bell, BellRing, Check, CheckSquare, Loader2, Trash2, AlertTriangle, X, HelpCircle, Navigation } from "lucide-react";
+import { wazeNavigateUrl } from "../utils/waze";
 
 const DAY_KEYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
 const RECURRENCES = ['once', 'daily', 'weekly', 'monthly', 'yearly'];
@@ -127,6 +128,13 @@ export default function ParsePreviewCard({ preview, onChange, onConfirm, onCance
                 <Bell className="w-3.5 h-3.5 shrink-0" />
                 <span>{(t.taskWithPing || 'Task · ping at {time}').replace('{time}', item.startTime)}</span>
               </div>
+            )}
+            {item.place && (
+              <a href={wazeNavigateUrl(item.place)} target="_blank" rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 mt-2 text-xs font-medium text-sky-700 bg-sky-50 border border-sky-200 rounded-lg px-2.5 py-1.5 hover:bg-sky-100">
+                <Navigation className="w-3.5 h-3.5" />
+                <span>{(t.navigateWaze || 'Navigate in Waze')}: {item.place}</span>
+              </a>
             )}
             {item.conflicts.length > 0 && (
               <div className="flex items-start gap-1.5 mt-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2">
