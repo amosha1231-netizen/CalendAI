@@ -158,7 +158,7 @@ export default function LandingPage({ t, lang, onLogin, onMicrosoftLogin, onAppl
         </div>
       )}
 
-      {invite && (
+      {invite && !isNativeApp() && (
         <div className="relative z-20 bg-aurora text-white text-sm">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex items-center gap-3">
             <Gift className="w-5 h-5 shrink-0" />
@@ -229,7 +229,7 @@ export default function LandingPage({ t, lang, onLogin, onMicrosoftLogin, onAppl
               <Sparkles className="inline w-3.5 h-3.5 text-brand -mt-0.5 me-1" aria-hidden="true" />{c.poweredBy}
             </p>
 
-            {invite && (
+            {invite && !isNativeApp() && (
               <div className="mt-6 inline-flex items-center gap-2 max-w-md rounded-2xl bg-white/85 border border-[#E3DEFF] px-4 py-2.5 text-start shadow-sm">
                 <Gift className="w-5 h-5 shrink-0 text-brand" aria-hidden="true" />
                 <span className="text-[14px] font-semibold text-[#0E1020] leading-snug">
@@ -374,7 +374,7 @@ export default function LandingPage({ t, lang, onLogin, onMicrosoftLogin, onAppl
             <div className="relative">
               <h2 className="text-2xl sm:text-3xl font-extrabold mb-3 tracking-tight">{t.landingCtaTitle}</h2>
               <p className="text-white/70 text-lg mb-7">{t.landingCtaSubtitle}</p>
-              {invite && (
+              {invite && !isNativeApp() && (
                 <p className="-mt-3 mb-6 inline-flex items-center gap-1.5 text-[15px] font-semibold text-white">
                   <Gift className="w-4 h-4" aria-hidden="true" />
                   {lang === 'he' ? 'חודש Pro מתנה לנרשמים עכשיו' : 'A free Pro month for new sign-ups'}

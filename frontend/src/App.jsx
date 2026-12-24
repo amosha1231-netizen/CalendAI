@@ -20,6 +20,7 @@ import { importPendingMeeting } from "./utils/pendingMeeting";
 import AdminInvitesPage from "./pages/AdminInvites";
 import TermsAcceptModal, { TermsCheckbox } from "./components/TermsAcceptModal";
 import { installOverlayScrollLock } from "./utils/overlayScrollLock";
+import FloatingChatButton from "./components/FloatingChatButton";
 import BottomNav, { NavSheet, getNavLabels } from "./components/BottomNav";
 import MeetingWizard from "./components/MeetingWizard";
 import MeetLinkCard from "./components/MeetLinkCard";
@@ -965,10 +966,11 @@ function AppRoutes() {
 
   // ── Friend invite (?invite=CODE): once signed in, redeem the free Pro month ──
   const [friendGift, setFriendGift] = useState(null);
-  const promoActive = usePromoActive();
+  // The store apps never show or redeem Pro gifts or promotions (App Store 3.1.1).
+  const promoActive = usePromoActive() && !isNativeApp();
   const friendUserId = user?._id || user?.id || '';
   useEffect(() => {
-    if (!isAuthenticated || !friendUserId) return undefined;
+    if (!isAuthenticated || !friendUserId || isNativeApp()) return undefined;
     let cancelled = false;
     try { captureInviteFromUrl(); } catch (e) {}
     const showGift = (result) => {
@@ -3194,6 +3196,15 @@ function AppRoutes() {
 
         {/* ── Bottom Navigation Bar (floating, WhatsApp-style) ── */}
         {renderBottomNav()}
+
+        {/* ── Desktop floating AI button (draggable; removable in settings) ── */}
+        <FloatingChatButton
+          lang={lang}
+          onOpen={() => {
+            try { document.getElementById('home-composer')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
+            setTimeout(() => { try { document.getElementById('home-composer-input')?.focus(); } catch (e) {} }, 250);
+          }}
+        />
       </div>
 
       {/* Reschedule Modal */}
