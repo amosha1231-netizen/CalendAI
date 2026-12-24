@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const {
-  normalizeGroupSize, openSlots, groupStatus, responderKey, slotIsPast, nowInZone
+  normalizeGroupSize, openSlots, groupStatus, responderKey, slotIsPast, nowInZone, pendingSummary
 } = require('../services/groupBooking');
 
 // Wed 2026-11-18 09:00 in Jerusalem (UTC+2).
@@ -112,4 +112,52 @@ test('responderKey matches the same person across answers', () => {
   assert.strictEqual(responderKey({ email: ' Yael@Mail.com ' }), responderKey({ email: 'yael@mail.com' }));
   assert.strictEqual(responderKey({ phone: '050-123 4567' }), 'p:0501234567');
   assert.strictEqual(responderKey({ name: 'Dan' }), 'n:dan');
+});
+
+// The host's own event Thursday 11:00-12:00 (a one-time event on that date).
+const BUSY_THU = { Thursday: [{ title: 'Dentist', startTime: '11:00 AM', endTime: '12:00 PM', targetDate: '2026-11-19' }] };
+
+test('openSlots keeps a time the host offered knowing it was busy', () => {
+  const b = booking();
+  b.slots[3] = { ...b.slots[3], offeredBusy: true };
+  const open = openSlots(b, { schedule: BUSY_THU, now: NOW }).map(s => s.index);
+  assert.deepStrictEqual(open, [1, 2, 3, 4]);
+  const plain = openSlots(booking(), { schedule: BUSY_THU, now: NOW }).map(s => s.index);
+  assert.deepStrictEqual(plain, [1, 2, 4]);
+});
+
+test('pendingSummary counts votes per time and flags busy ones', () => {
+  const b = booking({
+    groupSize: 3,
+    responses: [
+      { key: 'n:a', name: 'Avi', slotIndexes: [1, 3] },
+      { key: 'n:b', name: 'Bat', slotIndexes: [3, 4] }
+    ]
+  });
+  const sum = pendingSummary(b, { schedule: BUSY_THU, now: NOW });
+  assert.strictEqual(sum.groupSize, 3);
+  assert.strictEqual(sum.responded, 2);
+  assert.deepStrictEqual(sum.names, ['Avi', 'Bat']);
+  assert.deepStrictEqual(sum.times.map(t => [t.index, t.votes, t.everyone, t.busy]), [
+    [1, 1, false, false],
+    [2, 0, false, false],
+    [3, 2, true, true],
+    [4, 1, false, false]
+  ]);
+});
+
+test('pendingSummary leaves out booked and past times; nobody answered = nobody "everyone"', () => {
+  const b = booking();
+  b.slots[2] = { ...b.slots[2], booked: true };
+  const sum = pendingSummary(b, { now: NOW });
+  assert.deepStrictEqual(sum.times.map(t => t.index), [1, 3, 4]);
+  assert.ok(sum.times.every(t => t.votes === 0 && t.everyone === false && t.busy === false));
+});
+
+test('pendingSummary lists declines and they never count as answers', () => {
+  const b = booking({ declines: [{ key: 'n:d', name: 'Dana', note: 'חוזרת בשבוע הבא', at: NOW }] });
+  const sum = pendingSummary(b, { now: NOW });
+  assert.strictEqual(sum.responded, 0);
+  assert.deepStrictEqual(sum.declines.map(d => [d.name, d.note]), [['Dana', 'חוזרת בשבוע הבא']]);
+  assert.deepStrictEqual(pendingSummary(booking(), { now: NOW }).declines, []);
 });

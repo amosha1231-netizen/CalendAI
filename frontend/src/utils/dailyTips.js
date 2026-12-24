@@ -185,6 +185,19 @@ function weatherTips({ weather, now, timeZone, lang, todayTimed }) {
     tips.push({ id: 'fog', emoji: '🌫️', priority: 66, text: he ? `${when} ערפל בבוקר. נהיגה זהירה ואורות דלוקים.` : `${when}: morning fog. Drive carefully with your lights on.` });
   }
 
+  // One coherent weather tip: when it rains/storms/snows, fold the clothing advice
+  // into that tip instead of showing a second, seemingly contradicting one.
+  const precip = tips.find(t => ['storm', 'snow', 'rain'].includes(t.id));
+  const cloth = tips.find(t => ['cold', 'cool', 'layers'].includes(t.id));
+  if (precip && cloth && temps.length) {
+    const range = he ? `בין ${T(Math.min(...temps))} ל-${T(Math.max(...temps))}` : `${T(Math.min(...temps))}–${T(Math.max(...temps))}`;
+    const dress = cloth.id === 'cold' ? (he ? 'לבוש חם' : 'dress warmly')
+      : cloth.id === 'cool' ? (he ? 'סוודר מתחת למעיל' : 'a sweater under your coat')
+      : (he ? 'שכבות' : 'layers');
+    precip.text += he ? ` הטמפרטורה ${range}, אז ${dress}.` : ` Temperature ${range}, so ${dress}.`;
+    tips.splice(tips.indexOf(cloth), 1);
+  }
+
   // Nice day → go outside
   const nice = !tips.some(t => ['storm', 'snow', 'rain', 'rain-maybe', 'cold', 'hot'].includes(t.id))
     && temps.length && Math.max(...temps) >= 18 && Math.max(...temps) <= 28;

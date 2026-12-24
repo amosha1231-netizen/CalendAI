@@ -72,3 +72,22 @@ test('a failed price refresh keeps the previous prices', async () => {
   assert.equal(ok, false);
   assert.equal(getModelPrice('m').source, 'live-price');
 });
+
+test('email sign-ups get the smaller free gift and are limited per IP; provider sign-ups keep 300', () => {
+  const saved = { a: process.env.SIGNUP_CREDITS_EMAIL, b: process.env.EMAIL_SIGNUPS_PER_IP_PER_DAY };
+  delete process.env.SIGNUP_CREDITS_EMAIL;
+  delete process.env.EMAIL_SIGNUPS_PER_IP_PER_DAY;
+  try {
+    assert.equal(pricing.signupPointsEmail, 100);
+    assert.equal(pricing.emailSignupsPerIpPerDay, 5);
+    // A provider-checked account still gets the full gift by default.
+    assert.equal(new User({ email: 'b@example.com' }).aiCredits, 300);
+    // The email gift can never be set above the full gift.
+    process.env.SIGNUP_CREDITS_EMAIL = '9999';
+    assert.equal(pricing.signupPointsEmail, 300);
+  } finally {
+    for (const [k, v] of [['SIGNUP_CREDITS_EMAIL', saved.a], ['EMAIL_SIGNUPS_PER_IP_PER_DAY', saved.b]]) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  }
+});

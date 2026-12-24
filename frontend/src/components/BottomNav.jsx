@@ -6,9 +6,8 @@ const NAV_LABELS = {
   he: {
     home: 'בית', schedule: 'לו״ז', voice: 'דברו עם ה-AI', routinesSub: 'הרגלים יומיים ורצפים', account: 'החשבון שלי', routines: 'רוטינות', meet: 'תיאום', tools: 'כלים', me: 'אני', add: 'הוספת אירוע', close: 'סגור',
     meetTitle: 'תיאום פגישות', toolsTitle: 'כלים',
-    mutual: 'תיאום פגישה הדדי', mutualSub: 'בוחרים זמנים, הצד השני בוחר מה מתאים לו',
-    invite: 'שליחת הזמנה ליומן', inviteSub: 'הזמנת Google עם Meet לכמה משתתפים',
-    shareLink: 'קישור לתיאום', shareLinkSub: 'שליחת קישור בוואטסאפ או במייל',
+    knownTime: 'יודעים מתי? שולחים הזמנה', knownTimeSub: 'הפגישה נכנסת ליומן של כולם, אפשר עם Meet',
+    suggestTimes: 'עוד לא יודעים? מציעים זמנים', suggestTimesSub: 'הצד השני בוחר. נשלח בוואטסאפ, במייל או בקישור',
     providers: 'מצא נותן שירות', providersSub: 'קביעת תור אצל בעלי מקצוע',
     providerProfile: 'העסק שלי', providerProfileSub: 'קישור לתורים, שעות ומחירים',
     alarm: 'שעון מעורר חכם', alarmSub: 'מותאם לאירוע הראשון של מחר',
@@ -22,9 +21,8 @@ const NAV_LABELS = {
   en: {
     home: 'Home', schedule: 'Schedule', voice: 'Talk to the AI', routinesSub: 'Daily habits and streaks', account: 'My account', routines: 'Routines', meet: 'Meet', tools: 'Tools', me: 'You', add: 'Add event', close: 'Close',
     meetTitle: 'Scheduling', toolsTitle: 'Tools',
-    mutual: 'Mutual scheduling', mutualSub: 'Pick times, the other side picks what works',
-    invite: 'Send a calendar invite', inviteSub: 'Google invite with Meet, for several guests',
-    shareLink: 'Booking link', shareLinkSub: 'Send a link on WhatsApp or by email',
+    knownTime: 'Know when? Send an invite', knownTimeSub: 'Goes into everyone’s calendar, Meet optional',
+    suggestTimes: 'Not sure yet? Suggest times', suggestTimesSub: 'They pick one. Send on WhatsApp, email or a link',
     providers: 'Find a provider', providersSub: 'Book an appointment with a pro',
     providerProfile: 'My business', providerProfileSub: 'Booking link, hours and prices',
     alarm: 'Smart alarm', alarmSub: "Set to tomorrow's first event",
@@ -38,9 +36,8 @@ const NAV_LABELS = {
   fr: {
     home: 'Accueil', routines: 'Routines', meet: 'RDV', tools: 'Outils', me: 'Moi', add: 'Ajouter', close: 'Fermer',
     meetTitle: 'Rendez-vous', toolsTitle: 'Outils',
-    mutual: 'Planification mutuelle', mutualSub: "Proposez des créneaux, l'autre choisit",
-    invite: 'Envoyer une invitation', inviteSub: 'Invitation Google avec Meet, plusieurs invités',
-    shareLink: 'Lien de réservation', shareLinkSub: 'Envoyer par WhatsApp ou e-mail',
+    knownTime: 'Date connue ? Envoyez une invitation', knownTimeSub: "Dans l'agenda de chacun, Meet en option",
+    suggestTimes: 'Pas encore ? Proposez des créneaux', suggestTimesSub: "L'autre choisit. Envoi par WhatsApp, e-mail ou lien",
     providers: 'Trouver un prestataire', providersSub: 'Prendre rendez-vous avec un pro',
     providerProfile: 'Mon profil prestataire', providerProfileSub: 'Horaires, services et prix',
     alarm: 'Réveil intelligent', alarmSub: 'Réglé sur le premier événement de demain',
@@ -54,9 +51,8 @@ const NAV_LABELS = {
   es: {
     home: 'Inicio', routines: 'Rutinas', meet: 'Citas', tools: 'Herramientas', me: 'Tú', add: 'Añadir', close: 'Cerrar',
     meetTitle: 'Citas', toolsTitle: 'Herramientas',
-    mutual: 'Programación mutua', mutualSub: 'Elige horarios, el otro elige el que le sirve',
-    invite: 'Enviar una invitación', inviteSub: 'Invitación de Google con Meet, varios invitados',
-    shareLink: 'Enlace de reserva', shareLinkSub: 'Enviar por WhatsApp o correo',
+    knownTime: '¿Sabes cuándo? Envía una invitación', knownTimeSub: 'Entra en el calendario de todos, Meet opcional',
+    suggestTimes: '¿Aún no? Propón horarios', suggestTimesSub: 'El otro elige. Envía por WhatsApp, correo o enlace',
     providers: 'Buscar un proveedor', providersSub: 'Reservar con un profesional',
     providerProfile: 'Mi perfil de proveedor', providerProfileSub: 'Horario, servicios y precios',
     alarm: 'Alarma inteligente', alarmSub: 'Según el primer evento de mañana',
@@ -277,7 +273,7 @@ export function NavSheet({ title, items, onClose, isRTL, closeLabel }) {
                   </span>
                   <span className="flex-1 min-w-0">
                     <span className="block text-[15px] font-semibold text-slate-800 truncate">{item.label}</span>
-                    {item.sub && <span className="block text-xs text-slate-500 truncate">{item.sub}</span>}
+                    {item.sub && <span className="block text-xs text-slate-500 line-clamp-2">{item.sub}</span>}
                   </span>
                   <Chevron className="w-4 h-4 text-slate-300 shrink-0" />
                 </button>

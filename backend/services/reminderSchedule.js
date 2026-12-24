@@ -331,7 +331,7 @@ function reminderSpecsFromEvents(events, { timeZone, now = new Date(), todayName
     if (existing && spec.frequency === 'weekly') {
       existing.daysOfWeek = [...new Set([...existing.daysOfWeek, ...spec.daysOfWeek])];
     } else if (!existing) {
-      groups.set(key, { title, time, emoji: typeof ev.emoji === 'string' ? ev.emoji : undefined, ...spec });
+      groups.set(key, { title, time, emoji: typeof ev.emoji === 'string' ? ev.emoji : undefined, ...(typeof ev.nag === 'boolean' ? { nag: ev.nag } : {}), ...spec });
     }
   }
 

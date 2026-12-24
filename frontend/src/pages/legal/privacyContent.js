@@ -14,7 +14,7 @@ const en = {
   back: 'Back to CalendAI',
   rights: 'All rights reserved.',
   title: 'Privacy Policy',
-  updated: 'Last updated: December 2, 2026',
+  updated: 'Last updated: December 6, 2026',
   intro: [
     'This Privacy Policy explains what information **CalendAI** ("we", "our", or "the App") collects when you use the website www.calendai.org and the CalendAI apps for Android and iOS, why we collect it, who we share it with, and the choices and rights you have. CalendAI is operated from Israel, and we are responsible for the personal information described here.',
     'You are not legally required to give us any of this information. However, without some of it (for example, an email address for an account) we cannot provide the relevant feature.'
@@ -23,7 +23,7 @@ const en = {
     {
       id: 'collect', icon: Eye, color: 'text-blue-500', title: 'Information We Collect',
       blocks: [
-        { p: '**Account information.** When you sign in with Google or Microsoft: your name, email address, and profile photo. When you register with email: your email address and your password, which we store only in hashed (scrambled) form.' },
+        { p: '**Account information.** When you sign in with Google or Microsoft: your name, email address, and profile photo. When you register with email: your email address and your password, which we store only in hashed (scrambled) form. We also record when you agreed to the Terms of Service (and, for a business page, the business terms) and which version.' },
         { p: '**Content you create.** Your events and schedule, tasks and their status, reminders, routines, goals, journal entries, expected expenses, booking page details (such as business name, services, and availability), and settings.' },
         { p: '**Requests to the AI assistant.** The text you type, the transcript of what you say (speech is turned into text by your device or browser\'s speech recognition service), and images you upload. We keep a history of your requests so that you can view and undo them.' },
         { p: '**Calendar data.** If you connect Google Calendar or Microsoft Outlook: access tokens that let us act on your behalf, the events we create or update for you, free/busy times (when you use mutual scheduling), and the titles and times of the day\'s events (only if you turn on the evening summary).' },
@@ -157,7 +157,7 @@ const he = {
   back: 'חזרה ל-CalendAI',
   rights: 'כל הזכויות שמורות.',
   title: 'מדיניות פרטיות',
-  updated: 'עודכן לאחרונה: 2 בדצמבר 2026',
+  updated: 'עודכן לאחרונה: 6 בדצמבר 2026',
   intro: [
     'מדיניות פרטיות זו מסבירה איזה מידע **CalendAI** ("אנחנו", "האפליקציה") אוספת כשאתם משתמשים באתר www.calendai.org ובאפליקציות CalendAI ל-Android ול-iOS, למה אנחנו אוספים אותו, עם מי אנחנו משתפים אותו, ואילו בחירות וזכויות יש לכם. CalendAI מופעלת מישראל, ואנחנו האחראים למידע האישי המתואר כאן. המדיניות מנוסחת בלשון רבים מטעמי נוחות, ומתייחסת לכל המגדרים.',
     'אינכם חייבים לפי חוק למסור לנו את המידע הזה. עם זאת, בלי חלק ממנו (למשל, כתובת אימייל לחשבון) לא נוכל לספק את הפיצ\'ר הרלוונטי.'
@@ -166,7 +166,7 @@ const he = {
     {
       id: 'collect', icon: Eye, color: 'text-blue-500', title: 'המידע שאנחנו אוספים',
       blocks: [
-        { p: '**פרטי חשבון.** בהתחברות עם Google או Microsoft: השם, כתובת האימייל ותמונת הפרופיל. בהרשמה עם אימייל: כתובת האימייל והסיסמה, שנשמרת אצלנו רק בצורה מוצפנת חד-כיוונית (hash).' },
+        { p: '**פרטי חשבון.** בהתחברות עם Google או Microsoft: השם, כתובת האימייל ותמונת הפרופיל. בהרשמה עם אימייל: כתובת האימייל והסיסמה, שנשמרת אצלנו רק בצורה מוצפנת חד-כיוונית (hash). אנחנו גם שומרים מתי אישרתם את תנאי השימוש (ובעמוד עסק, גם את התנאים לעסקים) ואיזו גרסה.' },
         { p: '**תוכן שאתם יוצרים.** אירועים ולו"ז, משימות והסטטוס שלהן, תזכורות, שגרות, יעדים, רשומות ביומן האישי, הוצאות צפויות, פרטי דף התיאום (כמו שם העסק, השירותים והזמינות) והגדרות.' },
         { p: '**בקשות לעוזר ה-AI.** הטקסט שאתם מקלידים, התמלול של מה שאתם אומרים (הדיבור הופך לטקסט על ידי שירות זיהוי הדיבור של המכשיר או הדפדפן) ותמונות שאתם מעלים. אנחנו שומרים היסטוריה של הבקשות כדי שתוכלו לראות ולבטל אותן.' },
         { p: '**מידע מהיומן.** אם חיברתם Google Calendar או Microsoft Outlook: אסימוני גישה (tokens) שמאפשרים לנו לפעול בשמכם, האירועים שאנחנו יוצרים או מעדכנים עבורכם, זמנים פנויים ותפוסים (כשאתם משתמשים בתיאום הדדי), והכותרות והשעות של אירועי היום (רק אם הפעלתם את סיכום הערב).' },

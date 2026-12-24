@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { isShabbatNow } from "../utils/shabbatHelper";
+import { isShabbatClosedNow as isShabbatNow, loadShabbatClosureSetting } from "../utils/shabbatHelper";
 import ShabbatBanner from "./ShabbatBanner";
 
 /**
@@ -12,6 +12,7 @@ export default function ShabbatGate({ t, lang, children }) {
   const [shabbatActive, setShabbatActive] = useState(() => isShabbatNow());
 
   useEffect(() => {
+    loadShabbatClosureSetting().then(() => setShabbatActive(isShabbatNow()));
     const interval = setInterval(() => setShabbatActive(isShabbatNow()), 60000);
     return () => clearInterval(interval);
   }, []);

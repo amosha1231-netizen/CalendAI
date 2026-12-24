@@ -58,7 +58,21 @@ export default function AdminCosts() {
     }
   };
 
-  useEffect(() => { load(); }, []);
+  const [report, setReport] = useState(null);
+  const loadReport = async () => {
+    let token = null;
+    try { token = safeStorage.getItem('token') || safeStorage.getItem('calendai-jwt'); } catch (e) {}
+    try {
+      const res = await fetch(`${import.meta.env.VITE_API_URL || ''}/api/admin/promo-cost-report`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        credentials: 'include',
+        cache: 'no-store'
+      });
+      if (res.ok) setReport(await res.json());
+    } catch (e) {}
+  };
+
+  useEffect(() => { load(); loadReport(); }, []);
 
   const goHome = () => { try { window.location.href = '/'; } catch (e) {} };
   const { status, data } = state;
@@ -151,6 +165,42 @@ export default function AdminCosts() {
               </ul>
             )}
           </>
+        )}
+
+        {status === 'ok' && report && (
+          <div className="bg-white rounded-2xl shadow-sm border p-5 mt-4">
+            <h2 className="text-base font-bold text-slate-900 mb-1">עלות AI לפי קבוצת חשבונות</h2>
+            <p className="text-xs text-slate-500 mb-3">מספרים מצטברים בלבד, בלי שמות ובלי טקסט בקשות.</p>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm text-right">
+                <thead className="text-xs text-slate-500">
+                  <tr><th className="py-1">קבוצה</th><th>חשבונות</th><th>פעילים</th><th>בקשות</th><th>עלות כוללת</th><th>ממוצע לפעיל</th><th>הכי יקר</th></tr>
+                </thead>
+                <tbody>
+                  {[['promo', 'מבצע חודש חינם'], ['friendInvite', 'הזמנת חברים'], ['paid', 'משלמים'], ['free', 'חינמיים רגילים']].map(([k, label]) => {
+                    const g = report.groups?.[k];
+                    if (!g) return null;
+                    return (
+                      <tr key={k} className="border-t">
+                        <td className="py-1.5 font-medium">{label}</td>
+                        <td>{g.accounts}</td>
+                        <td>{g.activeAccounts}</td>
+                        <td>{g.requests}</td>
+                        <td dir="ltr">{money(g.totalCostUSD)}</td>
+                        <td dir="ltr">{money(g.avgCostPerActiveAccountUSD)}</td>
+                        <td dir="ltr">{money(g.maxAccountCostUSD)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {report.conversion && (
+              <p className="text-sm text-slate-700 mt-3">
+                חשבונות מבצע: {report.conversion.promoAccounts} · עדיין בחודש החינם: {report.conversion.stillInFreeMonth} · סיימו את החודש: {report.conversion.promoMonthEnded} · מתוכם שילמו: {report.conversion.endedAndPaid}
+              </p>
+            )}
+          </div>
         )}
       </div>
     </div>

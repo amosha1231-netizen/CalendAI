@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from "react";
+import { wazeNavigateUrl } from "./utils/waze";
 import { motion } from "framer-motion";
 import { BrowserRouter } from "react-router-dom";
 import { AuthProvider, useAuth } from "./context/AuthContext";
-import { Calendar, Send, Clock, AlertCircle, LogIn, LogOut, User, Trash2, CalendarDays, Sparkles, Loader2, AlertTriangle, Wand2, X, MapPin, Shield, Filter, Moon, Edit3, Check, ChevronLeft, ChevronRight, Sun, Bell, BellRing, CalendarCheck, RotateCcw, Share2, Download, Eye, EyeOff, ExternalLink, Copy, Mail, Mic, MicOff, Home, Zap, ChevronDown, ChevronUp, FileText, Layout, Trophy, Image, Upload, Search, CalendarPlus, BookOpen, Users, ListChecks, LayoutGrid, AlarmClock, Wallet, BarChart3, CheckSquare, GraduationCap, Link2, Briefcase, Settings } from "lucide-react";
+import { Calendar, Send, Clock, AlertCircle, LogIn, LogOut, User, Trash2, CalendarDays, Sparkles, Loader2, AlertTriangle, Wand2, X, MapPin, Shield, Filter, Moon, Edit3, Check, ChevronLeft, ChevronRight, Sun, Bell, BellRing, CalendarCheck, RotateCcw, Share2, Download, Eye, EyeOff, ExternalLink, Copy, Mail, Mic, MicOff, Home, Zap, ChevronDown, ChevronUp, FileText, Layout, Trophy, Image, Upload, Search, CalendarPlus, BookOpen, Users, ListChecks, LayoutGrid, AlarmClock, Wallet, BarChart3, CheckSquare, GraduationCap, Link2, Briefcase, Settings, Plus, CalendarClock } from "lucide-react";
 import { staggerContainerVariants, staggerItemVariants } from "./hooks/useStaggeredAnimation";
 import GlobalSearch from "./components/GlobalSearch";
 import MonthlyCalendar from "./components/MonthlyCalendar";
@@ -14,24 +15,33 @@ import Privacy from "./components/Privacy";
 import ErrorBoundary from "./components/ErrorBoundary";
 import SidebarDrawer from "./components/SidebarDrawer";
 import FirstRunGuide, { shouldAutoShowGuide, markGuideDone } from "./components/FirstRunGuide";
+import FriendGiftModal from "./components/FriendGiftModal";
+import { captureInviteFromUrl, redeemPendingInvite, claimPromoOnce, friendInviteMessage, usePromoActive } from "./utils/friendInvite";
+import { importPendingMeeting } from "./utils/pendingMeeting";
+import AdminInvitesPage from "./pages/AdminInvites";
+import TermsAcceptModal, { TermsCheckbox } from "./components/TermsAcceptModal";
 import { installOverlayScrollLock } from "./utils/overlayScrollLock";
+import FloatingChatButton from "./components/FloatingChatButton";
 import BottomNav, { NavSheet, getNavLabels } from "./components/BottomNav";
 import MeetingWizard from "./components/MeetingWizard";
+import MeetLinkCard from "./components/MeetLinkCard";
 import LuxuryLoader from "./components/LuxuryLoader";
 import ManualEventForm from "./components/ManualEventForm";
 import SendInvite from "./components/SendInvite";
 import HistoryModal from "./components/HistoryModal";
 import ParsePreviewCard, { toPreviewItem } from "./components/ParsePreviewCard";
+import SavedParseCard from "./components/SavedParseCard";
 import BusinessHoursChatCard from "./components/BusinessHoursChatCard";
 import CancelPreviewCard from "./components/CancelPreviewCard";
 import PublicGoals from "./components/PublicGoals";
 import ChallengeCommunity from "./components/ChallengeCommunity";
 import DailyJournal from "./components/DailyJournal";
 import SmartAlarm from "./components/SmartAlarm";
-import Routines, { consumeSharedRoutineParam, clearSharedRoutineParam } from "./components/Routines";
+import Routines, { consumeSharedRoutineParam, clearSharedRoutineParam, ResumeWorkoutBanner } from "./components/Routines";
 import WeekStrip from "./components/WeekStrip";
 import { formatTimeString } from "./utils/timeFormat";
 import { TasksTodayCard, TasksSheet, notifyTasksChanged } from "./components/TasksToday";
+import { MeetingsSheet, consumeMeetingLink, clearPendingMeeting, MEETINGS_CHANGED_EVENT } from "./components/CommunityMeetings";
 import { HomeworkCard, HomeworkChip, HomeworkDetail, CoursesSheet, useHomework, homeworkOnDate, consumeCourseLink, clearPendingCourse } from "./components/Homework";
 import { WeatherChip, WeatherSheet, DailyTipsCard } from "./components/DailyTips";
 import { startLiveSync, sameData } from "./utils/liveSync";
@@ -42,6 +52,7 @@ import Reminders, { RemindersPinger, ReminderChip, remindersOnDate, consumeRemin
 const LandingPage = lazy(() => import("./components/LandingPage"));
 const AuthSuccess = lazy(() => import("./pages/AuthSuccess"));
 const GuestBookingView = lazy(() => import("./components/GuestBookingView"));
+const InviteRsvpView = lazy(() => import("./components/InviteRsvpView"));
 const Booking = lazy(() => import("./components/Booking"));
 const MutualScheduler = lazy(() => import("./components/MutualScheduler"));
 const ProviderDirectory = lazy(() => import("./components/ProviderDirectory"));
@@ -56,7 +67,10 @@ import translations from "./i18n";
 import safeStorage from "./utils/safeStorage";
 import { prepareImageForUpload } from "./utils/imageResize";
 import { isNativeApp, startOAuth } from './utils/nativeApp';
+import { unregisterNativePush } from './utils/nativePush';
 import { reportClientError, waitUntilVisible } from './utils/clientLog';
+import { reportLeaving, reportBack } from './utils/backgroundParse';
+import { getAskBeforeSave } from './utils/askBeforeSave';
 import { isAppleSignInAvailable, signInWithApple } from './utils/appleSignIn';
 import AppleLogo from './components/AppleLogo';
 import { isIapAvailable } from './utils/inAppPurchase';
@@ -64,7 +78,10 @@ import InAppCreditsSheet from './components/InAppCreditsSheet';
 import { openCheckout, readCheckoutResponse, consumePaymentSuccessParam, CREDITS_PURCHASED_EVENT, notifyCreditsPurchased } from './utils/lemonCheckout';
 import { isIosWhatsApp, isIosSafari, isIosNonSafari, isStandalone } from "./utils/browserDetection";
 import { normalizeCredits, normalizeUserCredits, formatCredits } from "./utils/credits";
-import { isShabbatNow as isShabbatNowAtUser } from "./utils/shabbatHelper";
+
+// Below this many points the header chip turns into a "Buy" button (about 10 AI actions left).
+const LOW_CREDITS = 60;
+import { isShabbatClosedNow as isShabbatNowAtUser, loadShabbatClosureSetting } from "./utils/shabbatHelper";
 import { getUserTimeZone, setUserTimeZone, presetLocationForTimeZone, formatUtcOffset, PRESET_LOCATIONS } from "./utils/userLocation";
 import { eventsOnDate } from "./utils/eventOccurrence";
 import useLongPress from "./hooks/useLongPress";
@@ -264,11 +281,19 @@ function AppRoutes() {
   // A business owner's "פתח לי את מחר 16-19": the confirm card (BusinessHoursChatCard).
   const [hoursCard, setHoursCard] = useState(null);
   const [previewSaving, setPreviewSaving] = useState(false);
+  // "קבעתי: ..." with a fix button: what the AI just saved without asking.
+  const [savedCard, setSavedCard] = useState(null);
   // "בטל את התזכורת על המקרר": what matched, waiting for the user to confirm.
   const [cancelPreview, setCancelPreview] = useState(null);
   // Set by "Not this: add it as new" so the next send skips the cancel check.
   const noCancelRef = useRef(false);
   const parseButtonRef = useRef(null);
+  // Leaving the app mid-request or with the card open: the server saves the proposal (utils/backgroundParse).
+  const inflightParseRef = useRef(null);   // { text, location, eventType, duration } while the AI works
+  const leftWithParseRef = useRef(false);  // the server was told this proposal may be saved without us
+  const backgroundCheckRef = useRef(null); // promise of the "I'm back" answer
+  const parsePreviewRef = useRef(null);
+  const previewSavingRef = useRef(false);
 
   // Voice-to-Text State
   const [isListening, setIsListening] = useState(false);
@@ -330,6 +355,13 @@ function AppRoutes() {
       return 'landing';
     } catch { return 'landing'; }
   });
+  // ?rsvp=<token>: a guest answering a known-time invite (no account needed).
+  const [rsvpToken, setRsvpToken] = useState(() => {
+    try {
+      const token = new URLSearchParams(window.location.search).get('rsvp');
+      return token && /^[A-Za-z0-9_-]{8,40}$/.test(token) ? token : null;
+    } catch { return null; }
+  });
   const [guestBookingId, setGuestBookingId] = useState(() => {
     const pathMatch = typeof window !== 'undefined' ? window.location.pathname.match(/^\/book\/(.+)$/) : null;
     if (pathMatch && pathMatch[1]) {
@@ -367,6 +399,7 @@ function AppRoutes() {
     const code = consumeCourseLink();
     if (code) setCoursesSheet(prev => prev || { code });
   }, [isAuthenticated]);
+
 
   // ?homework=1 comes from a tapped homework notification.
   useEffect(() => {
@@ -595,6 +628,9 @@ function AppRoutes() {
     const code = consumeCourseLink();
     return code ? { code } : null;
   }); // null | { code? }
+  // Recurring community meetings (components/CommunityMeetings.jsx): a /m/<code> link
+  // opens the join screen, a tapped notification (?meeting=<id>) opens the meeting.
+  const [meetingsSheet, setMeetingsSheet] = useState(() => consumeMeetingLink()); // null | { code? , id? }
   const [homeworkDetail, setHomeworkDetail] = useState(null);
   const homework = useHomework(user);
   const openCourses = useCallback(() => setCoursesSheet({}), []);
@@ -610,6 +646,7 @@ function AppRoutes() {
   // Routines & shared challenges (components/Routines.jsx)
   const [routinesView, setRoutinesView] = useState(null); // null | 'today' | 'progress' | 'discover'
   const [routinesRefresh, setRoutinesRefresh] = useState(0);
+  const [routinesOpenId, setRoutinesOpenId] = useState(null); // open this routine right away (back to workout)
   // Reminders (components/Reminders.jsx); ?reminders=1 comes from a tapped notification
   const [showReminders, setShowReminders] = useState(() => consumeRemindersParam());
   const [remindersRefresh, setRemindersRefresh] = useState(0);
@@ -639,6 +676,7 @@ function AppRoutes() {
   const [authPassword, setAuthPassword] = useState('');
   const [showAuthPassword, setShowAuthPassword] = useState(false);
   const [authName, setAuthName] = useState('');
+  const [authAcceptTerms, setAuthAcceptTerms] = useState(false);
   const [emailAuthLoading, setEmailAuthLoading] = useState(false);
   const [authError, setAuthError] = useState('');
   const [appleLoginBusy, setAppleLoginBusy] = useState(false);
@@ -762,6 +800,7 @@ function AppRoutes() {
       setShowShabbatOverlay(isShabbatNowAtUser());
     };
     checkShabbat();
+    loadShabbatClosureSetting().then(checkShabbat);
     const interval = setInterval(checkShabbat, 60000);
     return () => clearInterval(interval);
   }, [selectedTimezone]);
@@ -862,6 +901,20 @@ function AppRoutes() {
     }
   }, []);
 
+  // Joining, leaving or changing a meeting changes the calendar: reload it.
+  useEffect(() => {
+    const reload = () => fetchSchedule({ background: true });
+    window.addEventListener(MEETINGS_CHANGED_EVENT, reload);
+    return () => window.removeEventListener(MEETINGS_CHANGED_EVENT, reload);
+  }, [fetchSchedule]);
+
+  // A meeting link opened before signing in, or a tapped meeting notification.
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const link = consumeMeetingLink();
+    if (link) setMeetingsSheet(prev => prev || link);
+  }, [isAuthenticated]);
+
   // Changes made in another browser or device on the same account show up here
   // when this tab comes back into view, and every minute while it is open.
   const signedIn = Boolean(user);
@@ -912,6 +965,42 @@ function AppRoutes() {
     window.addEventListener(CREDITS_PURCHASED_EVENT, refreshSoon);
     return () => window.removeEventListener(CREDITS_PURCHASED_EVENT, refreshSoon);
   }, [hasUser]);
+
+  // ── Friend invite (?invite=CODE): once signed in, redeem the free Pro month ──
+  const [friendGift, setFriendGift] = useState(null);
+  // The store apps never show or redeem Pro gifts or promotions (App Store 3.1.1).
+  const promoActive = usePromoActive() && !isNativeApp();
+  const friendUserId = user?._id || user?.id || '';
+  useEffect(() => {
+    if (!isAuthenticated || !friendUserId || isNativeApp()) return undefined;
+    let cancelled = false;
+    try { captureInviteFromUrl(); } catch (e) {}
+    const showGift = (result) => {
+      if (cancelled || !result) return;
+      setFriendGift(friendInviteMessage(result, lang));
+      if (result.ok) [0, 2500].forEach(delay => setTimeout(() => refreshUserCreditsRef.current(), delay));
+    };
+    redeemPendingInvite().then(result => {
+      if (result) return showGift(result);
+      // No personal link: a brand-new Google/Apple account may get the open promotion's month.
+      return claimPromoOnce(String(friendUserId)).then(promo => showGift(promo));
+    }).catch(() => {});
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, friendUserId]);
+
+  // A meeting the guest confirmed before signing in (utils/pendingMeeting): add it to the calendar now.
+  useEffect(() => {
+    if (!isAuthenticated || !friendUserId) return undefined;
+    let cancelled = false;
+    importPendingMeeting().then(result => {
+      if (cancelled || !result || !result.ok) return;
+      fetchSchedule();
+      if (result.added) setSuccess(lang === 'he' ? 'הפגישה נוספה ליומן שלך, ונזכיר לך לפניה 📅' : 'The meeting was added to your calendar, and we will remind you before it 📅');
+    }).catch(() => {});
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, friendUserId]);
 
   const saveScheduleState = useCallback(() => {
     scheduleHistoryRef.current.push(JSON.parse(JSON.stringify(schedule)));
@@ -1337,6 +1426,55 @@ function AppRoutes() {
     if (!error) setParseRetryable(false);
   }, [error]);
 
+  useEffect(() => { parsePreviewRef.current = parsePreview; }, [parsePreview]);
+  useEffect(() => { previewSavingRef.current = previewSaving; }, [previewSaving]);
+
+  // Leaving the app before approving: after a few seconds the server saves what the AI
+  // proposed (plain additions only) and sends "I scheduled ... for you". Coming back
+  // within that time cancels it; later, the app shows what was saved.
+  useEffect(() => {
+    if (typeof document === 'undefined') return undefined;
+    const onChange = () => {
+      try {
+        if (document.visibilityState === 'hidden') {
+          if (leftWithParseRef.current || previewSavingRef.current || getAskBeforeSave()) return;
+          const preview = parsePreviewRef.current;
+          const inflight = inflightParseRef.current;
+          if (preview && preview.items?.length) {
+            leftWithParseRef.current = true;
+            reportLeaving({
+              request: { text: preview.text, location: selectedLocation, eventType: DEFAULT_EVENT_TYPE, duration: DEFAULT_DURATION },
+              items: preview.items, edited: preview.edited, lang, headers: getAuthHeaders()
+            });
+          } else if (inflight) {
+            leftWithParseRef.current = true;
+            reportLeaving({ request: inflight, lang, headers: getAuthHeaders() });
+          }
+        } else if (document.visibilityState === 'visible' && leftWithParseRef.current) {
+          leftWithParseRef.current = false;
+          const check = reportBack(getAuthHeaders()).then(async ({ saved }) => {
+            if (saved) {
+              clearInputDraft();
+              setParsePreview(null);
+              setConflicts([]);
+              setRemindersRefresh(n => n + 1);
+              await fetchSchedule();
+              setSuccess('');
+              setSavedCard({
+                items: (saved.input || []).map(toPreviewItem), text: '', edited: true,
+                savedEvents: saved.savedEvents || [], reminderIds: saved.reminderIds || []
+              });
+            }
+            return { saved };
+          });
+          backgroundCheckRef.current = check;
+        }
+      } catch (e) {}
+    };
+    document.addEventListener('visibilitychange', onChange);
+    return () => document.removeEventListener('visibilitychange', onChange);
+  });
+
   const clearInputDraft = () => {
     pendingInputRef.current = "";
     try { safeStorage.removeItem(INPUT_DRAFT_KEY); } catch (e) {}
@@ -1366,10 +1504,14 @@ function AppRoutes() {
     setError("");
     setSuccess("");
     setParsePreview(null);
+    setSavedCard(null);
     setHoursCard(null);
     setCancelPreview(null);
     const noCancel = noCancelRef.current;
     noCancelRef.current = false;
+    backgroundCheckRef.current = null;
+    leftWithParseRef.current = false;
+    inflightParseRef.current = { text: submittedText, location: selectedLocation, eventType: DEFAULT_EVENT_TYPE, duration: DEFAULT_DURATION };
     const startedAt = Date.now();
     let stage = 'send';
     let httpStatus = '';
@@ -1431,6 +1573,11 @@ function AppRoutes() {
       const data = await res.json();
       stage = 'show';
       applyCreditsFromResponse(data);
+      // The server already saved this proposal while we were away: do not show it again.
+      if (backgroundCheckRef.current) {
+        const back = await backgroundCheckRef.current;
+        if (back && back.saved) return;
+      }
       if (data.businessHours) {
         // Opening/closing the business's booking hours: confirm on a card.
         if (data.businessHours.action === 'ask') restoreInput();
@@ -1458,6 +1605,9 @@ function AppRoutes() {
         return;
       }
       setConflicts([]);
+      // Plain additions are saved right away and shown as "I scheduled ..." with a fix
+      // button. Anything that overlaps an existing activity still waits for approval.
+      if (!getAskBeforeSave() && items.every(item => !item.conflicts.length) && await autoSaveItems(items, submittedText)) return;
       setParsePreview({ items, text: submittedText, replyMessage: data.replyMessage, edited: false });
     } catch (err) {
       restoreInput();
@@ -1475,7 +1625,63 @@ function AppRoutes() {
         setError(err.message);
       }
     } finally {
+      inflightParseRef.current = null;
       setLoading(false);
+    }
+  };
+
+  // Saves a clean proposal without asking. Returns false when it could not (the card is shown instead).
+  const autoSaveItems = async (items, text) => {
+    try {
+      const events = items.map(({ key, conflicts: _conflicts, ...ev }) => ev);
+      const res = await fetch(`${API_BASE}/api/parse-schedule/confirm`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+        body: JSON.stringify({ events, text, edited: false, location: selectedLocation }),
+        credentials: "include"
+      });
+      if (!res.ok) return false;
+      const data = await res.json();
+      clearInputDraft();
+      saveScheduleState();
+      if (data.suggestedExpenses?.length > 0) setExpenseSuggestions(data.suggestedExpenses);
+      if (data.reminders?.length > 0) setRemindersRefresh(n => n + 1);
+      await fetchSchedule();
+      setSavedCard({
+        items, text, edited: false,
+        savedEvents: data.events || [], reminderIds: (data.reminders || []).map(r => r && r.id).filter(Boolean)
+      });
+      return true;
+    } catch (e) {
+      return false;
+    }
+  };
+
+  // "Fix": take back what was just saved and open it as an editable proposal.
+  const handleFixSaved = async () => {
+    if (!savedCard || previewSaving) return;
+    setPreviewSaving(true);
+    setError("");
+    try {
+      const res = await fetch(`${API_BASE}/api/parse-schedule/revert`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+        body: JSON.stringify({ events: savedCard.savedEvents, reminderIds: savedCard.reminderIds }),
+        credentials: "include"
+      });
+      if (!res.ok) {
+        const errorData = await res.json().catch(() => ({}));
+        throw new Error(errorData.error || `${t.failedRequest} ${res.status}`);
+      }
+      saveScheduleState();
+      setRemindersRefresh(n => n + 1);
+      await fetchSchedule();
+      setParsePreview({ items: savedCard.items, text: savedCard.text, edited: savedCard.edited === true });
+      setSavedCard(null);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setPreviewSaving(false);
     }
   };
 
@@ -1483,6 +1689,7 @@ function AppRoutes() {
     if (!parsePreview || previewSaving) return;
     setPreviewSaving(true);
     setError("");
+    backgroundCheckRef.current = null;
     try {
       const events = parsePreview.items.map(({ key, conflicts: _conflicts, ...ev }) => ev);
       const res = await fetch(`${API_BASE}/api/parse-schedule/confirm`, {
@@ -1582,6 +1789,7 @@ function AppRoutes() {
   // Logging out closes the menu and returns to the start page, where every way to sign in is.
   const handleLogoutToLanding = async () => {
     setIsSidebarOpen(false);
+    try { await unregisterNativePush(); } catch (e) {} // stop pushes to this phone for the account
     try { await handleLogout(); } catch (e) {}
     setCurrentView('landing');
   };
@@ -1640,6 +1848,53 @@ function AppRoutes() {
       });
       notifyTasksChanged();
     } catch (err) { console.error(err); }
+  };
+
+  // Back from connecting an Outlook calendar (?outlook=connected|failed|expired).
+  useEffect(() => {
+    try {
+      if (typeof window === 'undefined') return;
+      const params = new URLSearchParams(window.location.search);
+      const outlook = params.get('outlook');
+      if (!outlook) return;
+      if (outlook === 'connected') {
+        setSuccess(lang === 'he' ? 'יומן Outlook חובר. אירועים חדשים ייכנסו גם אליו.' : 'Outlook calendar connected. New events will go there too.');
+      } else {
+        setError(lang === 'he' ? 'החיבור ל-Outlook לא הושלם. נסו שוב מההגדרות.' : 'Outlook was not connected. Try again from settings.');
+      }
+      params.delete('outlook');
+      const qs = params.toString();
+      window.history.replaceState({}, document.title, `${window.location.pathname}${qs ? `?${qs}` : ''}`);
+    } catch (e) {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Day view: long press an event and drag it up or down to a new time.
+  // The server carries the move to Google Calendar too.
+  const handleMoveEvent = async (day, index, times) => {
+    if (!times || !times.startTime) return;
+    saveScheduleState();
+    setSchedule(prev => {
+      const u = { ...prev };
+      if (u[day] && u[day][index]) {
+        u[day] = u[day].map((ev, i) => (i === index ? { ...ev, startTime: times.startTime, endTime: times.endTime } : ev));
+      }
+      return u;
+    });
+    try {
+      const res = await fetch(`${API_BASE}/api/schedule/event`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+        body: JSON.stringify({ day, index, updates: { startTime: times.startTime, endTime: times.endTime } }),
+        credentials: "include"
+      });
+      if (!res.ok) throw new Error(`${t.failedRequest || 'Request failed'} ${res.status}`);
+      notifyTasksChanged();
+      setSuccess((t.eventMovedTo || (lang === 'he' ? 'האירוע הוזז ל-{time}' : 'Moved to {time}')).replace('{time}', formatTimeString(times.startTime, lang)));
+    } catch (err) {
+      setError(err.message);
+      fetchSchedule();
+    }
   };
 
   const handleOpenReschedule = () => {
@@ -1792,6 +2047,10 @@ function AppRoutes() {
     finally { setEditLoading(false); }
   };
 
+  // The event's video link (a meeting set through a link, or a Google event with Meet).
+  const meetLinkOf = (ev) => [ev?.meetLink, ev?.hangoutLink, ev?.conferenceLink]
+    .find(v => typeof v === 'string' && /^https:\/\//i.test(v)) || null;
+
   const handleEditInputChange = (field, value) => {
     setEditModalData(prev => ({ ...prev, event: { ...prev.event, [field]: value } }));
   };
@@ -1895,6 +2154,10 @@ function AppRoutes() {
     return <AdminCostsPage />;
   }
 
+  if (typeof window !== 'undefined' && window.location.pathname === '/admin/invites') {
+    return <AdminInvitesPage />;
+  }
+
   if (typeof window !== 'undefined' && window.location.pathname === '/terms') {
     return <TermsPage lang={lang} />;
   }
@@ -1911,11 +2174,24 @@ function AppRoutes() {
     return <LuxuryLoader />;
   }
 
+  if (rsvpToken) {
+    return (
+      <Suspense fallback={<LuxuryLoader />}>
+        <InviteRsvpView token={rsvpToken} lang={lang} isLoggedIn={Boolean(user)} onSignIn={() => handleLogin(lang)} onClose={() => {
+          window.history.replaceState({}, document.title, window.location.pathname);
+          setRsvpToken(null);
+        }} />
+      </Suspense>
+    );
+  }
+
   if (guestBookingId) {
     return (
       <GuestBookingView
         bookingId={guestBookingId}
         lang={lang}
+        isLoggedIn={Boolean(user)}
+        onSignIn={() => handleLogin(lang)}
         t={t}
         onClose={() => {
           window.history.replaceState({}, document.title, window.location.pathname);
@@ -2000,6 +2276,9 @@ function AppRoutes() {
               </button>
             </div>
           </div>
+          {authMode === 'register' && (
+            <TermsCheckbox lang={lang} checked={authAcceptTerms} onChange={setAuthAcceptTerms} />
+          )}
           <button onClick={async () => {
             setEmailAuthLoading(true);
             setAuthError('');
@@ -2007,24 +2286,30 @@ function AppRoutes() {
               const endpoint = authMode === 'login' ? '/api/auth/login' : '/api/auth/register';
               const body = authMode === 'login'
                 ? { email: authEmail, password: authPassword }
-                : { email: authEmail, password: authPassword, name: authName };
+                : { email: authEmail, password: authPassword, name: authName, acceptTerms: authAcceptTerms === true };
               const res = await fetch(`${API_BASE}${endpoint}`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(body)
               });
               const data = await res.json();
-              if (!res.ok) throw new Error(data.error || 'Authentication failed');
+              if (!res.ok) {
+                if (data.code === 'terms_required') {
+                  throw new Error(lang === 'he' ? 'יש לסמן שקראת ואת/ה מסכים/ה לתנאי השימוש.' : 'Please tick that you have read and agree to the Terms of Service.');
+                }
+                throw new Error(data.error || 'Authentication failed');
+              }
               completeTokenLogin(data);
               setAuthEmail('');
               setAuthPassword('');
               setAuthName('');
+              setAuthAcceptTerms(false);
             } catch (err) {
               setAuthError(err.message);
             } finally {
               setEmailAuthLoading(false);
             }
-          }} disabled={emailAuthLoading || !authEmail || !authPassword}
+          }} disabled={emailAuthLoading || !authEmail || !authPassword || (authMode === 'register' && !authAcceptTerms)}
             className="w-full px-4 py-3 bg-blue-600 text-white rounded-xl font-medium hover:bg-blue-700 transition shadow-lg disabled:bg-blue-400 disabled:cursor-not-allowed flex items-center justify-center gap-2">
             {emailAuthLoading ? <><Loader2 className="w-4 h-4 animate-spin" /> {lang === 'he' ? 'מתחבר...' : 'Loading...'}</> : (authMode === 'login' ? (lang === 'he' ? 'התחבר' : 'Login') : (lang === 'he' ? 'הירשם' : 'Register'))}
           </button>
@@ -2065,10 +2350,21 @@ function AppRoutes() {
           appleLoginBusy={appleLoginBusy}
           appleLoginError={appleLoginError}
           onTryGuest={handleTryGuest}
-          onEmailLogin={() => { setShowEmailAuth(true); setAuthMode('login'); }}
+          onEmailLogin={() => { setAuthError(''); setShowEmailAuth(true); setAuthMode('login'); }}
           toggleLanguage={toggleLanguage}
         />
         {emailAuthModal}
+        {meetingsSheet && (
+          <MeetingsSheet
+            key={meetingsSheet.code || meetingsSheet.id || 'meetings'}
+            lang={lang}
+            user={user}
+            initialCode={meetingsSheet.code || null}
+            initialId={meetingsSheet.id || null}
+            onClose={() => { setMeetingsSheet(null); clearPendingMeeting(); fetchSchedule && fetchSchedule(); }}
+            onRequireLogin={() => { setMeetingsSheet(null); if (currentView !== 'landing') handleLogin(lang); }}
+          />
+        )}
         {coursesSheet && (
         <CoursesSheet
           key={coursesSheet.code || 'courses'}
@@ -2110,7 +2406,7 @@ function AppRoutes() {
     const nl = getNavLabels(lang);
     const credits = user ? normalizeCredits(user.aiCredits) : undefined;
     const meetOpen = currentView === 'mutual' || showWizard || showSendInvite;
-    const toolsOpen = showTasks || showReminders || showAlarmSettings || showExpenses || showJournal || showPublicGoals || showChallengeDetail || showHistoryModal || !!coursesSheet;
+    const toolsOpen = showTasks || showReminders || showAlarmSettings || showExpenses || showJournal || showPublicGoals || showChallengeDetail || showHistoryModal || !!coursesSheet || !!meetingsSheet;
     // The account drawer opens from the header avatar; routines live under Tools.
     const activeNav = navSheet || ((routinesView || toolsOpen) ? 'tools' : meetOpen ? 'meet' : 'home');
     const tabs = [
@@ -2170,18 +2466,22 @@ function AppRoutes() {
         scrollToId('home-composer');
       } else if (id === 'routines') {
         setRoutinesView('today');
-      } else if (id === 'meet') {
-        // One screen for meeting friends: pick times, send a link, or compare calendars.
-        // Businesses live in "My business" (account menu); customers find them in search.
-        setCurrentView('mutual');
       } else {
+        // 'meet' opens two choices: a known time (calendar invite) or suggesting times
+        // (the other side picks; shared by WhatsApp / email / link). Businesses live in
+        // "My business" (account menu); customers find them in search.
         setNavSheet(id);
       }
     };
     const run = (fn) => () => { setNavSheet(null); fn(); };
     const sheetItems = {
+      meet: [
+        { id: 'known-time', label: nl.knownTime, sub: nl.knownTimeSub, icon: CalendarCheck, tone: 'bg-sky-50 text-sky-600', onClick: run(() => setShowSendInvite(true)) },
+        { id: 'suggest-times', label: nl.suggestTimes, sub: nl.suggestTimesSub, icon: CalendarClock, tone: 'bg-violet-50 text-violet-600', onClick: run(() => setCurrentView('mutual')) },
+      ],
       tools: [
         { id: 'tasks', label: lang === 'he' ? 'משימות ואתגרים' : 'Tasks and challenges', sub: lang === 'he' ? 'עיגול לכל משימה, מחליקים כשמסיימים' : 'A circle per task, swipe when done', icon: CheckSquare, tone: 'bg-emerald-50 text-emerald-600', onClick: run(() => setShowTasks(true)) },
+        { id: 'meetings', label: lang === 'he' ? 'מפגשים קבועים' : 'Recurring meetings', sub: lang === 'he' ? 'שולחים קישור לקבוצה, והמפגש נכנס ליומן של כולם' : 'Share a link, the meeting lands in everyone\'s calendar', icon: Users, tone: 'bg-pink-50 text-pink-600', onClick: run(() => setMeetingsSheet({})) },
         { id: 'courses', label: lang === 'he' ? 'קורסים ושיעורי בית' : 'Courses and homework', sub: lang === 'he' ? 'מרצים: פותחים קורס, ושיעורי הבית מופיעים לסטודנטים ביומן' : 'Lecturers: open a course, homework shows in students\' calendars', icon: GraduationCap, tone: 'bg-violet-50 text-violet-600', onClick: run(() => setCoursesSheet({})) },
         { id: 'routines', label: nl.routines, sub: nl.routinesSub, icon: ListChecks, tone: 'bg-violet-50 text-violet-600', onClick: run(() => setRoutinesView('today')) },
         { id: 'alarm', label: nl.alarm, sub: nl.alarmSub, icon: AlarmClock, tone: 'bg-amber-50 text-amber-600', onClick: run(() => setShowAlarmSettings(true)) },
@@ -2367,23 +2667,32 @@ function AppRoutes() {
 
           {/* Right: Credits, Trophy, Search Icon, Lang, Auth */}
           <div className="flex items-center gap-2 shrink-0 ms-auto">
-            {/* AI Credits Badge */}
+            {/* AI points: on the website this is also the way to buy more (a "+" or "Buy" label says so) */}
             {(() => {
               const credits = user ? normalizeCredits(user.aiCredits) : undefined;
               if (credits === undefined || credits === null) return null;
+              const web = !isNativeApp();
+              const empty = credits <= 0;
+              const low = web && !empty && credits < LOW_CREDITS;
               return (
                 <button
                   onClick={handleBuyCredits}
                   disabled={checkoutLoading || (isNativeApp() && !isIapAvailable())}
-                  title={lang === 'he' ? 'קרדיטים ל-AI' : 'AI credits'}
-                  className={`hidden xs:flex items-center gap-1 h-[42px] px-3 rounded-[14px] text-xs font-bold transition ${
-                    credits > 0
-                      ? 'bg-brand-soft text-brand hover:bg-[#E3DEFF]'
-                      : 'bg-red-50 text-red-600 hover:bg-red-100 animate-pulse'
+                  title={web ? (lang === 'he' ? 'קנה נקודות ל-AI' : 'Buy AI points') : (lang === 'he' ? 'קרדיטים ל-AI' : 'AI credits')}
+                  aria-label={web ? (lang === 'he' ? 'נקודות AI, לחצו לקנייה' : 'AI points, tap to buy more') : undefined}
+                  className={`flex items-center gap-1 h-[42px] px-3 rounded-[14px] text-xs font-bold transition ${
+                    empty
+                      ? 'bg-red-50 text-red-600 hover:bg-red-100 animate-pulse'
+                      : low
+                        ? 'bg-amber-100 text-amber-800 hover:bg-amber-200'
+                        : 'bg-brand-soft text-brand hover:bg-[#E3DEFF]'
                   }`}
                 >
                   <Zap className="w-3.5 h-3.5" />
                   <span>{formatCredits(credits)}</span>
+                  {web && (empty || low
+                    ? <span>{lang === 'he' ? 'קנה' : 'Buy'}</span>
+                    : <Plus className="w-3.5 h-3.5" />)}
                 </button>
               );
             })()}
@@ -2570,6 +2879,10 @@ function AppRoutes() {
                 <RotateCcw className="w-4 h-4 shrink-0" />
                 <span className="hidden sm:inline">{t.undo}</span>
               </button>
+              <button onClick={() => setShowHistoryModal(true)} aria-label={lang === 'he' ? 'היסטוריית בקשות' : 'Request history'} title={lang === 'he' ? 'היסטוריית בקשות' : 'Request history'} className="flex items-center justify-center gap-1 text-slate-500 hover:text-slate-700 w-11 h-11 sm:w-auto sm:h-auto sm:px-3 sm:py-2.5 rounded-full hover:bg-slate-100 transition text-sm">
+                <Clock className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline">{lang === 'he' ? 'היסטוריה' : 'History'}</span>
+              </button>
               {/* Advanced Toggle */}
               <button
                 onClick={() => setShowAdvanced(!showAdvanced)}
@@ -2622,6 +2935,18 @@ function AppRoutes() {
                 onChange={setParsePreview}
                 onConfirm={handleConfirmPreview}
                 onCancel={handleCancelPreview}
+                saving={previewSaving}
+                t={t}
+                dayTranslations={dayTranslations}
+                isRTL={isRTL}
+              />
+            )}
+
+            {savedCard && !parsePreview && (
+              <SavedParseCard
+                card={savedCard}
+                onFix={handleFixSaved}
+                onClose={() => setSavedCard(null)}
                 saving={previewSaving}
                 t={t}
                 dayTranslations={dayTranslations}
@@ -2693,6 +3018,7 @@ function AppRoutes() {
             }}
           />
           {/* Today's tasks as circles (in place of the routines card): tap one to swipe it done / not done / later */}
+          <ResumeWorkoutBanner lang={lang} user={user} refreshKey={routinesRefresh} onOpen={id => { setRoutinesOpenId(id); setRoutinesView('today'); }} />
           <TasksTodayCard lang={lang} user={user} todayEvents={eventsOnDate(schedule.Today || [], new Date())} onManage={() => setShowTasks(true)} onOpenChallenge={openChallengePage} />
           {/* Homework from the lecturers' courses I joined (shows only once there is a course) */}
           <HomeworkCard lang={lang} homework={homework} onOpenCourses={openCourses} onOpenItem={setHomeworkDetail} />
@@ -2751,6 +3077,7 @@ function AppRoutes() {
                 t={t}
                 onEditEvent={handleOpenEditModal}
                 onToggleTask={handleToggleTask}
+                onMoveEvent={handleMoveEvent}
                 onRemoveEvent={handleRemoveEvent}
                 onSlotClick={handleSlotClick}
                 locationFilter={locationFilter}
@@ -2775,6 +3102,7 @@ function AppRoutes() {
             {calendarView === 'weekly' && (
               <WeekStrip
                 lang={lang}
+                isRTL={isRTL}
                 dayNamesEn={dayNamesEn}
                 todayName={todayName}
                 getDayEvents={getSortedDayEvents}
@@ -2844,7 +3172,22 @@ function AppRoutes() {
 
             {/* Monthly & Yearly */}
             {calendarView === 'monthly' && (
-              <MonthlyCalendar schedule={schedule} lang={lang} />
+              <MonthlyCalendar
+                schedule={schedule}
+                lang={lang}
+                onDayClick={date => {
+                  // Open that date in the day view (dayOffset counts days from today).
+                  const now = new Date();
+                  const today0 = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+                  const picked = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+                  setDayOffset(Math.round((picked - today0) / 86400000));
+                  setCalendarView('day');
+                  try {
+                    const el = typeof document !== 'undefined' ? document.getElementById('home-schedule') : null;
+                    if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  } catch { /* ignore */ }
+                }}
+              />
             )}
           </div>
         </main>
@@ -2861,6 +3204,15 @@ function AppRoutes() {
 
         {/* ── Bottom Navigation Bar (floating, WhatsApp-style) ── */}
         {renderBottomNav()}
+
+        {/* ── Desktop floating AI button (draggable; removable in settings) ── */}
+        <FloatingChatButton
+          lang={lang}
+          onOpen={() => {
+            try { document.getElementById('home-composer')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
+            setTimeout(() => { try { document.getElementById('home-composer-input')?.focus(); } catch (e) {} }, 250);
+          }}
+        />
       </div>
 
       {/* Reschedule Modal */}
@@ -3018,7 +3370,8 @@ function AppRoutes() {
               <h3 className="text-lg font-bold text-slate-800 flex items-center gap-2"><Edit3 className="text-blue-600" /> {t.eventEditTitle}</h3>
               <button onClick={() => setEditModalData(null)} className="p-1 rounded-full hover:bg-slate-100"><X className="w-5 h-5 text-slate-500" /></button>
             </div>
-            <div className="space-y-4">
+            <div className="space-y-4 max-h-[65vh] overflow-y-auto">
+              <MeetLinkCard link={meetLinkOf(editModalData.event)} lang={lang} />
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">{t.editTitle}</label>
                 <input type="text" value={editModalData.event.title} onChange={e => handleEditInputChange('title', e.target.value)}
@@ -3137,6 +3490,13 @@ function AppRoutes() {
                         {event.recurrence && <span className="text-blue-500 font-medium">{recurrenceLabels[event.recurrence] || event.recurrence}</span>}
                         {event.reminderMinutesBefore > 0 && <span className="flex items-center gap-1 text-amber-600"><BellRing className="w-2.5 h-2.5" />{t.reminderColon} {event.reminderMinutesBefore} {t.reminderMinutes}</span>}
                       </div>
+                      {event.place && (
+                        <a href={wazeNavigateUrl(event.place)} target="_blank" rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 text-xs font-medium text-sky-700 bg-sky-50 border border-sky-200 rounded-lg px-2.5 py-1.5 hover:bg-sky-100">
+                          <MapPin className="w-3.5 h-3.5" />
+                          <span>{t.navigateWaze || 'Navigate in Waze'}: {event.place}</span>
+                        </a>
+                      )}
                       {event.hasAdvice && event.aiAdvice && (
                         <div className="bg-amber-50 border border-amber-200 rounded-lg p-2 text-xs text-amber-900">
                           <div className="flex items-start gap-1.5"><span className="text-sm">💡</span><span>{event.aiAdvice}</span></div>
@@ -3293,8 +3653,11 @@ function AppRoutes() {
             </div>
             <h3 className="text-lg font-bold text-slate-800 mb-2">{t.guestLimitTitle}</h3>
             <p className="text-sm text-slate-500 mb-6">{t.guestLimitDesc}</p>
+            {promoActive && (
+              <p className="-mt-3 mb-5 text-sm font-semibold text-violet-700">{lang === 'he' ? 'ומי שנרשם עכשיו עם Google או Apple מקבל חודש Pro מתנה 🎁' : 'Sign up now with Google or Apple and get a free Pro month 🎁'}</p>
+            )}
             <button onClick={() => handleLogin(lang)} className="w-full px-4 py-3 bg-blue-600 text-white rounded-xl font-medium hover:bg-blue-700 transition shadow-lg flex items-center justify-center gap-2"><LogIn className="w-4 h-4" /> {t.loginWithGoogle}</button>
-            <button onClick={() => { setShowGuestLimitModal(false); setShowEmailAuth(true); setAuthMode('login'); }}
+            <button onClick={() => { setShowGuestLimitModal(false); setAuthError(''); setShowEmailAuth(true); setAuthMode('login'); }}
               className="w-full mt-2 px-4 py-3 bg-white border border-slate-300 text-slate-700 rounded-xl font-medium hover:bg-slate-50 transition shadow-sm flex items-center justify-center gap-2"><Mail className="w-4 h-4" /> {lang === 'he' ? 'התחבר עם אימייל' : 'Login with Email'}</button>
             <button onClick={() => setShowGuestLimitModal(false)} className="w-full mt-3 text-sm text-slate-400 hover:text-slate-600 py-2 transition">{t.cancel}</button>
           </div>
@@ -3383,6 +3746,22 @@ function AppRoutes() {
       />
 
       {showGuide && <FirstRunGuide lang={lang} onClose={closeGuide} />}
+
+      {friendGift && <FriendGiftModal lang={lang} title={friendGift.title} body={friendGift.body} onClose={() => setFriendGift(null)} />}
+
+      {/* Signed in but has not ticked the current Terms yet (Google/Microsoft/Apple sign-up, or Terms changed) */}
+      {isAuthenticated && user?.currentTermsVersion && user.termsVersion !== user.currentTermsVersion && (
+        <TermsAcceptModal
+          lang={lang}
+          version={user.currentTermsVersion}
+          onAccepted={(data) => {
+            const next = { ...user, termsVersion: data.termsVersion, termsAcceptedAt: data.termsAcceptedAt };
+            if (setUser) setUser(next);
+            try { safeStorage.setItem('calendai-user', JSON.stringify(next)); } catch (e) {}
+          }}
+          onSignOut={handleLogoutToLanding}
+        />
+      )}
 
       {/* Smart alarm: always mounted so it can ring from any screen */}
       <SmartAlarm
@@ -3490,6 +3869,17 @@ function AppRoutes() {
       {showWeather && (
         <WeatherSheet lang={lang} onClose={() => setShowWeather(false)} />
       )}
+      {meetingsSheet && (
+          <MeetingsSheet
+            key={meetingsSheet.code || meetingsSheet.id || 'meetings'}
+            lang={lang}
+            user={user}
+            initialCode={meetingsSheet.code || null}
+            initialId={meetingsSheet.id || null}
+            onClose={() => { setMeetingsSheet(null); clearPendingMeeting(); fetchSchedule && fetchSchedule(); }}
+            onRequireLogin={() => { setMeetingsSheet(null); if (currentView !== 'landing') handleLogin(lang); }}
+          />
+      )}
       {coursesSheet && (
         <CoursesSheet
           key={coursesSheet.code || 'courses'}
@@ -3523,9 +3913,10 @@ function AppRoutes() {
           lang={lang}
           user={user}
           initialTab={routinesView || 'today'}
+          initialOpenId={routinesOpenId}
           sharedCode={user ? sharedRoutineCode : null}
           onSharedHandled={() => { clearSharedRoutineParam(); setSharedRoutineCode(null); }}
-          onClose={() => { setRoutinesView(null); setRoutinesRefresh(n => n + 1); }}
+          onClose={() => { setRoutinesView(null); setRoutinesOpenId(null); setRoutinesRefresh(n => n + 1); }}
           onChanged={() => setRoutinesRefresh(n => n + 1)}
           onRequireLogin={() => { setRoutinesView(null); handleLogin(lang); }}
         />

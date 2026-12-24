@@ -33,6 +33,7 @@ function createPreviewCache({ ttlMs = TTL_MS, maxEntries = MAX_ENTRIES, now = ()
   }
 
   return {
+    keyFor,
     get(userId, request) {
       if (!userId) return null;
       const key = keyFor(userId, request);

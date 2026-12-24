@@ -61,7 +61,7 @@ export function installNativeDeepLinks() {
         const queryStart = typeof url === 'string' ? url.indexOf('?') : -1;
         if (queryStart === -1) return;
         const params = new URLSearchParams(url.slice(queryStart + 1));
-        if (!params.get('oauth_code') && !params.get('error')) return;
+        if (!params.get('oauth_code') && !params.get('error') && !params.get('outlook')) return;
         Browser.close().catch(() => {});
         window.location.href = `/?${params.toString()}`;
       } catch (e) {

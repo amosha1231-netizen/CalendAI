@@ -1,9 +1,12 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { X, BarChart3, Zap, Settings, Download, Moon, Sun, Target, Trophy, Activity, Share2, MapPin, Loader2, ExternalLink, CheckCircle, Mic, Globe, User, LogOut, LogIn, Crown, Briefcase, Compass } from 'lucide-react';
 import safeStorage from '../utils/safeStorage';
+import { getAskBeforeSave, setAskBeforeSave } from '../utils/askBeforeSave';
 import { getDeviceTimeZone, setDetectedLocation, presetLocationForTimeZone } from '../utils/userLocation';
+import { getFloatingChatPref, setFloatingChatPref, FLOATING_CHAT_EVENT, isDesktopBrowser } from '../utils/floatingChat';
 import { getDailyTipsPrefs, setDailyTipsPrefs } from '../utils/weather';
 import SiriSetupModal from './SiriSetupModal';
+import OutlookCalendarCard from './OutlookCalendarCard';
 import DownloadAppButtons from './DownloadAppButtons';
 import { openCheckout, readCheckoutResponse, notifyCreditsPurchased } from '../utils/lemonCheckout';
 import { isNativeApp } from '../utils/nativeApp';
@@ -148,6 +151,14 @@ export default function SidebarDrawer({ isOpen, onClose, schedule, lang, onLangC
   });
   const [settingsSaved, setSettingsSaved] = useState(false);
   const [tipsPrefs, setTipsPrefs] = useState(() => getDailyTipsPrefs());
+  const [askBeforeSave, setAskBefore] = useState(() => getAskBeforeSave());
+
+  const [floatingChat, setFloatingChat] = useState(() => getFloatingChatPref());
+  useEffect(() => {
+    const onPref = (e) => setFloatingChat(!!e.detail);
+    window.addEventListener(FLOATING_CHAT_EVENT, onPref);
+    return () => window.removeEventListener(FLOATING_CHAT_EVENT, onPref);
+  }, []);
   const [installPrompt, setInstallPrompt] = useState(null);
   const [detectLoading, setDetectLoading] = useState(false);
   const [detectError, setDetectError] = useState("");
@@ -480,7 +491,7 @@ export default function SidebarDrawer({ isOpen, onClose, schedule, lang, onLangC
                   {user.displayName && user.email && (
                     <div className="text-xs text-slate-500 truncate" dir="ltr">{user.email}</div>
                   )}
-                  {isPro && (
+                  {isPro && !isNativeApp() && (
                     <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 bg-amber-100 rounded-full px-2 py-0.5">
                       <Crown className="w-3 h-3" /> Pro
                     </span>
@@ -776,6 +787,42 @@ export default function SidebarDrawer({ isOpen, onClose, schedule, lang, onLangC
                 </div>
               </div>
 
+              {/* The AI's proposals: saved at once with a fix button, or approved first */}
+              <div>
+                <label className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-slate-50 cursor-pointer">
+                  <span className="text-sm text-slate-700">
+                    {lang === 'he' ? 'שאל אותי לפני שמירה' : 'Ask me before saving'}
+                    <span className="block text-xs text-slate-400">{lang === 'he' ? 'כבוי: ה-AI שומר מיד ומציג "קבעתי" עם כפתור תקן.' : 'Off: the AI saves at once and shows "I scheduled" with a fix button.'}</span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    checked={askBeforeSave}
+                    onChange={(e) => setAskBefore(setAskBeforeSave(e.target.checked))}
+                    className="w-5 h-5 accent-violet-600"
+                  />
+                </label>
+              </div>
+
+              {/* Floating AI button (desktop browsers only) */}
+              {isDesktopBrowser() && (
+                <div>
+                  <label className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-slate-50 cursor-pointer">
+                    <span>
+                      <span className="block text-sm font-medium text-slate-700">{lang === 'he' ? 'כפתור AI צף במסך' : 'Floating AI button'}</span>
+                      <span className="block text-xs text-slate-400">{lang === 'he' ? 'אפשר לגרור אותו, ולחיצה פותחת את הצ׳אט' : 'Drag it anywhere; click to open the chat'}</span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked={floatingChat}
+                      onChange={(e) => setFloatingChatPref(e.target.checked)}
+                      className="w-5 h-5 accent-violet-600"
+                    />
+                  </label>
+                </div>
+              )}
+
               {/* Timezone Selector */}
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1 flex items-center gap-1.5">
@@ -890,6 +937,9 @@ export default function SidebarDrawer({ isOpen, onClose, schedule, lang, onLangC
                   {lang === 'he' ? 'חיבור לסירי' : 'Connect to Siri'}
                 </button>
               </div>
+
+              {/* Outlook calendar sync */}
+              <OutlookCalendarCard lang={lang} user={user} />
 
               <button
                 onClick={handleSettingsSave}

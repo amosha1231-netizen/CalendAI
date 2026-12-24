@@ -13,6 +13,7 @@
  */
 import safeStorage from './safeStorage';
 import { getLocationHeaders } from './userLocation';
+import { isAiEndpoint, ensureAiConsent } from './aiConsent';
 
 const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 
@@ -49,6 +50,28 @@ export function installAuthFetch() {
         const isRequest = typeof Request !== 'undefined' && input instanceof Request;
         const url = isRequest ? input.url : String(input);
         if (!isOwnApiUrl(url)) return originalFetch(input, init);
+
+        // Requests that send the user's data to the third-party AI service need
+        // the user's permission first (asked once, remembered on this device).
+        if (isAiEndpoint(url)) {
+          return ensureAiConsent().then(granted => {
+            if (!granted) {
+              return new Response(JSON.stringify({ error: 'AI consent required', aiConsentDeclined: true }), {
+                status: 403,
+                headers: { 'Content-Type': 'application/json' }
+              });
+            }
+            return sendWithAuth(input, init, isRequest);
+          });
+        }
+        return sendWithAuth(input, init, isRequest);
+      } catch (e) {
+        return originalFetch(input, init);
+      }
+    };
+
+    const sendWithAuth = (input, init, isRequest) => {
+      try {
 
         const headers = new Headers((init && init.headers) || (isRequest ? input.headers : undefined));
         // Where the user is, so the server uses their "today" and Shabbat times.

@@ -11,6 +11,19 @@ function motzashClockFor(options = {}) {
 }
 
 /**
+ * Realistic default durations by activity, used when the user gave none.
+ * A flat 30 minutes made "plan my day" answers look wrong (30-min workout, 30-min shower).
+ */
+const TYPICAL_DURATIONS_GUIDE = `Typical durations when the user gave none (minutes). Pick the closest activity; use judgment, don't copy blindly:
+      - workout / אימון / ריצה / gym: 60 | walk / הליכה / walk the dog: 30 | yoga / pilates: 60
+      - shower / מקלחת: 15 | getting ready / התארגנות / להתכונן: 20 | breakfast / lunch / dinner / ארוחה: 30-45 | coffee / קפה: 20 | quick bite: 15
+      - travel / drive / נסיעה / commute: 30 unless the user or the calendar implies a distance (nearby: 15, another city: 45-60). Never default travel to the same number as everything else
+      - meeting / פגישה: 60 | doctor / רופא / appointment: 45 | phone call / שיחה: 15 | quick errand / סידור: 30
+      - study / learning / לימוד / שיעור / reading: 60 | focused work / deep work: 90 | emails / admin: 30
+      - prayer / תפילה: 30 | cleaning / ניקיון: 45 | cooking / בישול: 45 | shopping / קניות: 45
+      - Anything unknown: 30. An explicit duration from the user ALWAYS wins.`;
+
+/**
  * Build the system instruction prompt for the AI.
  * The AI returns JSON with a clean summary (no time/day phrases) and separate dateTime fields.
  */
@@ -354,7 +367,8 @@ async function parseWithGemini(text, options = {}) {
     - "שעה" / "60 דקות" / "an hour" / "60 minutes" → duration = 60 minutes. endTime = startTime + 60min
     - "שעתיים" / "2 hours" / "120 דקות" → duration = 120 minutes. endTime = startTime + 120min
     - "שעה וחצי" / "90 דקות" / "an hour and a half" → duration = 90 minutes. endTime = startTime + 90min
-    - Default if no duration mentioned: 30 minutes (NOT 60 minutes!).
+    - Default if no duration mentioned: use the typical duration for the activity (see TYPICAL DURATIONS below); 30 minutes only when unknown (NOT 60 minutes by default).
+    ${TYPICAL_DURATIONS_GUIDE}
 
     ═════════════════════════════════════════════════════
     DATE CALCULATION RULES FOR RELATIVE EXPRESSIONS (CRITICAL)
@@ -539,7 +553,7 @@ async function parseWithGemini(text, options = {}) {
 
     - **Missing Day**: If no day is specified, default to "Today" (today's actual day name).
     - **Missing Time**: If no time is specified, use the logical hours mapping above, and mark the event "timeSource": "none" (or "part-of-day" with "partOfDay"). When the user lists several events in order and one has no time, place it after the event said before it and before the event said after it, never overlapping them. The server double-checks these against the real calendar and may move them to a free slot.
-    - **Missing Duration**: If no duration is given, assume 30 minutes (NOT 60 minutes).
+    - **Missing Duration**: If no duration is given, use the activity's typical duration (guide above); 30 minutes only when unknown.
     - **Rest Breaks**: If scheduling multiple events in sequence, leave 5-15 minute gaps between them.
     - **Conflicts**: If the user's request would create overlapping events, note this in "reasoning" and suggest alternatives in the replyMessage.
     - **Sleep Handling**: Sleep hours CROSS MIDNIGHT. For example, "קבע לי 8 שעות שינה בלילה" / "set me 8 hours of sleep tonight" means 23:00 to 07:00 (next day). Mark the event with "isSleep": true.
@@ -754,6 +768,7 @@ async function parseWithGemini(text, options = {}) {
           "endTime": "string – HH:MM 24-hour format (e.g., 15:30 or 19:00)",
           "timeSource": "string – 'exact' if the user gave a time for THIS event (a clock time, 'בשבע', 'עוד שעה', or 'after X' / 'אחרי זה' chained to another event), 'part-of-day' if they only said a part of day ('בבוקר', 'בערב', 'in the afternoon'), 'none' if they gave no time at all for it",
           "partOfDay": "string – only with timeSource 'part-of-day': 'morning', 'noon', 'afternoon', 'evening' or 'night'",
+          "place": "string – ONLY when the user named a physical place where this event happens or that they travel to (an address, a city, a business, a hospital like 'רופין', 'קניון עזריאלי'), exactly as a navigation app could search it. Empty string otherwise. Never invent a place, and never put a person or an online meeting here",
           "recurrence": "string – 'once', 'daily', 'weekly', 'monthly', 'yearly', or 'forever'. For sleep/bedtime events, use 'daily'.",
           "isRecurring": "boolean – true if this repeats weekly or daily",
           "isSleep": "boolean – true if this is a sleep/bedtime event",
@@ -894,6 +909,8 @@ async function parseWithGemini(text, options = {}) {
     4. Set startTime and endTime to bracket the reminder time. **CRITICAL: Reminder events MUST have a SHORT duration of 5-10 minutes ONLY** (e.g., startTime "06:55" → endTime "07:00"). NEVER set a full hour for a reminder event.
     5. Set recurrence: "once" for one-time reminders.
     6. IMPORTANT: Do not confuse reminder events with regular schedule events.
+    7. In "replyMessage", use the user's own word: "התראה" / "notify" / "ping" → call it "התראה" / "notification" (it rings once);
+       "תזכורת" / "תזכיר" / "remind" → call it "תזכורת" / "reminder" (it rings and repeats until marked done). Never call an "התראה" a "תזכורת".
 
 ${RECURRING_REMINDER_RULES}
     ─────────────────────────────────────────────
@@ -1332,7 +1349,8 @@ async function parseWithGeminiSmart(text, options = {}) {
     - "שעה" / "60 דקות" / "an hour" / "60 minutes" → duration = 60 minutes. endTime = startTime + 60min
     - "שעתיים" / "2 hours" / "120 דקות" → duration = 120 minutes. endTime = startTime + 120min
     - "שעה וחצי" / "90 דקות" / "an hour and a half" → duration = 90 minutes. endTime = startTime + 90min
-    - Default if no duration mentioned: 30 minutes (NOT 60 minutes!).
+    - Default if no duration mentioned: use the typical duration for the activity (see TYPICAL DURATIONS below); 30 minutes only when unknown (NOT 60 minutes by default).
+    ${TYPICAL_DURATIONS_GUIDE}
 
     ═════════════════════════════════════════════════════
     DATE CALCULATION RULES FOR RELATIVE EXPRESSIONS (CRITICAL)
@@ -1517,7 +1535,7 @@ async function parseWithGeminiSmart(text, options = {}) {
 
     - **Missing Day**: If no day is specified, default to "Today" (today's actual day name).
     - **Missing Time**: If no time is specified, use the logical hours mapping above, and mark the event "timeSource": "none" (or "part-of-day" with "partOfDay"). When the user lists several events in order and one has no time, place it after the event said before it and before the event said after it, never overlapping them. The server double-checks these against the real calendar and may move them to a free slot.
-    - **Missing Duration**: If no duration is given, assume 30 minutes (NOT 60 minutes).
+    - **Missing Duration**: If no duration is given, use the activity's typical duration (guide above); 30 minutes only when unknown.
     - **Rest Breaks**: If scheduling multiple events in sequence, leave 5-15 minute gaps between them.
     - **Conflicts**: If the user's request would create overlapping events, note this in "reasoning" and suggest alternatives in the replyMessage.
     - **Sleep Handling**: Sleep hours CROSS MIDNIGHT. For example, "קבע לי 8 שעות שינה בלילה" / "set me 8 hours of sleep tonight" means 23:00 to 07:00 (next day). Mark the event with "isSleep": true.
@@ -1584,6 +1602,7 @@ async function parseWithGeminiSmart(text, options = {}) {
           "endTime": "string – HH:MM 24-hour format (e.g., 15:30 or 19:00)",
           "timeSource": "string – 'exact' if the user gave a time for THIS event (a clock time, 'בשבע', 'עוד שעה', or 'after X' / 'אחרי זה' chained to another event), 'part-of-day' if they only said a part of day ('בבוקר', 'בערב', 'in the afternoon'), 'none' if they gave no time at all for it",
           "partOfDay": "string – only with timeSource 'part-of-day': 'morning', 'noon', 'afternoon', 'evening' or 'night'",
+          "place": "string – ONLY when the user named a physical place where this event happens or that they travel to (an address, a city, a business, a hospital like 'רופין', 'קניון עזריאלי'), exactly as a navigation app could search it. Empty string otherwise. Never invent a place, and never put a person or an online meeting here",
           "recurrence": "string – 'once', 'daily', 'weekly', 'monthly', 'yearly', or 'forever'. For sleep/bedtime events, use 'daily'.",
           "isRecurring": "boolean – true if this repeats weekly or daily",
           "isSleep": "boolean – true if this is a sleep/bedtime event",

@@ -11,6 +11,7 @@ const {
   lemonProVariantId
 } = require('../services/subscriptions');
 const paddle = require('../services/paddle');
+const { discountCodeFor } = require('../services/friendInvites');
 
 /** CalendAI user id from the Bearer JWT, or null. */
 function userIdFromBearer(req) {
@@ -95,8 +96,14 @@ router.post('/create-checkout', async (req, res) => {
     const paddlePrice = paddle.paddlePriceFor(product);
     if (paddleCfg && paddlePrice) {
       let email = null;
+      let discountCode = '';
       try {
-        if (mongoose.Types.ObjectId.isValid(userId)) email = (await User.findById(userId).select('email').lean())?.email || null;
+        if (mongoose.Types.ObjectId.isValid(userId)) {
+          const buyer = await User.findById(userId).select('email proSource friendInviteRedeemedAt friendProEndsAt').lean();
+          email = buyer?.email || null;
+          // Friends who got a free month (services/friendInvites.js) get the friend discount on Pro.
+          if (product === 'pro') discountCode = discountCodeFor(buyer);
+        }
       } catch (e) {}
       return res.json({
         provider: 'paddle',
@@ -105,6 +112,7 @@ router.post('/create-checkout', async (req, res) => {
           sandbox: paddleCfg.sandbox,
           priceId: paddlePrice,
           email,
+          discountCode: discountCode || undefined,
           // No email here on purpose: PausePlay's webhook (same Paddle
           // account) grants its own Pro by custom_data.email.
           customData: { userId: String(userId), product },

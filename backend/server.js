@@ -33,6 +33,8 @@ const { createOAuth2ClientWithRefresh, buildGcalEventBody, insertEventWithOption
 const fs = require('fs');
 const path = require('path');
 const rateLimit = require('express-rate-limit');
+const pricing = require('./config/pricing');
+const { TERMS_VERSION } = require('./config/legal');
 const crypto = require('crypto'); // For Lemon Squeezy webhook HMAC signature verification
 const multer = require('multer');
 const { getRequestLocation, getRequestTimeZone, isValidTimeZone, buildLocation } = require('./services/userLocation');
@@ -40,8 +42,23 @@ const { getScheduleEventsForDate, isZeroDurationEvent, occurrenceDateOf, nextDat
 const { detectContact } = require('./services/contactDetect');
 const { notifyUser } = require('./services/userNotify');
 const { verifyAppleIdentityToken, isAppleEmailVerified } = require('./services/appleAuth');
-const { normalizeGroupSize, openSlots, groupStatus, responderKey } = require('./services/groupBooking');
 const { computeFreeGaps } = require('./services/freeGaps');
+const { normalizeGroupSize, openSlots, groupStatus, responderKey, pendingSummary, heldTimes, slotHeldBy, slotIsPast, slotClashesSchedule } = require('./services/groupBooking');
+
+// Times friends already marked on a host's open meeting links, so parallel
+// coordinations never hand the same hour to two people (see heldTimes).
+async function loadHeldTimes(hostId, excludeBookingId = null) {
+  try {
+    const others = await Booking.find({
+      hostId, status: 'active', isLocked: { $ne: true }, 'responses.0': { $exists: true },
+      ...(excludeBookingId ? { bookingId: { $ne: excludeBookingId } } : {})
+    }).select('bookingId hostTimezone status isLocked groupSize responses slots duration date subject').limit(50).lean();
+    return heldTimes(others, { excludeBookingId });
+  } catch (err) {
+    console.error('Held times lookup failed:', err.message);
+    return [];
+  }
+}
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } }); // 10MB max
 
 dotenv.config({ path: path.join(__dirname, '.env') });
@@ -140,7 +157,7 @@ const PORT = process.env.PORT || 5000;
 // tagged with ?platform=native. The OAuth `state` carries that tag through the
 // provider, and the callback then returns to the app via its URL scheme.
 // A web sign-in carries the page's own origin the same way (see services/oauthReturn.js).
-const { createOAuthReturn } = require('./services/oauthReturn');
+const { createOAuthReturn, NATIVE_APP_AUTH_URL } = require('./services/oauthReturn');
 let oauthReturn = null; // built once the frontend URLs below are known
 function oauthReturnBase(req) {
   return oauthReturn.baseFor(req.query.state);
@@ -315,6 +332,17 @@ const authLimiter = rateLimit({
   message: { error: 'Too many attempts. Please try again in 15 minutes.' }
 });
 
+// New email accounts per IP per day. Every account gets free AI points, so
+// a script that makes many accounts would cost us real money. (Google, Apple
+// and Microsoft sign-ups come with a checked email and are not limited here.)
+const registerLimiter = rateLimit({
+  windowMs: 24 * 60 * 60 * 1000,
+  limit: () => pricing.emailSignupsPerIpPerDay,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many new accounts from this network today. Please try again tomorrow.' }
+});
+
 // ──────────────────────────────────────────────
 // Global Shabbat Middleware — blocks ALL API requests during Shabbat
 // except for: /api/health, /api/shabbat/status, and static files.
@@ -330,10 +358,15 @@ app.use('/api/', (req, res, next) => {
   if (whitelistedPaths.includes(req.baseUrl + req.path)) {
     return next();
   }
+  // The weekly closure can be switched off on the server (SHABBAT_CLOSURE=off).
+  if (!shabbatService.isClosureEnabled()) return next();
 
   // Check if it is currently Shabbat where the requesting user is
   // (their time zone / GPS, sent by the app; Jerusalem when unknown).
-  const shabbatStatus = shabbatService.isShabbatNow(getRequestLocation(req));
+  const requestLocation = getRequestLocation(req);
+  // The closure is for users in Israel only; abroad the app stays open.
+  if (!shabbatService.isClosureLocation(requestLocation)) return next();
+  const shabbatStatus = shabbatService.isShabbatNow(requestLocation);
   if (shabbatStatus) {
     return res.status(503).json({
       isShabbat: true,
@@ -596,6 +629,25 @@ const { prepareParsedEvent, sanitizeConfirmedEvents } = require('./services/pars
 const { placeUntimedEvents } = require('./services/autoPlace');
 // A retry of a preview the phone never received is answered from here, free.
 const parsePreviewCache = require('./services/previewCache').createPreviewCache();
+// The AI's proposal when the user leaves the app before approving it:
+// saved by the server after a few seconds, with a push (services/backgroundParse).
+const backgroundParse = require('./services/backgroundParse').createBackgroundSaver({
+  commit: (userId, events, ctx) => requestTimeZone.run(ctx.timeZone || 'Asia/Jerusalem', () => {
+    const schedule = JSON.parse(JSON.stringify(getUserSchedule(userId)));
+    parsePreviewCache.clearUser(userId);
+    return commitParsedEvents(ctx.req, userId, schedule, events, {
+      text: ctx.text, todayName: getTodayDayName(), locationId: ctx.location || DEFAULT_LOCATION_ID,
+      datesFromText: ctx.edited !== true
+    });
+  }),
+  // Never on Shabbat or Jewish holidays (the save itself still happens).
+  notify: (userId, payload) => {
+    try {
+      if (require('./routes/reminderRoutes').isShabbatAt(new Date(), 'Asia/Jerusalem')) return { sent: 0 };
+    } catch (e) { /* fall through: the guard must not block the notice for other reasons */ }
+    return notifyUser(userId, { ...payload, url: '/' });
+  }
+});
 
 // ── Public Goals & Challenges Routes ──
 const goalRoutes = require('./routes/goalRoutes');
@@ -603,6 +655,7 @@ const routineRoutes = require('./routes/routineRoutes');
 const reminderRoutes = require('./routes/reminderRoutes');
 const { createReminders } = reminderRoutes;
 const { reminderSpecsFromEvents } = require('./services/reminderSchedule');
+const { isSinglePingText } = require('./services/reminderNag');
 const { applyTaskIntent, taskPingEvents, scheduleHasTask } = require('./services/taskPings');
 const { applyRelativeTime } = require('./services/relativeTime');
 const { createDispatcher } = require('./services/reminderDispatcher');
@@ -806,15 +859,40 @@ function getUserSchedule(userId) {
 // ──────────────────────────────────────────────
 // Helper: Save schedule to MongoDB for logged-in users
 // ──────────────────────────────────────────────
-async function saveScheduleToMongo(userId, schedule) {
+// Edits, moves and deletions also reach the Google Calendar and Outlook copies
+// of the events (services/googleEventSync.js, services/outlookService.js). Pass { syncGoogle: false } where the
+// save must not touch Google (clearing the schedule, storing new Google ids).
+async function saveScheduleToMongo(userId, schedule, { syncGoogle = true } = {}) {
   if (!mongoose.Types.ObjectId.isValid(userId)) return;
+  let previous = null;
+  if (syncGoogle) {
+    try {
+      previous = await User.findById(userId).select('schedule googleAccessToken microsoftAccessToken microsoftRefreshToken').lean();
+      if (previous && previous.schedule) {
+        carryOverIds(previous.schedule, schedule, 'googleEventId');
+        carryOverIds(previous.schedule, schedule, 'outlookEventId');
+      }
+    } catch (err) {
+      console.error('[GCal sync] could not read the previous schedule:', err.message);
+      previous = null;
+    }
+  }
   const result = await User.updateOne({ _id: userId }, { $set: { schedule }, $inc: { scheduleRevision: 1 } });
   if (!result.matchedCount) throw new Error('Could not save schedule: user not found.');
+  if (previous && previous.schedule) {
+    const after = JSON.parse(JSON.stringify(schedule));
+    const timeZone = getCurrentRequestTimeZone();
+    if (previous.googleAccessToken) googleEventSync.syncScheduleChange(userId, previous.schedule, after, { timeZone });
+    if (outlookService.hasOutlook(previous)) outlookService.syncScheduleChangeToOutlook(userId, previous.schedule, after, { timeZone });
+  }
 }
 
 // ──────────────────────────────────────────────
 // Shabbat Service (accurate astronomical calculation)
 // ──────────────────────────────────────────────
+const googleEventSync = require('./services/googleEventSync');
+const outlookService = require('./services/outlookService');
+const { carryOverIds } = require('./services/scheduleSyncDiff');
 const shabbatService = require('./services/shabbatService');
 
 /**
@@ -1408,6 +1486,130 @@ app.get('/api/auth/microsoft', (req, res) => {
   res.redirect(authorizeUrl);
 });
 
+// ── Connect an Outlook calendar to an account that signs in another way ──
+// (e.g. with Google). The signed-in user asks for a link; Microsoft sends the
+// person back to the same callback with state "l.<...>", and the tokens are
+// stored on that account instead of signing anyone in.
+const OUTLOOK_LINK_PREFIX = 'l.';
+
+function outlookLinkState({ nonce, origin, native }) {
+  return OUTLOOK_LINK_PREFIX + Buffer.from(JSON.stringify({ n: nonce, o: origin || undefined, x: native ? 1 : undefined })).toString('base64url');
+}
+
+function readOutlookLinkState(state) {
+  if (typeof state !== 'string' || !state.startsWith(OUTLOOK_LINK_PREFIX)) return null;
+  try {
+    const data = JSON.parse(Buffer.from(state.slice(OUTLOOK_LINK_PREFIX.length), 'base64url').toString('utf8'));
+    return data && typeof data.n === 'string' ? data : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function outlookLinkReturn(link, status) {
+  if (link && link.x) return `${NATIVE_APP_AUTH_URL}?outlook=${status}`;
+  const origin = link && typeof link.o === 'string' && oauthReturn.allowedOrigins.includes(link.o) ? link.o : FRONTEND_URL.replace(/\/+$/, '');
+  return `${origin}/?outlook=${status}`;
+}
+
+/**
+ * POST /api/calendar/outlook/connect { returnTo, platform } → { url }
+ * The Microsoft consent page that connects the signed-in user's Outlook calendar.
+ */
+app.post('/api/calendar/outlook/connect', async (req, res) => {
+  const userId = getAuthenticatedUserId(req);
+  if (!userId || !mongoose.Types.ObjectId.isValid(userId)) return res.status(401).json({ error: 'Sign in first.' });
+  if (!MICROSOFT_CLIENT_ID || !MICROSOFT_CLIENT_SECRET || MICROSOFT_CLIENT_ID === 'your_microsoft_client_id_here') {
+    return res.status(503).json({ error: 'outlook_not_configured' });
+  }
+  try {
+    const nonce = crypto.randomBytes(24).toString('base64url');
+    const codeHash = `mslink:${crypto.createHash('sha256').update(nonce).digest('hex')}`;
+    await OAuthHandoff.create({ codeHash, userId, expiresAt: new Date(Date.now() + 15 * 60_000) });
+    let origin = null;
+    try { origin = new URL(String(req.body?.returnTo || '')).origin; } catch (e) { origin = null; }
+    const state = outlookLinkState({ nonce, origin, native: req.body?.platform === 'native' });
+    const url = 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize'
+      + `?client_id=${encodeURIComponent(MICROSOFT_CLIENT_ID)}`
+      + '&response_type=code'
+      + `&redirect_uri=${encodeURIComponent(MICROSOFT_CALLBACK_URL)}`
+      + `&scope=${encodeURIComponent(outlookService.OUTLOOK_SCOPES)}`
+      + '&response_mode=query&prompt=select_account'
+      + `&state=${encodeURIComponent(state)}`;
+    res.json({ url });
+  } catch (error) {
+    console.error('Outlook connect link failed:', error.message);
+    res.status(503).json({ error: 'Could not start the Outlook connection.' });
+  }
+});
+
+/** GET /api/calendar/outlook → { connected, email } */
+app.get('/api/calendar/outlook', async (req, res) => {
+  const userId = getAuthenticatedUserId(req);
+  if (!userId || !mongoose.Types.ObjectId.isValid(userId)) return res.status(401).json({ error: 'Sign in first.' });
+  const user = await User.findById(userId).select('microsoftAccessToken microsoftRefreshToken outlookCalendarEmail microsoftId email').lean().catch(() => null);
+  if (!user) return res.status(404).json({ error: 'User not found.' });
+  res.json({
+    connected: outlookService.hasOutlook(user),
+    email: user.outlookCalendarEmail || (user.microsoftId ? user.email : null) || null,
+    available: Boolean(MICROSOFT_CLIENT_ID && MICROSOFT_CLIENT_SECRET)
+  });
+});
+
+/** DELETE /api/calendar/outlook: stop syncing (the events already in Outlook stay). */
+app.delete('/api/calendar/outlook', async (req, res) => {
+  const userId = getAuthenticatedUserId(req);
+  if (!userId || !mongoose.Types.ObjectId.isValid(userId)) return res.status(401).json({ error: 'Sign in first.' });
+  await User.updateOne({ _id: userId }, { $unset: { microsoftAccessToken: 1, microsoftRefreshToken: 1, microsoftTokenExpiresAt: 1, outlookCalendarEmail: 1 } });
+  res.json({ ok: true });
+});
+
+async function finishOutlookLink(req, res, link) {
+  const { code, error } = req.query;
+  if (error || !code) return res.redirect(outlookLinkReturn(link, 'failed'));
+  try {
+    const codeHash = `mslink:${crypto.createHash('sha256').update(link.n).digest('hex')}`;
+    const handoff = await OAuthHandoff.findOneAndDelete({ codeHash, expiresAt: { $gt: new Date() } });
+    if (!handoff) return res.redirect(outlookLinkReturn(link, 'expired'));
+    const tokenResponse = await fetch('https://login.microsoftonline.com/common/oauth2/v2.0/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: MICROSOFT_CLIENT_ID,
+        client_secret: MICROSOFT_CLIENT_SECRET,
+        code,
+        redirect_uri: MICROSOFT_CALLBACK_URL,
+        grant_type: 'authorization_code'
+      })
+    });
+    if (!tokenResponse.ok) {
+      console.error('Outlook link token exchange failed:', await tokenResponse.text());
+      return res.redirect(outlookLinkReturn(link, 'failed'));
+    }
+    const tokens = await tokenResponse.json();
+    let email = '';
+    try {
+      const me = await fetch('https://graph.microsoft.com/v1.0/me', { headers: { Authorization: `Bearer ${tokens.access_token}` } });
+      if (me.ok) {
+        const profile = await me.json();
+        email = profile.mail || profile.userPrincipalName || '';
+      }
+    } catch (e) { /* the address is only shown in settings */ }
+    const set = {
+      microsoftAccessToken: tokens.access_token,
+      microsoftTokenExpiresAt: new Date(Date.now() + (Number(tokens.expires_in) || 3600) * 1000),
+      outlookCalendarEmail: email
+    };
+    if (tokens.refresh_token) set.microsoftRefreshToken = tokens.refresh_token;
+    await User.updateOne({ _id: handoff.userId }, { $set: set });
+    console.log(`[Outlook] calendar connected for user ${handoff.userId}`);
+    return res.redirect(outlookLinkReturn(link, 'connected'));
+  } catch (err) {
+    console.error('Outlook link callback error:', err);
+    return res.redirect(outlookLinkReturn(link, 'failed'));
+  }
+}
+
 /**
  * GET /api/auth/microsoft/callback
  * Handles the OAuth2 callback from Microsoft.
@@ -1415,6 +1617,8 @@ app.get('/api/auth/microsoft', (req, res) => {
  * and redirects to the frontend with a JWT token.
  */
 app.get('/api/auth/microsoft/callback', async (req, res) => {
+  const outlookLink = readOutlookLinkState(req.query.state);
+  if (outlookLink) return finishOutlookLink(req, res, outlookLink);
   const { code, error } = req.query;
   const returnBase = oauthReturnBase(req);
 
@@ -1493,6 +1697,7 @@ app.get('/api/auth/microsoft/callback', async (req, res) => {
     if (refreshToken) {
       user.microsoftRefreshToken = refreshToken;
     }
+    if (tokens.expires_in) user.microsoftTokenExpiresAt = new Date(Date.now() + Number(tokens.expires_in) * 1000);
     await user.save();
 
     const codeValue = await createOAuthHandoff(user._id || user.id);
@@ -1605,7 +1810,13 @@ app.get('/api/auth/me', async (req, res) => {
         aiCredits: dbUser.aiCredits,
         createdAt: dbUser.createdAt,
         // Meeting links can add a Google Meet only through the host's own Google Calendar.
-        hasGoogleCalendar: !!dbUser.googleAccessToken
+        hasGoogleCalendar: !!dbUser.googleAccessToken,
+        // The app asks once to tick "I agree to the Terms" when these differ.
+        termsVersion: dbUser.termsVersion || null,
+        termsAcceptedAt: dbUser.termsAcceptedAt || null,
+        currentTermsVersion: TERMS_VERSION,
+        hasOutlookCalendar: outlookService.hasOutlook(dbUser),
+        outlookCalendarEmail: dbUser.outlookCalendarEmail || (dbUser.microsoftId ? dbUser.email : null) || null
       };
     }
   } catch (err) {
@@ -1631,12 +1842,19 @@ app.post('/api/auth/logout', (req, res) => {
  * POST /api/auth/register
  * Register a new user with email and password.
  */
-app.post('/api/auth/register', authLimiter, async (req, res) => {
+app.post('/api/auth/register', registerLimiter, authLimiter, async (req, res) => {
   try {
-    const { email, password, name } = req.body;
+    const { email, password, name, acceptTerms } = req.body;
     if (!email || !password) {
       return res.status(400).json({ error: 'Email and password are required.' });
     }
+    // Current apps always send acceptTerms (true only after the tick). Older app builds
+    // already in the stores send nothing and have no checkbox: let them register, but
+    // record no acceptance, so the "I agree" screen asks once they update.
+    if (acceptTerms !== undefined && acceptTerms !== true) {
+      return res.status(400).json({ error: 'Please confirm that you have read and agree to the Terms of Service.', code: 'terms_required' });
+    }
+    const termsAccepted = acceptTerms === true;
     if (typeof password !== 'string' || password.length < 8) {
       return res.status(400).json({ error: 'Password must be at least 8 characters.' });
     }
@@ -1652,7 +1870,10 @@ app.post('/api/auth/register', authLimiter, async (req, res) => {
     const user = await User.create({
       email: email.toLowerCase(),
       password: hashedPassword,
-      displayName: name || email.split('@')[0]
+      displayName: name || email.split('@')[0],
+      // The email is unchecked, so the free gift is the smaller one.
+      aiCredits: pricing.signupPointsEmail,
+      ...(termsAccepted ? { termsAcceptedAt: new Date(), termsVersion: TERMS_VERSION } : {})
     });
 
     // Generate JWT token
@@ -1673,7 +1894,10 @@ app.post('/api/auth/register', authLimiter, async (req, res) => {
         id: user._id,
         email: user.email,
         displayName: user.displayName,
-        aiCredits: user.aiCredits
+        aiCredits: user.aiCredits,
+        termsVersion: user.termsVersion,
+        termsAcceptedAt: user.termsAcceptedAt,
+        currentTermsVersion: TERMS_VERSION
       }
     });
   } catch (err) {
@@ -2289,8 +2513,15 @@ app.get('/api/schedule/free-slots', async (req, res) => {
         if (endMinutes <= startMinutes) endMinutes += 1440;
         return { startMinutes, endMinutes, title: String(event.title || event.summary || ''), source: event.source === 'google' ? 'google' : 'calendai' };
       })
-      .filter(Boolean)
-      .sort((a, b) => a.startMinutes - b.startMinutes);
+      .filter(Boolean);
+    // Times a friend already marked on one of the host's open meeting links.
+    if (dateISO && mongoose.Types.ObjectId.isValid(userId)) {
+      for (const h of await loadHeldTimes(userId)) {
+        if (h.date !== dateISO) continue;
+        busy.push({ startMinutes: h.start, endMinutes: h.end, title: `${h.subject}${h.names.length ? ` · ${h.names.join(', ')}` : ''}`, source: 'held' });
+      }
+    }
+    busy.sort((a, b) => a.startMinutes - b.startMinutes);
 
     res.json({
       busy,
@@ -2416,6 +2647,16 @@ app.put('/api/schedule/event', async (req, res) => {
           await syncTaskPing(userId, schedule, next, actualDay).catch(err =>
             console.error('Failed to sync task ping:', err.message));
         }
+        // A task moved to a new time (drag in the day view, edit): its ping moves too.
+        if (!kindChanged && next.isTask === true && (before.startTime !== next.startTime || before.title !== next.title)) {
+          try {
+            const Reminder = require('./models/Reminder');
+            await Reminder.deleteMany({ userId, kind: 'task', title: String(before.title || before.summary || '').trim() });
+            await syncTaskPing(userId, schedule, next, actualDay);
+          } catch (err) {
+            console.error('Failed to move task ping:', err.message);
+          }
+        }
       }
       
       res.json({ ok: true, event: schedule[actualDay][index] });
@@ -2446,7 +2687,7 @@ function locationDayOptions(locationId) {
  * stored shape plus the existing activities it overlaps. Shabbat events are
  * left out, as the save would drop them too.
  */
-function buildParsePreview(parsedEvents, schedule, { remindersAsPings, ...prepareOptions }) {
+function buildParsePreview(parsedEvents, schedule, { remindersAsPings, sourceText, ...prepareOptions }) {
   const workingSchedule = JSON.parse(JSON.stringify(schedule));
   const locationOptions = locationDayOptions(prepareOptions.locationId);
   const todayIso = getTodayIso();
@@ -2456,7 +2697,8 @@ function buildParsePreview(parsedEvents, schedule, { remindersAsPings, ...prepar
     if (isShabbatEvent(prepared.day, prepared.startTime, prepared.targetDate)) continue;
     // Reminders become pings, not calendar blocks, so they never clash.
     if (remindersAsPings && prepared.isReminder === true) {
-      previewEvents.push({ ...prepared, conflicts: [] });
+      // "התראה" = one ping; "תזכורת" = repeats until "done". The card shows which.
+      previewEvents.push({ ...prepared, nag: !isSinglePingText(sourceText), conflicts: [] });
       continue;
     }
     const candidates = conflictCandidatesFor(workingSchedule, prepared, todayIso);
@@ -2545,6 +2787,18 @@ async function commitParsedEvents(req, userId, schedule, parsedEvents, { text, t
   const googleSyncResults = await Promise.allSettled(
     addedEvents.map(ev => syncEventToGoogleCalendar(userId, ev, locationId))
   );
+  // Outlook calendar too, when the user connected one (services/outlookService.js).
+  const outlookSyncResults = mongoose.Types.ObjectId.isValid(userId)
+    ? await Promise.allSettled(addedEvents.map(ev => outlookService.syncEventToOutlook(userId, ev, getCurrentRequestTimeZone())))
+    : [];
+  // The sync put each Google / Outlook id on its event (googleEventId,
+  // outlookEventId): save them, so a later edit or delete reaches them too.
+  if (mongoose.Types.ObjectId.isValid(userId) && [...googleSyncResults, ...outlookSyncResults].some(r => r.status === 'fulfilled' && r.value.success && r.value.eventId)) {
+    syncTodayWithCurrentDay(schedule);
+    saveSchedulesNow();
+    await saveScheduleToMongo(userId, schedule, { syncGoogle: false }).catch(err =>
+      console.error('[GCal sync] could not store Google ids:', err.message));
+  }
   const googleSyncSuccessCount = googleSyncResults.filter(r => r.status === 'fulfilled' && r.value.success).length;
   const googleSyncFailedCount = googleSyncResults.filter(r => r.status === 'fulfilled' && !r.value.success).length;
 
@@ -2603,6 +2857,7 @@ async function commitParsedEvents(req, userId, schedule, parsedEvents, { text, t
 const chatCancel = require('./services/chatCancel');
 const reminderScheduleLib = require('./services/reminderSchedule');
 const ReminderModel = require('./models/Reminder');
+const { createMeetingPings } = require('./services/meetingPings');
 
 /** The date (YYYY-MM-DD, reminder's zone) of a reminder's next ping on or after `fromIso`. */
 function reminderDateFrom(reminder, fromIso) {
@@ -2707,6 +2962,43 @@ app.post('/api/schedule/cancel-items', async (req, res) => {
   }
 });
 
+/**
+ * POST /api/parse-schedule/revert { events, reminderIds }
+ * The "fix" button on the "I scheduled ..." card: removes what a just-made save
+ * added (the events it returned and its reminders), so the user can edit the
+ * proposal and save it again. Google / Outlook copies go with them.
+ */
+app.post('/api/parse-schedule/revert', async (req, res) => {
+  const userId = getAuthenticatedUserId(req);
+  if (!userId || !mongoose.Types.ObjectId.isValid(userId)) return res.status(401).json({ error: 'Login required.' });
+  const events = Array.isArray(req.body?.events) ? req.body.events.slice(0, 50) : [];
+  const reminderIds = (Array.isArray(req.body?.reminderIds) ? req.body.reminderIds : [])
+    .filter(id => mongoose.Types.ObjectId.isValid(id)).slice(0, 50);
+  if (!events.length && !reminderIds.length) return res.status(400).json({ error: 'Nothing to revert.' });
+  try {
+    const schedule = getUserSchedule(userId);
+    const items = events
+      .filter(ev => ev && typeof ev.title === 'string')
+      .map(ev => ({ type: 'event', day: ev.day, title: ev.title, startTime: ev.startTime || '' }));
+    const { changed } = chatCancel.applyToSchedule(schedule, items, 'delete');
+    if (changed) {
+      syncTodayWithCurrentDay(schedule);
+      saveSchedulesNow();
+      await saveScheduleToMongo(userId, schedule);
+    }
+    let removedReminders = 0;
+    if (reminderIds.length) {
+      const result = await ReminderModel.deleteMany({ _id: { $in: reminderIds }, userId });
+      removedReminders = result.deletedCount || 0;
+    }
+    parsePreviewCache.clearUser(userId);
+    res.json({ ok: true, removed: changed + removedReminders });
+  } catch (error) {
+    console.error('[Revert] failed:', error);
+    res.status(500).json({ error: error.message || 'Failed to revert.' });
+  }
+});
+
 app.post('/api/parse-schedule/confirm', aiLimiter, async (req, res) => {
   const userId = getAuthenticatedUserId(req);
   if (!userId || !mongoose.Types.ObjectId.isValid(userId)) {
@@ -2718,6 +3010,7 @@ app.post('/api/parse-schedule/confirm', aiLimiter, async (req, res) => {
   }
   const text = typeof req.body?.text === 'string' ? req.body.text.slice(0, 2000) : '';
   parsePreviewCache.clearUser(userId);
+  backgroundParse.back(userId); // the user approved it themselves
 
   try {
     const schedule = JSON.parse(JSON.stringify(getUserSchedule(userId)));
@@ -2732,6 +3025,59 @@ app.post('/api/parse-schedule/confirm', aiLimiter, async (req, res) => {
     console.error(error);
     res.status(error.status || 500).json({ error: error.message || 'Failed to save events.' });
   }
+});
+
+/**
+ * POST /api/parse-schedule/background
+ * The app went to the background with an AI request pending or its card open.
+ * Body: the request fields (text, location, eventType, duration, recurrence),
+ * plus `events` (the card, when it is showing), `edited`, `lang`.
+ * No AI call, no credit. Only additions are saved; see services/backgroundParse.
+ */
+app.post('/api/parse-schedule/background', aiLimiter, (req, res) => {
+  const userId = getAuthenticatedUserId(req);
+  if (!userId || !mongoose.Types.ObjectId.isValid(userId)) return res.status(401).json({ error: 'Login required.' });
+  const { text, recurrence, location, eventType, duration, edited, hasConflicts, lang } = req.body || {};
+  if (typeof text !== 'string' || !text.trim()) return res.status(400).json({ error: 'Text input is required.' });
+  const timeZone = getCurrentRequestTimeZone();
+  const cacheRequest = { text, recurrence, location, eventType, duration, timeZone };
+  let events = null;
+  let overlaps = hasConflicts === true;
+  const hasOverlap = list => list.some(ev => ev && Array.isArray(ev.conflicts) && ev.conflicts.length > 0);
+  if (Array.isArray(req.body?.events) && req.body.events.length) {
+    overlaps = overlaps || hasOverlap(req.body.events);
+    events = sanitizeConfirmedEvents(req.body.events);
+    if (!events) return res.status(400).json({ error: 'Invalid events.' });
+  } else {
+    const cached = parsePreviewCache.get(userId, cacheRequest);
+    if (cached && Array.isArray(cached.events) && cached.events.length) {
+      overlaps = overlaps || hasOverlap(cached.events);
+      events = sanitizeConfirmedEvents(cached.events);
+    }
+  }
+  const status = backgroundParse.leave(userId, {
+    key: parsePreviewCache.keyFor(userId, cacheRequest),
+    events,
+    ctx: {
+      req, timeZone, text: text.slice(0, 2000), location, edited: edited === true,
+      hasConflicts: overlaps, lang: lang === 'en' ? 'en' : 'he'
+    }
+  });
+  res.json({ status });
+});
+
+/** POST /api/parse-schedule/background/back — the user returned: stop the countdown, report what was saved. */
+app.post('/api/parse-schedule/background/back', (req, res) => {
+  const userId = getAuthenticatedUserId(req);
+  if (!userId || !mongoose.Types.ObjectId.isValid(userId)) return res.status(401).json({ error: 'Login required.' });
+  const { saved } = backgroundParse.back(userId);
+  res.json({
+    saved: saved ? {
+      message: saved.message, replyMessage: saved.replyMessage, count: (saved.events || []).length,
+      // What the "fix" button needs: the proposal as it was, and what to remove again.
+      input: saved.input, savedEvents: saved.events, reminderIds: saved.reminderIds
+    } : null
+  });
 });
 
 app.post('/api/parse-schedule', aiLimiter, async (req, res) => {
@@ -2843,11 +3189,13 @@ app.post('/api/parse-schedule', aiLimiter, async (req, res) => {
     // client shows it for confirmation and saves it via /api/parse-schedule/confirm.
     if (preview === true) {
       const previewEvents = buildParsePreview(parsedEvents, schedule, {
-        todayName, recurrence, locationId, eventType, duration,
+        todayName, recurrence, locationId, eventType, duration, sourceText: text,
         remindersAsPings: mongoose.Types.ObjectId.isValid(userId)
       });
       const body = { preview: true, events: previewEvents, replyMessage, aiCredits: remainingCredits };
       if (mongoose.Types.ObjectId.isValid(userId)) parsePreviewCache.set(userId, cacheRequest, body);
+      // The user left the app while the AI worked: start the countdown to save it.
+      if (mongoose.Types.ObjectId.isValid(userId)) backgroundParse.previewReady(userId, parsePreviewCache.keyFor(userId, cacheRequest), previewEvents);
       console.log(`[Parse] Preview sent: ${previewEvents.length} event(s) ${previewEvents.map(e => `${e.day || '?'} ${e.startTime || '?'}-${e.endTime || '?'}`).join(', ')}`);
       return res.json(body);
     }
@@ -3224,6 +3572,18 @@ async function runQuickAdd(userId, userData, text, source = 'quick-add') {
   const googleSyncResults = await Promise.allSettled(
     addedEvents.map(ev => syncEventToGoogleCalendar(userId, ev, DEFAULT_LOCATION_ID))
   );
+  // Outlook calendar too, when the user connected one (services/outlookService.js).
+  const outlookSyncResults = mongoose.Types.ObjectId.isValid(userId)
+    ? await Promise.allSettled(addedEvents.map(ev => outlookService.syncEventToOutlook(userId, ev, getCurrentRequestTimeZone())))
+    : [];
+  // The sync put each Google / Outlook id on its event (googleEventId,
+  // outlookEventId): save them, so a later edit or delete reaches them too.
+  if (mongoose.Types.ObjectId.isValid(userId) && [...googleSyncResults, ...outlookSyncResults].some(r => r.status === 'fulfilled' && r.value.success && r.value.eventId)) {
+    syncTodayWithCurrentDay(schedule);
+    saveSchedulesNow();
+    await saveScheduleToMongo(userId, schedule, { syncGoogle: false }).catch(err =>
+      console.error('[GCal sync] could not store Google ids:', err.message));
+  }
   const googleSyncSuccessCount = googleSyncResults.filter(r => r.status === 'fulfilled' && r.value.success).length;
   const googleSyncFailedCount = googleSyncResults.filter(r => r.status === 'fulfilled' && !r.value.success).length;
 
@@ -3612,6 +3972,9 @@ async function syncEventToGoogleCalendar(userId, event, locationId, timeZoneOver
     });
 
     const gcalEventId = gcalEvent.id || null;
+    // Remembered on the CalendAI event, so later edits, moves and deletions
+    // reach this Google event too (services/googleEventSync.js).
+    if (gcalEventId) event.googleEventId = gcalEventId;
     return { success: true, eventId: gcalEventId, meetLink };
   } catch (error) {
     // Log but never crash - event is already saved locally
@@ -4229,7 +4592,8 @@ app.delete('/api/schedule/clear', async (req, res) => {
   
   // Save to MongoDB for logged-in users
   if (mongoose.Types.ObjectId.isValid(userId)) {
-    await saveScheduleToMongo(userId, getDefaultSchedule());
+    // Clearing CalendAI never empties the user's Google calendar.
+    await saveScheduleToMongo(userId, getDefaultSchedule(), { syncGoogle: false });
   }
   
   res.json({ ok: true, message: 'Schedule cleared.' });
@@ -4331,7 +4695,7 @@ app.post('/api/booking/ai-find-slot', aiLimiter, async (req, res) => {
  */
 app.post('/api/booking/create-link', async (req, res) => {
   try {
-    const { subject, duration, slots, day, hostName, startTime, endTime, meetingType, guestTimezone, locationId, inviteeContact, groupSize, addMeet } = req.body;
+    const { subject, duration, slots, day, hostName, startTime, endTime, meetingType, guestTimezone, locationId, inviteeContact, groupSize, addMeet, note, friendUserIds } = req.body;
     let { date } = req.body;
     
     // Determine if this is a locked (single exact time) or multi-slot booking
@@ -4393,6 +4757,7 @@ app.post('/api/booking/create-link', async (req, res) => {
       hostId,
       hostName: hostName || host.displayName || host.email || 'Host',
       subject: subject || 'Meeting',
+      note: typeof note === 'string' ? note.trim().slice(0, 300) : '',
       meetingType: meetingType || null,
       duration,
       day: bookingDay,
@@ -4419,6 +4784,14 @@ app.post('/api/booking/create-link', async (req, res) => {
 
     const link = `${CLIENT_URL}/book/${bookingId}`;
 
+    // Friends the host ticked from the friends list get the link as a push.
+    if (Array.isArray(friendUserIds) && friendUserIds.length) {
+      await require('./services/friendMeetingPing').pingFriendsAboutMeeting({
+        Friendship: require('./models/Friendship'), notifyUser: require('./services/userNotify').notifyUser,
+        hostId, hostName: bookingData.hostName, friendUserIds, subject: bookingData.subject, bookingId
+      });
+    }
+
     res.json({
       ok: true, bookingId, link, booking: booking.toObject(),
       // A Meet link is made through the host's Google Calendar when the time is set.
@@ -4427,6 +4800,224 @@ app.post('/api/booking/create-link', async (req, res) => {
   } catch (err) {
     console.error('Create booking link error:', err);
     res.status(500).json({ error: 'Failed to create booking link.' });
+  }
+});
+
+/**
+ * GET /api/booking-links/awaiting-choice
+ * The host's one-on-one links where the friend marked several times and the
+ * host still has to choose one. Only times still open are listed.
+ */
+app.get('/api/booking-links/awaiting-choice', async (req, res) => {
+  try {
+    const hostId = getAuthenticatedUserId(req);
+    if (!hostId || !mongoose.Types.ObjectId.isValid(hostId)) return res.status(401).json({ error: 'Sign in first.' });
+    const bookings = await Booking.find({ hostId, status: 'active', isLocked: { $ne: true }, groupSize: { $lte: 1 }, 'responses.0': { $exists: true } })
+      .sort({ updatedAt: -1 }).limit(20).lean();
+    const host = bookings.length ? await User.findById(hostId).select('schedule').lean().catch(() => null) : null;
+    const items = bookings.map(b => {
+      const answer = b.responses[0];
+      const marked = new Set((answer.slotIndexes || []).map(Number));
+      const times = openSlots(b, { schedule: host && host.schedule })
+        .filter(s => marked.has(s.index))
+        .map(s => ({ index: s.index, date: s.date || b.date || null, hour: s.hour, minute: s.minute }));
+      return { bookingId: b.bookingId, subject: b.subject, duration: b.duration, guestName: answer.name, times };
+    });
+    res.json({ ok: true, items });
+  } catch (err) {
+    console.error('Awaiting-choice error:', err);
+    res.status(500).json({ error: 'Failed to load answers.' });
+  }
+});
+
+/**
+ * GET /api/booking-links/pending
+ * The host's "open meetings": links they sent that are still waiting, one-on-one
+ * and group. For each, who answered and every time still ahead with how many
+ * people marked it. The host can set one now (POST /choose) or close the link.
+ */
+app.get('/api/booking-links/pending', async (req, res) => {
+  try {
+    const hostId = getAuthenticatedUserId(req);
+    if (!hostId || !mongoose.Types.ObjectId.isValid(hostId)) return res.status(401).json({ error: 'Sign in first.' });
+    const bookings = await Booking.find({ hostId, status: 'active', isLocked: { $ne: true } })
+      .sort({ createdAt: -1 }).limit(30).lean();
+    const host = bookings.length ? await User.findById(hostId).select('schedule').lean().catch(() => null) : null;
+    // Each link's times say when a friend marked them on another open link.
+    const held = heldTimes(bookings);
+    const items = bookings
+      .map(b => ({
+        bookingId: b.bookingId,
+        link: `${CLIENT_URL}/book/${b.bookingId}`,
+        subject: b.subject,
+        duration: b.duration,
+        createdAt: b.createdAt,
+        ...pendingSummary(b, { schedule: host && host.schedule, held })
+      }))
+      // A link whose times all passed, with nobody answering, is just stale.
+      .filter(item => item.times.length > 0 || item.responded > 0 || item.declines.length > 0);
+    res.json({ ok: true, items });
+  } catch (err) {
+    console.error('Pending links error:', err);
+    res.status(500).json({ error: 'Failed to load open meetings.' });
+  }
+});
+
+/**
+ * GET /api/booking-links/upcoming
+ * Meetings already set through the host's links (shown under "open meetings",
+ * so a meeting doesn't just vanish from the meet screen once it is set).
+ * Read from the host's calendar: each event that came from a link, today or
+ * later and not over yet, with who it is with, who got an email invite and
+ * its Google Meet link. A meeting the host deleted from the calendar is gone.
+ */
+app.get('/api/booking-links/upcoming', async (req, res) => {
+  try {
+    const hostId = getAuthenticatedUserId(req);
+    if (!hostId || !mongoose.Types.ObjectId.isValid(hostId)) return res.status(401).json({ error: 'Sign in first.' });
+    const host = await User.findById(hostId).select('schedule').lean().catch(() => null);
+    const schedule = host && host.schedule && typeof host.schedule === 'object' ? host.schedule : {};
+    const timeZone = 'Asia/Jerusalem';
+    const now = new Date();
+    const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+    const hm = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now).split(':').map(Number);
+    const nowMin = hm[0] * 60 + hm[1];
+    const seen = new Set();
+    const items = [];
+    for (const [day, events] of Object.entries(schedule)) {
+      if (day === 'Today' || !Array.isArray(events)) continue;
+      for (const ev of events) {
+        if (!ev || !ev.bookingId || !ev.targetDate || seen.has(ev.bookingId)) continue;
+        const date = (ev.targetDate instanceof Date ? ev.targetDate.toISOString() : String(ev.targetDate)).slice(0, 10);
+        const start = timeToMinutes(ev.startTime);
+        const end = timeToMinutes(ev.endTime);
+        if (start === null || date < todayIso) continue;
+        if (date === todayIso && (end !== null ? end : start) <= nowMin) continue;
+        seen.add(ev.bookingId);
+        const emails = [ev.guestEmail, ...(Array.isArray(ev.guestEmails) ? ev.guestEmails : [])]
+          .filter(e => typeof e === 'string' && e.trim());
+        items.push({
+          bookingId: ev.bookingId,
+          title: ev.title,
+          guestName: ev.guestName || '',
+          date,
+          start,
+          end,
+          meetLink: typeof ev.meetLink === 'string' && /^https:\/\//.test(ev.meetLink) ? ev.meetLink : null,
+          invitedByEmail: [...new Set(emails.map(e => e.trim()))]
+        });
+      }
+    }
+    items.sort((a, b) => (a.date === b.date ? a.start - b.start : a.date < b.date ? -1 : 1));
+    res.json({ ok: true, items: items.slice(0, 20) });
+  } catch (err) {
+    console.error('Upcoming links error:', err);
+    res.status(500).json({ error: 'Failed to load set meetings.' });
+  }
+});
+
+/**
+ * POST /api/booking-links/:id/choose  { slotIndex, allowBusy? }
+ * The host sets the meeting now, even if not everyone answered: one-on-one,
+ * one of the times the friend marked; group, any time still ahead (everyone
+ * who answered is invited). Booked like a normal confirm (calendar, Google
+ * invite, Meet link). A time that clashes with the host's schedule needs
+ * allowBusy (the app asks first): without it the answer is 409 code 'busy'.
+ */
+app.post('/api/booking-links/:id/choose', async (req, res) => {
+  let claimed = false;
+  const state = {};
+  try {
+    const { id } = req.params;
+    const hostId = getAuthenticatedUserId(req);
+    if (!hostId || !mongoose.Types.ObjectId.isValid(hostId)) return res.status(401).json({ error: 'Sign in first.' });
+    const slotIndex = Number(req.body && req.body.slotIndex);
+    const allowBusy = !!(req.body && req.body.allowBusy === true);
+    const booking = await Booking.findOne({ bookingId: id }).lean();
+    if (!booking || String(booking.hostId) !== String(hostId)) return res.status(404).json({ error: 'Booking not found.' });
+    if (booking.status !== 'active') return res.status(409).json({ error: 'This meeting is already set.' });
+    if (booking.isLocked) return res.status(400).json({ error: 'This link has one fixed time.' });
+    const responses = Array.isArray(booking.responses) ? booking.responses : [];
+    if (!responses.length) return res.status(400).json({ error: 'Nobody answered this link yet.' });
+    const oneOnOne = normalizeGroupSize(booking.groupSize) <= 1;
+    if (oneOnOne && (!Number.isInteger(slotIndex) || !(responses[0].slotIndexes || []).map(Number).includes(slotIndex))) {
+      return res.status(400).json({ error: 'Pick one of the times your friend marked.' });
+    }
+    const host = await User.findById(hostId).select('schedule').lean().catch(() => null);
+    const time = pendingSummary(booking, { schedule: host && host.schedule }).times.find(t => t.index === slotIndex);
+    if (!time) return res.status(400).json({ error: 'This time has passed or was already booked.' });
+    if (time.busy && !time.offeredBusy && !allowBusy) {
+      return res.status(409).json({ error: 'This time is busy in your calendar.', code: 'busy' });
+    }
+    const claimedBooking = await Booking.findOneAndUpdate(
+      { bookingId: id, status: 'active' },
+      { $set: { status: 'processing' } },
+      { new: true }
+    ).lean();
+    if (!claimedBooking) return res.status(409).json({ error: 'This booking has already been claimed.' });
+    claimed = true;
+    const members = claimedBooking.responses || [];
+    const guest = oneOnOne
+      ? { name: members[0].name, email: members[0].email || '', phone: members[0].phone || '', notes: members[0].notes || '' }
+      : {
+          name: members.map(m => m.name).join(', ').slice(0, 300),
+          email: '',
+          attendeeEmails: members.map(m => m.email).filter(Boolean),
+          phone: members.map(m => m.phone).filter(Boolean).join(', ').slice(0, 200),
+          notes: ''
+        };
+    const result = await finalizeClaimedBooking(id, claimedBooking, slotIndex, guest, state, { allowBusy });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    console.error('Host choose time error:', err);
+    await rollbackClaimedBooking(req.params.id, state, claimed);
+    res.status(err.status || 500).json({ error: err.message || 'Failed to book this time.' });
+  }
+});
+
+/**
+ * POST /api/booking-links/:id/group-size  { groupSize }
+ * The host changes how many people the link is for, right after creating it
+ * (so they need not start over). Only while nobody has answered yet.
+ */
+app.post('/api/booking-links/:id/group-size', async (req, res) => {
+  try {
+    const hostId = getAuthenticatedUserId(req);
+    if (!hostId || !mongoose.Types.ObjectId.isValid(hostId)) return res.status(401).json({ error: 'Sign in first.' });
+    const size = Number(req.body && req.body.groupSize);
+    if (!Number.isInteger(size) || size < 1 || size > 20) return res.status(400).json({ error: 'groupSize must be 1 to 20.' });
+    const updated = await Booking.findOneAndUpdate(
+      { bookingId: req.params.id, hostId, status: 'active', isLocked: { $ne: true }, 'responses.0': { $exists: false } },
+      { $set: { groupSize: size } },
+      { new: true }
+    ).lean();
+    if (!updated) return res.status(409).json({ error: 'Someone already answered, or the link is closed.' });
+    res.json({ ok: true, groupSize: normalizeGroupSize(updated.groupSize) });
+  } catch (err) {
+    console.error('Group size error:', err);
+    res.status(500).json({ error: 'Failed to change the group size.' });
+  }
+});
+
+/**
+ * POST /api/booking-links/:id/cancel
+ * The host closes a link that is still waiting. Friends who open it later
+ * are told it was closed.
+ */
+app.post('/api/booking-links/:id/cancel', async (req, res) => {
+  try {
+    const hostId = getAuthenticatedUserId(req);
+    if (!hostId || !mongoose.Types.ObjectId.isValid(hostId)) return res.status(401).json({ error: 'Sign in first.' });
+    const closed = await Booking.findOneAndUpdate(
+      { bookingId: req.params.id, hostId, status: 'active' },
+      { $set: { status: 'cancelled' } },
+      { new: true }
+    ).lean();
+    if (!closed) return res.status(404).json({ error: 'No open link found.' });
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('Cancel link error:', err);
+    res.status(500).json({ error: 'Failed to close the link.' });
   }
 });
 
@@ -4445,24 +5036,42 @@ app.get('/api/booking/:id', async (req, res) => {
       return res.status(404).json({ error: 'Booking not found.' });
     }
     if (booking.status !== 'active') {
-      return res.status(410).json({ error: booking.status === 'processing' ? 'This booking is being confirmed.' : 'This booking link has expired.' });
+      // Say why, so the friend isn't left at a dead end: a one-on-one link
+      // closes once someone picked a time (e.g. the first person in a group chat).
+      const code = booking.status === 'processing' ? 'processing' : booking.status === 'cancelled' ? 'cancelled' : 'already-booked';
+      return res.status(410).json({
+        error: code === 'processing' ? 'This booking is being confirmed.' : code === 'cancelled' ? 'This link was closed by its sender.' : 'This meeting was already set.',
+        code,
+        hostName: booking.hostName || null,
+        subject: booking.subject || null,
+        groupSize: normalizeGroupSize(booking.groupSize)
+      });
     }
 
     // Only times still open: not past, not clashing with something the host
     // added since, and (group links) still possible for everyone who answered.
     // Each keeps its index into booking.slots, which confirm/respond take.
     const host = booking.isLocked ? null : await User.findById(booking.hostId).select('schedule').lean().catch(() => null);
-    const availableSlots = booking.isLocked ? [] : openSlots(booking, { schedule: host && host.schedule });
+    // Times another friend already marked on the host's other open links are
+    // left out too, so two people never get the same hour.
+    const held = booking.isLocked ? [] : await loadHeldTimes(booking.hostId, booking.bookingId);
+    // offeredBusy is the host's own business: the friend just sees a time.
+    const availableSlots = booking.isLocked ? [] : openSlots(booking, { schedule: host && host.schedule, held }).map(({ offeredBusy, ...slot }) => slot);
     const group = normalizeGroupSize(booking.groupSize) > 1
-      ? { ...groupStatus(booking, { schedule: host && host.schedule }), names: (booking.responses || []).map(r => r.name) }
+      ? { ...groupStatus(booking, { schedule: host && host.schedule, held }), names: (booking.responses || []).map(r => r.name) }
       : null;
+    // One-on-one link where the friend marked several times: the host picks one.
+    const firstAnswer = normalizeGroupSize(booking.groupSize) <= 1 && Array.isArray(booking.responses) ? booking.responses[0] : null;
+    const pendingHost = firstAnswer ? { count: (firstAnswer.slotIndexes || []).length } : null;
 
     res.json({
       ok: true,
+      pendingHost,
       booking: {
         id: booking.bookingId,
         hostName: booking.hostName,
         subject: booking.subject,
+        note: booking.note || '',
         meetingType: booking.meetingType || null,
         duration: booking.duration,
         day: booking.day,
@@ -4506,7 +5115,7 @@ const formatTime12 = (h, m) => {
  * guest; group links pass every member's email in `attendeeEmails`.
  * `state` collects what was written so the caller can roll it back.
  */
-async function finalizeClaimedBooking(id, bookingData, slotIndex, guest, state) {
+async function finalizeClaimedBooking(id, bookingData, slotIndex, guest, state, { allowBusy = false } = {}) {
   const hostId = bookingData.hostId.toString();
   state.hostId = hostId;
   let startTimeStr, endTimeStr;
@@ -4538,7 +5147,10 @@ async function finalizeClaimedBooking(id, bookingData, slotIndex, guest, state) 
     const existingEnd = timeToMinutes(event.endTime);
     return existingStart !== null && existingEnd !== null && startMinValue < existingEnd && endMinValue > existingStart;
   });
-  if (conflicts.length) throw Object.assign(new Error('This time is no longer available.'), { status: 409 });
+  // A time the host offered knowing it was busy, or chose anyway after a
+  // warning, is booked on top of what is there.
+  const offeredBusy = !bookingData.isLocked && !!bookingData.slots[Number(slotIndex)]?.offeredBusy;
+  if (conflicts.length && !allowBusy && !offeredBusy) throw Object.assign(new Error('This time is no longer available.'), { status: 409 });
 
   const eventToPersist = {
     title: `${bookingData.subject} - ${guest.name}`,
@@ -4573,6 +5185,10 @@ async function finalizeClaimedBooking(id, bookingData, slotIndex, guest, state) 
     // Kept on the CalendAI event too, so the host sees a "join" button on it.
     if (syncResult.meetLink) eventToPersist.meetLink = syncResult.meetLink;
   }
+  // The host's Outlook calendar too, when connected (best effort, never blocks the booking).
+  if (outlookService.hasOutlook(host)) {
+    await outlookService.syncEventToOutlook(hostId, eventToPersist, bookingData.hostTimezone || resolveLocation(bookingData.locationId || DEFAULT_LOCATION_ID).timezone);
+  }
 
   const schedulePath = `schedule.${dayName}`;
   const update = { $push: { [schedulePath]: eventToPersist } };
@@ -4598,6 +5214,15 @@ async function finalizeClaimedBooking(id, bookingData, slotIndex, guest, state) 
   if (dayName === getTodayDayName()) cachedSchedule.Today = [...(cachedSchedule.Today || []), eventToPersist];
   userSchedules.set(hostId, cachedSchedule);
   saveSchedulesNow();
+
+  // Pings for the host a day before and 30 minutes before (never on Shabbat).
+  if (chosenDate) {
+    const pingZone = bookingData.hostTimezone || resolveLocation(bookingData.locationId || DEFAULT_LOCATION_ID).timezone;
+    await createMeetingPings({
+      Reminder: ReminderModel, userId: hostId, title: eventToPersist.title, date: chosenDate, startMin: startMinValue,
+      timeZone: pingZone, isBlocked: instant => reminderRoutes.isShabbatAt(instant, pingZone), hasMeet: !!googleCalendar.meetLink
+    });
+  }
 
   // Tell the host right away (best-effort; the event is already on their calendar).
   notifyUser(hostId, {
@@ -4651,6 +5276,146 @@ function readGuestContact(body) {
   };
 }
 
+// The other times a friend picked when none of the offered ones suit:
+// [{ date: 'YYYY-MM-DD', hour, minute }], up to 12, not past, within 60 days,
+// ending the same day.
+function readProposedTimes(raw, booking) {
+  if (raw === undefined || raw === null) return { times: [] };
+  if (!Array.isArray(raw)) return { error: 'proposedTimes must be a list.' };
+  if (raw.length > 12) return { error: 'Pick up to 12 times.' };
+  const latest = new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10);
+  const seen = new Set();
+  const times = [];
+  for (const t of raw) {
+    const date = t && typeof t.date === 'string' ? t.date : '';
+    const hour = Number(t && t.hour);
+    const minute = Number(t && t.minute);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) return { error: 'Invalid proposed date.' };
+    if (!Number.isInteger(hour) || hour < 0 || hour > 23 || !Number.isInteger(minute) || minute < 0 || minute > 59) return { error: 'Invalid proposed time.' };
+    if (hour * 60 + minute + Number(booking.duration || 0) > 1440) return { error: 'A proposed time must end the same day.' };
+    if (date > latest || slotIsPast(booking, { date, hour, minute })) return { error: 'A proposed time has passed or is too far ahead.' };
+    if (isShabbatEvent(dayNameOfIso(date), `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`, date)) return { error: 'No meetings on Shabbat.' };
+    const k = `${date}|${hour}|${minute}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    times.push({ date, hour, minute });
+  }
+  times.sort((a, b) => (a.date === b.date ? (a.hour * 60 + a.minute) - (b.hour * 60 + b.minute) : a.date < b.date ? -1 : 1));
+  return { times };
+}
+
+/**
+ * POST /api/booking-links/:id/accept-proposal  { declineKey, date, hour, minute, allowBusy? }
+ * A friend said none of the times suit and picked other times instead: the
+ * host sets the meeting on one of those. The time is added to the link and
+ * booked like a normal choose (calendar, Google invite, Meet link), with that
+ * friend as the guest (group links: plus everyone who already answered).
+ */
+app.post('/api/booking-links/:id/accept-proposal', async (req, res) => {
+  let claimed = false;
+  let addedSlot = null;
+  const state = {};
+  const { id } = req.params;
+  try {
+    const hostId = getAuthenticatedUserId(req);
+    if (!hostId || !mongoose.Types.ObjectId.isValid(hostId)) return res.status(401).json({ error: 'Sign in first.' });
+    const body = req.body || {};
+    const allowBusy = body.allowBusy === true;
+    const booking = await Booking.findOne({ bookingId: id }).lean();
+    if (!booking || String(booking.hostId) !== String(hostId)) return res.status(404).json({ error: 'Booking not found.' });
+    if (booking.status !== 'active') return res.status(409).json({ error: 'This meeting is already set.' });
+    if (booking.isLocked) return res.status(400).json({ error: 'This link has one fixed time.' });
+    const decline = (booking.declines || []).find(d => d.key === body.declineKey);
+    if (!decline) return res.status(404).json({ error: 'That answer was not found.' });
+    const hour = Number(body.hour);
+    const minute = Number(body.minute);
+    const proposal = (decline.proposals || []).find(p => p.date === body.date && p.hour === hour && p.minute === minute);
+    if (!proposal) return res.status(400).json({ error: 'Pick one of the times your friend suggested.' });
+    if (slotIsPast(booking, proposal)) return res.status(400).json({ error: 'This time has passed.' });
+    const host = await User.findById(hostId).select('schedule').lean().catch(() => null);
+    const busy = slotClashesSchedule(booking, proposal, host && host.schedule)
+      || !!slotHeldBy(booking, proposal, await loadHeldTimes(hostId, id));
+    if (busy && !allowBusy) return res.status(409).json({ error: 'This time is busy in your calendar.', code: 'busy' });
+
+    // Reuse the offered time if it is the same one, otherwise add it.
+    let slotIndex = (booking.slots || []).findIndex(s => s && !s.booked && (s.date || booking.date) === proposal.date && s.hour === hour && s.minute === minute);
+    const newSlot = { date: proposal.date, hour, minute, offeredBusy: !!(busy && allowBusy), booked: false };
+    const claimedBooking = await Booking.findOneAndUpdate(
+      { bookingId: id, status: 'active' },
+      slotIndex >= 0 ? { $set: { status: 'processing' } } : { $set: { status: 'processing' }, $push: { slots: newSlot } },
+      { new: true }
+    ).lean();
+    if (!claimedBooking) return res.status(409).json({ error: 'This booking has already been claimed.' });
+    claimed = true;
+    if (slotIndex < 0) {
+      addedSlot = newSlot;
+      slotIndex = claimedBooking.slots.length - 1;
+    }
+    const others = (claimedBooking.responses || []).filter(r => r.key !== decline.key);
+    const isGroup = normalizeGroupSize(claimedBooking.groupSize) > 1 && others.length > 0;
+    const guest = isGroup
+      ? {
+          name: [decline.name, ...others.map(m => m.name)].join(', ').slice(0, 300),
+          email: '',
+          attendeeEmails: [decline.email, ...others.map(m => m.email)].filter(Boolean),
+          phone: [decline.phone, ...others.map(m => m.phone)].filter(Boolean).join(', ').slice(0, 200),
+          notes: decline.note || ''
+        }
+      : { name: decline.name, email: decline.email || '', phone: decline.phone || '', notes: decline.note || '' };
+    const result = await finalizeClaimedBooking(id, claimedBooking, slotIndex, guest, state, { allowBusy });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    console.error('Accept proposal error:', err);
+    await rollbackClaimedBooking(id, state, claimed);
+    if (addedSlot) {
+      await Booking.updateOne({ bookingId: id }, { $pull: { slots: { date: addedSlot.date, hour: addedSlot.hour, minute: addedSlot.minute, booked: false } } }).catch(() => {});
+    }
+    res.status(err.status || 500).json({ error: err.message || 'Failed to book this time.' });
+  }
+});
+
+/**
+ * POST /api/booking/:id/decline  { guestName, guestEmail|guestPhone, note?, proposedTimes? }
+ * A friend says none of the offered times suit them. It never counts as an
+ * answer (the link stays open for others, or for a later pick); the host is
+ * pinged and sees it in "open meetings" with the note.
+ */
+app.post('/api/booking/:id/decline', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const guest = readGuestContact(req.body);
+    if (guest.error) return res.status(400).json({ error: guest.error });
+    const note = typeof req.body.note === 'string' ? req.body.note.trim().slice(0, 500) : '';
+    const booking = await Booking.findOne({ bookingId: id }).lean();
+    if (!booking) return res.status(404).json({ error: 'Booking not found.' });
+    if (booking.isLocked) return res.status(400).json({ error: 'This link has one fixed time.' });
+    if (booking.status !== 'active') return res.status(409).json({ error: 'This meeting is already set.' });
+    const proposals = readProposedTimes(req.body.proposedTimes, booking);
+    if (proposals.error) return res.status(400).json({ error: proposals.error });
+    const key = responderKey(guest);
+    const entry = { key, name: guest.name, email: guest.email, phone: guest.phone, note, proposals: proposals.times, at: new Date() };
+    const had = (booking.declines || []).some(d => d.key === key);
+    const saved = had
+      ? await Booking.findOneAndUpdate({ bookingId: id, status: 'active', 'declines.key': key }, { $set: { 'declines.$': entry } }, { new: true }).lean()
+      : await Booking.findOneAndUpdate({ bookingId: id, status: 'active', 'declines.key': { $ne: key }, 'declines.19': { $exists: false } }, { $push: { declines: entry } }, { new: true }).lean();
+    if (!saved) return res.status(409).json({ error: 'Could not save your answer.' });
+    notifyUser(saved.hostId.toString(), {
+      title: proposals.times.length
+        ? `🕑 ${guest.name} suggested ${proposals.times.length === 1 ? 'another time' : `${proposals.times.length} other times`}`
+        : `🙁 ${guest.name}: none of the times suit`,
+      body: proposals.times.length
+        ? `${saved.subject}: tap to choose one`
+        : note ? `${saved.subject}: ${note}` : `${saved.subject}: send new times`,
+      url: '/?mutual=1',
+      tag: `booking-decline-${id}`
+    });
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('Decline error:', err);
+    res.status(500).json({ error: 'Failed to save your answer.' });
+  }
+});
+
 app.post('/api/booking/:id/confirm', async (req, res) => {
   let claimed = false;
   const state = {};
@@ -4669,6 +5434,13 @@ app.post('/api/booking/:id/confirm', async (req, res) => {
     if (booking.status !== 'active') return res.status(409).json({ error: booking.status === 'processing' ? 'This booking is being confirmed.' : 'This booking link has already been used.' });
     if (!booking.isLocked && (!Number.isInteger(Number(slotIndex)) || Number(slotIndex) < 0 || Number(slotIndex) >= booking.slots.length)) {
       return res.status(400).json({ error: 'A valid slotIndex is required.' });
+    }
+    if (!booking.isLocked) {
+      // Someone marked this time on another of the host's links meanwhile.
+      const slot = booking.slots[Number(slotIndex)];
+      if (slot && !slot.offeredBusy && slotHeldBy(booking, slot, await loadHeldTimes(booking.hostId, booking.bookingId))) {
+        return res.status(409).json({ error: 'This time was just taken. Please pick another one.', code: 'held' });
+      }
     }
     const claimedBooking = await Booking.findOneAndUpdate(
       { bookingId: id, status: 'active' },
@@ -4706,14 +5478,19 @@ app.post('/api/booking/:id/respond', async (req, res) => {
     const rawIndexes = Array.isArray(req.body.slotIndexes) ? req.body.slotIndexes : [];
     const booking = await Booking.findOne({ bookingId: id }).lean();
     if (!booking) return res.status(404).json({ error: 'Booking not found.' });
-    if (normalizeGroupSize(booking.groupSize) <= 1) return res.status(400).json({ error: 'This link books one time: use confirm.' });
+    if (booking.isLocked) return res.status(400).json({ error: 'This link books one time: use confirm.' });
     if (booking.status !== 'active') return res.status(409).json({ error: 'This meeting is already set.' });
     const slotIndexes = [...new Set(rawIndexes.map(Number))]
       .filter(i => Number.isInteger(i) && i >= 0 && i < booking.slots.length);
     if (!slotIndexes.length) return res.status(400).json({ error: 'Pick at least one time.' });
+    const oneOnOne = normalizeGroupSize(booking.groupSize) <= 1;
+    if (oneOnOne && slotIndexes.length < 2) return res.status(400).json({ error: 'For one time, use confirm.' });
 
     const key = responderKey(guest);
-    const response = { key, name: guest.name, email: guest.email, phone: guest.phone, slotIndexes, at: new Date() };
+    const response = {
+      key, name: guest.name, email: guest.email, phone: guest.phone, slotIndexes, at: new Date(),
+      ...(oneOnOne && typeof req.body.guestNotes === 'string' ? { notes: req.body.guestNotes.slice(0, 1000) } : {})
+    };
     const already = (booking.responses || []).some(r => r.key === key);
     const groupSize = normalizeGroupSize(booking.groupSize);
     const saved = already
@@ -4728,10 +5505,22 @@ app.post('/api/booking/:id/respond', async (req, res) => {
           { $push: { responses: response } },
           { new: true }
         ).lean();
-    if (!saved) return res.status(409).json({ error: 'Everyone in the group already answered.' });
+    if (!saved) return res.status(409).json({ error: oneOnOne ? 'Someone already answered this link.' : 'Everyone in the group already answered.' });
+
+    if (oneOnOne) {
+      // The friend marked several times: the host chooses one in the app.
+      notifyUser(saved.hostId.toString(), {
+        title: `🗓️ ${guest.name} marked ${slotIndexes.length} times`,
+        body: `${saved.subject}: choose the one that suits you best`,
+        url: '/?mutual=1',
+        tag: `booking-${id}`
+      });
+      return res.json({ ok: true, state: 'host-picks', count: slotIndexes.length });
+    }
 
     const host = await User.findById(saved.hostId).select('schedule').lean();
-    const status = groupStatus(saved, { schedule: host && host.schedule });
+    const held = await loadHeldTimes(saved.hostId, saved.bookingId);
+    const status = groupStatus(saved, { schedule: host && host.schedule, held });
 
     if (!status.complete) {
       notifyUser(saved.hostId.toString(), {
@@ -5076,7 +5865,10 @@ app.post('/api/payments/paddle',
     }
     try {
       const effect = paddle.paddleEventEffect(body);
-      if (effect.kind === 'ignore') return res.json({ ok: true, result: 'ignored' });
+      if (effect.kind === 'ignore') {
+        // Another site's product on the shared Paddle account (PausePlay): 200, change nothing.
+        return res.json({ ok: true, result: effect.otherProduct ? 'other-product' : 'ignored' });
+      }
 
       const { userId, email } = paddle.paddleCustomer(body.data);
       let user = null;
@@ -5253,6 +6045,8 @@ app.use('/api/reminders', reminderRoutes);
 app.use('/api/task-status', require('./routes/taskStatusRoutes'));
 app.use('/api/community', require('./routes/communityRoutes'));
 app.use('/api/courses', require('./routes/courseRoutes')); // lecturer courses + homework
+app.use('/api/meetings', require('./routes/meetingRoutes')); // recurring community meetings: join link, calendar, RSVP, messages
+app.use('/api/friends', require('./routes/friendRoutes')); // mutual friends list, requests come from shared community meetings
 
 // ── Social Provider Bookings (public provider directory) ──
 const providerRoutes = require('./routes/providerRoutes');
@@ -5281,6 +6075,9 @@ app.use('/api/account', accountRoutes);
 // Owner-only cost view of the owner's own AI requests (OWNER_EMAILS)
 const adminRoutes = require('./routes/adminRoutes');
 app.use('/api/admin', adminRoutes);
+
+// Friend invites: a free Pro month for close friends (routes/friendInviteRoutes.js)
+app.use('/api/friend-invites', require('./routes/friendInviteRoutes'));
 
 // In-app purchases (Apple / Google via RevenueCat) -> AI credits
 const revenuecatRoutes = require('./routes/revenuecatRoutes');
@@ -5428,13 +6225,24 @@ mongoReady
         return !owner || scheduleHasTask(owner.schedule, reminder.title);
       }
     }).start(30000, () => mongoose.connection.readyState === 1);
-    // Evening digest: tomorrow's schedule, pushed the evening before (services/eveningDigest).
+    // Evening digest: a recap of today + tomorrow's schedule, pushed the evening before (services/eveningDigest).
     require('./services/eveningDigest').createDigestDispatcher({
       User,
       PushSubscription: require('./models/PushSubscription'),
       push: require('./services/webPush'),
       isShabbatAt: reminderRoutes.isShabbatAt,
-      fetchGoogleEvents: require('./services/googleCalendar').listGoogleEventsForDay
+      fetchGoogleEvents: require('./services/googleCalendar').listGoogleEventsForDay,
+      TaskCheckin: require('./models/TaskCheckin')
+    }).start(60000, () => mongoose.connection.readyState === 1);
+    // Morning brief (Pro): today's schedule, pushed in the morning (same service, kind 'morning').
+    require('./services/eveningDigest').createDigestDispatcher({
+      kind: 'morning',
+      User,
+      PushSubscription: require('./models/PushSubscription'),
+      push: require('./services/webPush'),
+      isShabbatAt: reminderRoutes.isShabbatAt,
+      fetchGoogleEvents: require('./services/googleCalendar').listGoogleEventsForDay,
+      isPro: require('./services/subscriptions').isProActive
     }).start(60000, () => mongoose.connection.readyState === 1);
     // Homework due tomorrow: a push at 18:00 the evening before (services/courseHomework).
     require('./services/courseHomework').createHomeworkReminderDispatcher({
@@ -5444,6 +6252,12 @@ mongoReady
       notifyUser: require('./services/userNotify').notifyUser,
       isShabbatAt: reminderRoutes.isShabbatAt
     }).start(5 * 60 * 1000, () => mongoose.connection.readyState === 1);
+    // Community meetings: a push shortly before each occurrence (services/communityMeetings).
+    require('./services/communityMeetings').createMeetingReminderDispatcher({
+      CommunityMeeting: require('./models/CommunityMeeting'),
+      notifyUser: require('./services/userNotify').notifyUser,
+      isShabbatAt: reminderRoutes.isShabbatAt
+    }).start(60 * 1000, () => mongoose.connection.readyState === 1);
     app.listen(PORT, '0.0.0.0', () => {
       console.log(`Backend running at http://localhost:${PORT}`);
       startModelPriceRefresh(); // live AI prices, used when a response reports no cost

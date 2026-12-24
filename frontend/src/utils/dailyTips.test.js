@@ -91,3 +91,19 @@ test('free window between events and dismissed tips', () => {
 test('no weather and an empty day → no tips (card hidden)', () => {
   assert.deepEqual(buildDailyTips({ weather: null, now: at(10), timeZone: TZ, lang: 'he' }), []);
 });
+
+import { placeLabel } from './weatherFormat.js';
+
+test('placeLabel: a GPS fix never shows the time zone city', () => {
+  assert.equal(placeLabel({ timeZone: 'Asia/Jerusalem', source: 'gps', city: 'נתניה' }, 'he'), 'נתניה');
+  assert.equal(placeLabel({ timeZone: 'Asia/Jerusalem', source: 'gps' }, 'he'), 'המיקום שלך');
+  assert.equal(placeLabel({ timeZone: 'Asia/Jerusalem', source: 'timezone' }, 'he'), 'ירושלים');
+});
+
+test('storm + cool day → one merged weather tip, no separate clothing tip', () => {
+  const w = forecast(h => ({ temp: 15, code: h === 14 ? 95 : 3 }));
+  const tips = buildDailyTips({ weather: w, now: at(7), timeZone: TZ, lang: 'he' });
+  assert.ok(tips.find(t => t.id === 'storm'));
+  assert.ok(!ids(tips).includes('cool'));
+  assert.match(tips.find(t => t.id === 'storm').text, /סוודר/);
+});

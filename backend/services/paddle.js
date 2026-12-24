@@ -23,9 +23,16 @@
  *   PADDLE_CLIENT_TOKEN      public client-side token; "test_…" = sandbox, "live_…" = live
  *   PADDLE_PRICE_PRO         price id (pri_…) of the monthly Pro subscription
  *   PADDLE_PRICE_CREDITS     price id (pri_…) of the one-time credit pack
+ *   PADDLE_PRICE_IDS         optional; more Pro price ids, comma-separated (e.g. the old
+ *                            price after a price change, so existing subscribers keep renewing)
  *   PADDLE_WEBHOOK_SECRET    secret key of the CalendAI notification destination
  *   PADDLE_API_KEY           optional; read-only API key so the packages screen shows prices
  *   PAYMENT_MANAGE_LINK      optional; Paddle customer portal link ("manage subscription")
+ *
+ * Only events whose items carry one of these CalendAI price ids do anything.
+ * The same Paddle account sends PausePlay's events here too (their
+ * custom_data carries an email, which could match a CalendAI user), so any
+ * other event is answered 200 and ignored.
  *
  * Each product moves to Paddle once its price id and the token are set;
  * until then Lemon Squeezy keeps selling it.
@@ -75,6 +82,17 @@ function paddlePriceFor(product, source = process.env) {
   const cfg = paddleConfig(source);
   if (!cfg) return '';
   return product === 'pro' ? cfg.proPrice : cfg.creditsPrice;
+}
+
+/**
+ * Every price id that counts as CalendAI Pro: PADDLE_PRICE_PRO plus the
+ * optional PADDLE_PRICE_IDS list. Empty when Paddle is not set up.
+ */
+function proPriceIds(source = process.env) {
+  const cfg = paddleConfig(source);
+  if (!cfg) return [];
+  const extra = env('PADDLE_PRICE_IDS', source).split(',').map((s) => s.trim()).filter(validPriceId);
+  return [...new Set([cfg.proPrice, ...extra].filter(Boolean))];
 }
 
 function apiBase(source = process.env) {
@@ -184,11 +202,15 @@ function paddleEventEffect(body, { now = Date.now(), source = process.env } = {}
   const data = body?.data || {};
   const id = data.id ? String(data.id) : null;
   const cfg = paddleConfig(source) || { proPrice: '', creditsPrice: '' };
+  const proPrices = proPriceIds(source);
+  const isPro = (prices) => prices.some((p) => proPrices.includes(p));
 
   if (type === 'transaction.completed') {
     if (!id) return { kind: 'ignore', reason: 'missing transaction id' };
     const prices = itemPriceIds(data);
-    if (data.subscription_id || (cfg.proPrice && prices.includes(cfg.proPrice))) {
+    // Only a CalendAI Pro price counts. A subscription_id alone is not
+    // enough: PausePlay's subscription payments carry one too.
+    if (isPro(prices)) {
       return {
         kind: 'renewal',
         eventKey: `paddle_txn:${id}`,
@@ -201,14 +223,14 @@ function paddleEventEffect(body, { now = Date.now(), source = process.env } = {}
       return { kind: 'credits', eventKey: `paddle_txn:${id}`, orderId: id, credits: pricing.creditPackPoints };
     }
     // Another site's product on the same Paddle account (e.g. PausePlay).
-    return { kind: 'ignore', reason: 'transaction for another product' };
+    return { kind: 'ignore', otherProduct: true, reason: 'transaction for another product' };
   }
 
   if (SUBSCRIPTION_EVENTS.has(type)) {
     if (!id) return { kind: 'ignore', reason: 'missing subscription id' };
     const prices = itemPriceIds(data);
-    if (!cfg.proPrice || !prices.includes(cfg.proPrice)) {
-      return { kind: 'ignore', reason: 'subscription for another product' };
+    if (!isPro(prices)) {
+      return { kind: 'ignore', otherProduct: true, reason: 'subscription for another product' };
     }
     return { kind: 'subscription', subscriptionId: id, expiresAt: paddleSubscriptionExpiry(data, now) };
   }
@@ -219,6 +241,7 @@ function paddleEventEffect(body, { now = Date.now(), source = process.env } = {}
 module.exports = {
   paddleConfig,
   paddlePriceFor,
+  proPriceIds,
   paddleManageLink,
   fetchPaddlePrice,
   validSignature,

@@ -1,6 +1,19 @@
 import React, { useState, useEffect } from "react";
-import { Calendar, Clock, Loader2, Check, X, Sparkles, ExternalLink, Mail, Phone, MessageSquare, Users } from "lucide-react";
+import { Calendar, Clock, Loader2, Check, X, Sparkles, Mail, Phone, MessageSquare, Users } from "lucide-react";
 import MeetLinkCard from "./MeetLinkCard";
+import AddToCalendar from "./AddToCalendar";
+import DeclineBox from "./DeclineBox";
+import AfterBookingCta from "./AfterBookingCta";
+
+// A line from the host ("I prefer Sunday at 6"), shown above the times.
+function HostNote({ note, host, isRTL }) {
+  if (!note) return null;
+  return (
+    <div className="mt-3 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-sm text-amber-900" data-testid="host-note">
+      <span className="font-semibold">{host ? (isRTL ? `${host} כותב/ת: ` : `${host} writes: `) : ''}</span>{note}
+    </div>
+  );
+}
 import ShabbatGate from "./ShabbatGate";
 import { getUserTimeZone, isValidTimeZone, zonedTimeToDate, formatUtcOffset } from "../utils/userLocation";
 import { detectContact } from "../utils/contactDetect";
@@ -22,12 +35,17 @@ export default function GuestBookingView(props) {
   );
 }
 
-function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
+function GuestBookingViewScreen({ bookingId, lang, t, onClose, isLoggedIn, onSignIn }) {
   const [booking, setBooking] = useState(null);
   const [slots, setSlots] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [selectedSlotIndex, setSelectedSlotIndex] = useState(null);
+  const [closedInfo, setClosedInfo] = useState(null); // why the link no longer takes answers
+  // One-on-one links: the guest can mark one time (booked right away) or
+  // several (the host then picks one of them). Positions in `slots`.
+  const [picks, setPicks] = useState([]);
+  const selectedSlotIndex = picks.length === 1 ? picks[0] : null;
+  const [hostPicksResult, setHostPicksResult] = useState(null);
   const [guestName, setGuestName] = useState("");
   const [guestEmail, setGuestEmail] = useState("");
   const [guestPhone, setGuestPhone] = useState("");
@@ -43,6 +61,8 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
   const [group, setGroup] = useState(null);
   const [groupPicks, setGroupPicks] = useState([]); // positions in `slots`
   const [groupResult, setGroupResult] = useState(null);
+  const [declined, setDeclined] = useState(false); // told the sender none of the times suit
+  const [pendingHost, setPendingHost] = useState(null); // someone already answered with several times
 
   const isRTL = lang === 'he';
   const dayNames = lang === 'he' ? DAY_NAMES_HE : DAY_NAMES_EN;
@@ -53,10 +73,14 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
       try {
         const res = await fetch(`${API_BASE}/api/booking/${bookingId}`);
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Booking not found");
+        if (!res.ok) {
+          if (data && data.code) setClosedInfo({ code: data.code, hostName: data.hostName, subject: data.subject });
+          throw new Error(data.error || "Booking not found");
+        }
         setBooking(data.booking);
         setSlots(Array.isArray(data.slots) ? data.slots : []);
         setGroup(data.group || null);
+        setPendingHost(data.pendingHost || null);
       } catch (err) {
         setError(err.message);
       } finally {
@@ -198,18 +222,17 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
     return groups;
   })();
 
-  // Google Calendar "add event" link for the picked time (works without CalendAI).
-  const addToCalendarUrl = (() => {
-    if (!booking || booking.isLocked || selectedSlotIndex === null || !slots[selectedSlotIndex]) return '';
-    const slot = slots[selectedSlotIndex];
-    const start = slotInstant(slot.hour, slot.minute, slot.date || booking.date);
-    if (!start) return '';
-    const end = new Date(start.getTime() + Number(booking.duration || 30) * 60000);
-    const fmt = d => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
-    const text = `${booking.subject || 'Meeting'}${booking.hostName ? ` · ${booking.hostName}` : ''}`;
-    const details = meetLink ? `Google Meet: ${meetLink}\n\nCalendAI` : 'CalendAI';
-    return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(text)}&dates=${fmt(start)}/${fmt(end)}&details=${encodeURIComponent(details)}${meetLink ? `&location=${encodeURIComponent(meetLink)}` : ''}`;
-  })();
+  // What the guest's "add to my calendar" buttons save (no account needed).
+  const calTitle = `${booking?.subject || 'Meeting'}${booking?.hostName ? ` · ${booking.hostName}` : ''}`;
+  const calZone = booking?.hostTimezone || guestTimeZone;
+  const clockToMin = (str) => {
+    const m = String(str || '').match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
+    if (!m) return null;
+    let h = parseInt(m[1], 10);
+    if (m[3]) { const pm = m[3].toUpperCase() === 'PM'; if (pm && h !== 12) h += 12; if (!pm && h === 12) h = 0; }
+    return h * 60 + parseInt(m[2], 10);
+  };
+  const pickedSlot = booking && !booking.isLocked && selectedSlotIndex !== null ? slots[selectedSlotIndex] : null;
 
   const handleConfirm = async () => {
     if (!guestName.trim()) return;
@@ -280,6 +303,34 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
     }
   };
 
+  // Several times marked on a one-on-one link: the host chooses one of them.
+  const handleRespondMany = async () => {
+    if (!guestName.trim() || picks.length < 2) return;
+    setConfirming(true);
+    setConfirmError("");
+    const kind = detectContact(guestContact).type;
+    try {
+      const res = await fetch(`${API_BASE}/api/booking/${bookingId}/respond`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          guestName: guestName.trim(),
+          guestEmail: kind === 'email' ? guestContact.trim() : '',
+          guestPhone: kind === 'phone' ? guestContact.trim() : '',
+          guestNotes: guestNotes.trim(),
+          slotIndexes: picks.map(i => slots[i]?.index ?? i)
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not save your answer");
+      setHostPicksResult(data);
+    } catch (err) {
+      setConfirmError(err.message);
+    } finally {
+      setConfirming(false);
+    }
+  };
+
   // Loading state
   if (loading) {
     return (
@@ -287,6 +338,58 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
         <div className="bg-white rounded-2xl shadow-xl p-8 text-center max-w-sm w-full">
           <Loader2 className="w-8 h-8 text-blue-600 animate-spin mx-auto mb-4" />
           <p className="text-slate-600">{t.bookingAiFinderLoading || 'Loading...'}</p>
+        </div>
+      </div>
+    );
+  }
+
+  // The link was already used (or is being confirmed right now): say so plainly.
+  if (error && closedInfo) {
+    const host = closedInfo.hostName || (isRTL ? 'מי ששלח/ה את הקישור' : 'the person who sent the link');
+    const busy = closedInfo.code === 'processing';
+    const closedByHost = closedInfo.code === 'cancelled';
+    const group = (closedInfo.groupSize || 1) > 1;
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 flex items-center justify-center p-4" dir={isRTL ? 'rtl' : 'ltr'}>
+        <div className="bg-white rounded-2xl shadow-xl p-8 text-center max-w-sm w-full">
+          <div className="w-14 h-14 bg-amber-100 rounded-full flex items-center justify-center mx-auto mb-4">
+            <Clock className="w-7 h-7 text-amber-600" />
+          </div>
+          <h3 className="text-lg font-bold text-slate-800 mb-2">
+            {busy
+              ? (isRTL ? 'מישהו בדיוק קובע זמן בקישור הזה' : 'Someone is booking this link right now')
+              : closedByHost
+                ? (isRTL ? 'הקישור הזה נסגר' : 'This link was closed')
+                : (isRTL ? 'הפגישה בקישור הזה כבר נקבעה' : 'This meeting is already set')}
+          </h3>
+          <p className="text-sm text-slate-600 mb-5">
+            {busy
+              ? (isRTL ? 'נסו לרענן את הדף בעוד כמה שניות.' : 'Try refreshing in a few seconds.')
+              : closedByHost
+                ? (isRTL ? `${host} סגר/ה את הקישור. אם עדיין רוצים להיפגש, בקשו קישור חדש.` : `${host} closed this link. If you still want to meet, ask for a new link.`)
+              : group
+                ? (isRTL
+                    ? `${closedInfo.subject ? `"${closedInfo.subject}" ` : 'הפגישה '}כבר נקבע/ה על ידי ${host}. הפרטים נשלחו למי שענה. אם לא קיבלת אותם, פנה/י ל-${host}.`
+                    : `${closedInfo.subject ? `"${closedInfo.subject}" ` : 'The meeting '}was already set by ${host}. Everyone who answered got the details. If you didn't, ask ${host}.`)
+              : (isRTL
+                  ? `${closedInfo.subject ? `"${closedInfo.subject}" ` : ''}כבר נקבע/ה, כי מישהו אחר בחר זמן לפניך. הקישור מיועד לאדם אחד. אם גם את/ה רוצה להיפגש, בקש/י מ-${host} קישור חדש.`
+                  : `${closedInfo.subject ? `"${closedInfo.subject}" ` : 'It '}was already booked: someone picked a time before you. This link is for one person. If you want to meet too, ask ${host} for a new link.`)}
+          </p>
+          {busy ? (
+            <button onClick={() => { try { window.location.reload(); } catch (e) {} }}
+              className="w-full bg-blue-600 hover:bg-blue-700 text-white px-5 py-3 rounded-xl text-sm font-semibold mb-3">
+              {isRTL ? 'רענון' : 'Refresh'}
+            </button>
+          ) : (
+            <a href="https://www.calendai.org" target="_blank" rel="noopener noreferrer"
+              className="w-full inline-flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-5 py-3 rounded-xl text-sm font-semibold mb-3">
+              <Sparkles className="w-4 h-4" />
+              {isRTL ? 'לתאם פגישות משלך ב‑CalendAI' : 'Schedule your own meetings with CalendAI'}
+            </a>
+          )}
+          <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-700 font-medium">
+            {t.bookingClose || 'Close'}
+          </button>
         </div>
       </div>
     );
@@ -324,6 +427,9 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
             <p className="text-sm text-slate-500 mb-6">{t.bookingSuccessDesc || t.guestViewSuccessDesc}</p>
             {calendarSyncWarning && <p role="status" className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3 mb-4">{calendarSyncWarning}</p>}
             <MeetLinkCard link={meetLink} lang={lang} className="mb-4" />
+            <AddToCalendar lang={lang} className="mb-4 text-start" title={calTitle} date={booking.date}
+              startMin={clockToMin(booking.startTime)} durationMin={booking.duration} timeZone={calZone}
+              meetLink={meetLink} uid={`${bookingId}`} />
 
             {/* Meeting Details */}
             <div className="bg-slate-50 rounded-lg p-4 border border-slate-200 mb-6 text-right">
@@ -343,28 +449,7 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
               </div>
             </div>
 
-            {/* Referral Banner */}
-            <div className="bg-gradient-to-br from-indigo-50 to-blue-50 border border-indigo-200 rounded-xl p-5 mb-6">
-              <div className="flex items-center gap-2 mb-2">
-                <Sparkles className="w-5 h-5 text-indigo-500" />
-                <span className="text-sm font-bold text-indigo-800">{t.referralBannerTitle || t.referralBannerSubtitle || 'Want to manage your time with AI too?'}</span>
-              </div>
-              <p className="text-xs text-indigo-600 mb-3">{t.referralBannerDesc || 'Join CalendAI and start getting the most out of your time!'}</p>
-              <a
-                href="https://www.calendai.org"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-lg text-sm font-semibold transition shadow-md"
-              >
-                <Sparkles className="w-4 h-4" />
-                {t.referralBannerButton || 'Start Free'}
-                <ExternalLink className="w-3 h-3" />
-              </a>
-            </div>
-
-            <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-700 font-medium">
-              {t.bookingClose || 'Close'}
-            </button>
+            <AfterBookingCta lang={lang} isLoggedIn={!!isLoggedIn} onClose={onClose} onSignIn={onSignIn} meeting={{ title: calTitle, date: booking.date, startMin: clockToMin(booking.startTime), durationMin: booking.duration, timeZone: calZone, meetLink }} />
           </div>
         </div>
       );
@@ -569,8 +654,13 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
                     ? `נחכה לאישור של שאר חברי הקבוצה (עוד ${left}). כשכולם יענו, נקבע את הזמן שמתאים לכולם${detectContact(guestContact).type === 'email' ? ' ותקבל/י הזמנה ליומן במייל' : ''}.`
                     : `We’ll wait for the rest of the group (${left} more). Once everyone answers we’ll book the time that suits all${detectContact(guestContact).type === 'email' ? ' and email you a calendar invite' : ''}.`)}
           </p>
-          {booked && <MeetLinkCard link={groupResult.googleCalendar?.meetLink} lang={lang} className="mb-6" />}
-          <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-700 font-medium">{t.bookingClose || 'Close'}</button>
+          {booked && <MeetLinkCard link={groupResult.googleCalendar?.meetLink} lang={lang} className="mb-4" />}
+          {booked && slot && (
+            <AddToCalendar lang={lang} className="mb-6 text-start" title={calTitle} date={slot.date || booking.date}
+              startMin={slot.hour * 60 + slot.minute} durationMin={booking.duration} timeZone={calZone}
+              meetLink={groupResult.googleCalendar?.meetLink} uid={`${bookingId}`} />
+          )}
+          <AfterBookingCta lang={lang} isLoggedIn={!!isLoggedIn} onClose={onClose} onSignIn={onSignIn} meeting={booked && slot ? { title: calTitle, date: slot.date || booking.date, startMin: slot.hour * 60 + slot.minute, durationMin: booking.duration, timeZone: calZone, meetLink: groupResult.googleCalendar?.meetLink } : null} />
         </div>
       );
     }
@@ -597,6 +687,7 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
             </div>
           </div>
           {timeZoneNote && <p className="mt-2 text-xs text-blue-700 bg-blue-50 rounded-lg px-3 py-2">{timeZoneNote}</p>}
+          <HostNote note={booking.note} host={host} isRTL={isRTL} />
         </div>
 
         <div className="p-6 space-y-5">
@@ -655,6 +746,8 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
             <div className="text-sm text-red-600 bg-red-50 p-3 rounded-lg border border-red-200">{confirmError}</div>
           )}
 
+          <DeclineBox isRTL={isRTL} apiBase={API_BASE} bookingId={bookingId} hostTimeZone={booking?.hostTimezone} duration={booking?.duration || 30} initialName={guestName} initialContact={guestContact} onDone={(r) => setDeclined({ count: (r && r.count) || 0 })} />
+
           <button onClick={handleGroupRespond}
             disabled={!groupPicks.length || !guestName.trim() || !detectContact(guestContact).type || confirming}
             className="w-full flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-xl font-semibold transition disabled:bg-blue-400 disabled:cursor-not-allowed shadow-lg">
@@ -666,6 +759,53 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
           </button>
         </div>
       </>
+    );
+  }
+
+  // ── "NONE OF THESE SUIT ME" sent ──
+  if (declined) {
+    const host = booking?.hostName || (isRTL ? 'מי ששלח/ה את הקישור' : 'the sender');
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 flex items-center justify-center p-4" dir={isRTL ? 'rtl' : 'ltr'}>
+        <div className="bg-white rounded-2xl shadow-xl p-8 text-center max-w-md w-full">
+          <div className="w-16 h-16 bg-blue-100 rounded-full flex items-center justify-center mx-auto mb-4">
+            <Check className="w-8 h-8 text-blue-600" />
+          </div>
+          <h3 className="text-xl font-bold text-slate-800 mb-2">{declined.count ? (isRTL ? 'הזמנים נשלחו! 🙌' : 'Times sent! 🙌') : (isRTL ? 'עדכנו אותו/ה' : 'We let them know')}</h3>
+          <p className="text-sm text-slate-600 mb-6">
+            {declined.count
+              ? (isRTL
+                  ? `${host} יקבל/תקבל את ${declined.count === 1 ? 'הזמן שהצעת' : `${declined.count} הזמנים שהצעת`} ויבחר/תבחר אחד. כשייקבע, תקבל/י הזמנה.`
+                  : `${host} gets ${declined.count === 1 ? 'the time you suggested' : `the ${declined.count} times you suggested`} and picks one. You'll get an invite once it's set.`)
+              : (isRTL ? `${host} יראה שאף זמן לא התאים לך, ויוכל להציע זמנים חדשים.` : `${host} will see that none of the times suit you, and can suggest new ones.`)}
+          </p>
+          <AfterBookingCta lang={lang} isLoggedIn={!!isLoggedIn} onClose={onClose} onSignIn={onSignIn} />
+        </div>
+      </div>
+    );
+  }
+
+  // ── ONE-ON-ONE, SEVERAL TIMES MARKED: waiting for the host to choose ──
+  if (hostPicksResult || (pendingHost && !confirmed)) {
+    const host = booking?.hostName || (isRTL ? 'המארח' : 'The host');
+    const n = hostPicksResult ? picks.length : (pendingHost?.count || 0);
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 flex items-center justify-center p-4" dir={isRTL ? 'rtl' : 'ltr'}>
+        <div className="bg-white rounded-2xl shadow-xl p-8 text-center max-w-md w-full">
+          <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4">
+            <Check className="w-8 h-8 text-green-600" />
+          </div>
+          <h3 className="text-xl font-bold text-slate-800 mb-2">
+            {hostPicksResult ? (isRTL ? 'נשלח! 🙌' : 'Sent! 🙌') : (isRTL ? 'כבר ענו על הקישור הזה' : 'This link was already answered')}
+          </h3>
+          <p className="text-sm text-slate-600 mb-6">
+            {isRTL
+              ? `${host} קיבל/ה את ${n} הזמנים ${hostPicksResult ? 'שסימנת' : 'שסומנו'} ויבחר/תבחר אחד מהם.${hostPicksResult && detectContact(guestContact).type === 'email' ? ' כשייקבע, תקבל/י הזמנה ליומן במייל.' : ''}`
+              : `${host} got the ${n} times ${hostPicksResult ? 'you marked' : 'that were marked'} and will choose one.${hostPicksResult && detectContact(guestContact).type === 'email' ? ' Once it is set, a calendar invite will reach your email.' : ''}`}
+          </p>
+          <AfterBookingCta lang={lang} isLoggedIn={!!isLoggedIn} onClose={onClose} onSignIn={onSignIn} />
+        </div>
+      </div>
     );
   }
 
@@ -706,16 +846,10 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
 
           {/* Both sides get the details: the host is pinged and has it in their calendar;
               the guest saves it here (and gets a Google invite by email if they left one). */}
-          {addToCalendarUrl && (
-            <a
-              href={addToCalendarUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full inline-flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-5 py-3 rounded-xl text-sm font-semibold transition shadow-md mb-3"
-            >
-              <Calendar className="w-4 h-4" />
-              {isRTL ? 'הוסף ליומן שלי' : 'Add to my calendar'}
-            </a>
+          {pickedSlot && (
+            <AddToCalendar lang={lang} className="mb-3 text-start" title={calTitle} date={pickedSlot.date || booking.date}
+              startMin={pickedSlot.hour * 60 + pickedSlot.minute} durationMin={booking.duration} timeZone={calZone}
+              meetLink={meetLink} uid={`${bookingId}`} />
           )}
           <p className="text-xs text-slate-500 mb-6">
             {isRTL
@@ -723,28 +857,7 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
               : `${booking?.hostName || 'The host'} has been notified and has it in their calendar.${detectContact(guestContact).type === 'email' ? ' A calendar invite is on its way to your email.' : ''}`}
           </p>
 
-          {/* Referral Banner */}
-          <div className="bg-gradient-to-br from-indigo-50 to-blue-50 border border-indigo-200 rounded-xl p-5 mb-6">
-            <div className="flex items-center gap-2 mb-2">
-              <Sparkles className="w-5 h-5 text-indigo-500" />
-              <span className="text-sm font-bold text-indigo-800">{t.referralBannerTitle || t.referralBannerSubtitle || 'Want to manage your time with AI too?'}</span>
-            </div>
-            <p className="text-xs text-indigo-600 mb-3">{t.referralBannerDesc || 'Join CalendAI and start getting the most out of your time!'}</p>
-            <a
-              href="https://www.calendai.org"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-lg text-sm font-semibold transition shadow-md"
-            >
-              <Sparkles className="w-4 h-4" />
-              {t.referralBannerButton || 'Start Free'}
-              <ExternalLink className="w-3 h-3" />
-            </a>
-          </div>
-
-          <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-700 font-medium">
-            {t.bookingClose || 'Close'}
-          </button>
+          <AfterBookingCta lang={lang} isLoggedIn={!!isLoggedIn} onClose={onClose} onSignIn={onSignIn} meeting={pickedSlot ? { title: calTitle, date: pickedSlot.date || booking.date, startMin: pickedSlot.hour * 60 + pickedSlot.minute, durationMin: booking.duration, timeZone: calZone, meetLink } : null} />
         </div>
       </div>
     );
@@ -784,6 +897,7 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
             </div>
           )}
           {timeZoneNote && <p className="mt-2 text-xs text-blue-700 bg-blue-50 rounded-lg px-3 py-2">{timeZoneNote}</p>}
+          <HostNote note={booking?.note} host={booking?.hostName} isRTL={isRTL} />
         </div>
 
         <div className="p-6 space-y-5">
@@ -794,19 +908,25 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
             </div>
           ) : (
             <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-3">
+              <label className="block text-sm font-semibold text-slate-700 mb-1">
                 {t.guestViewSelectSlot || 'Select a time slot'}
               </label>
+              <p className="text-xs text-slate-500 mb-3">
+                {isRTL
+                  ? 'אפשר לסמן זמן אחד, או כמה זמנים שמתאימים לך (גם בימים שונים) ואז המארח יבחר אחד מהם.'
+                  : 'Mark one time, or several that work for you (on different days too) and the host will choose one.'}
+              </p>
               {slotGroups.map(group => (
               <div key={group.key} className="mb-3">
               {group.label && <p className="text-xs font-bold text-slate-500 mb-2">{group.label}</p>}
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {group.items.map(({ slot, index }) => {
-                  const isSelected = selectedSlotIndex === index;
+                  const isSelected = picks.includes(index);
                   return (
                     <button
                       key={index}
-                      onClick={() => setSelectedSlotIndex(isSelected ? null : index)}
+                      aria-pressed={isSelected}
+                      onClick={() => setPicks(prev => (prev.includes(index) ? prev.filter(x => x !== index) : [...prev, index]))}
                       className={`flex items-center justify-center px-3 py-3 rounded-xl text-sm font-medium border-2 transition ${
                         isSelected
                           ? 'bg-blue-600 text-white border-blue-600 shadow-md'
@@ -828,7 +948,7 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
           )}
 
           {/* Guest Details Form - shown when a slot is selected */}
-          {selectedSlotIndex !== null && (
+          {picks.length > 0 && (
             <div className="space-y-4 border-t pt-4">
               <h3 className="text-sm font-semibold text-slate-700">{t.bookingDetailsTitle || 'Your Details'}</h3>
 
@@ -899,16 +1019,22 @@ function GuestBookingViewScreen({ bookingId, lang, t, onClose }) {
 
           {/* Confirm Button */}
           <button
-            onClick={handleConfirm}
-            disabled={selectedSlotIndex === null || !guestName.trim() || !detectContact(guestContact).type || confirming}
+            onClick={picks.length > 1 ? handleRespondMany : handleConfirm}
+            disabled={!picks.length || !guestName.trim() || !detectContact(guestContact).type || confirming}
             className="w-full flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-xl font-semibold transition disabled:bg-blue-400 disabled:cursor-not-allowed shadow-lg"
           >
             {confirming ? (
               <><Loader2 className="w-4 h-4 animate-spin" /> {t.guestViewConfirming || 'Confirming...'}</>
+            ) : picks.length > 1 ? (
+              <><Check className="w-5 h-5" /> {isRTL ? `שליחת ${picks.length} זמנים למארח` : `Send ${picks.length} times to the host`}</>
             ) : (
               <><Check className="w-5 h-5" /> {t.guestViewConfirm || 'Confirm Booking'}</>
             )}
           </button>
+
+          {slots.length > 0 && !booking?.isLocked && (
+            <DeclineBox isRTL={isRTL} apiBase={API_BASE} bookingId={bookingId} hostTimeZone={booking?.hostTimezone} duration={booking?.duration || 30} initialName={guestName} initialContact={guestContact} onDone={(r) => setDeclined({ count: (r && r.count) || 0 })} />
+          )}
         </div>
       </div>
     </div>

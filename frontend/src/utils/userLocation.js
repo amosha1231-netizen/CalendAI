@@ -96,6 +96,11 @@ export function setUserTimeZone(tz) {
   try { safeStorage.setItem(TIMEZONE_KEY, tz); } catch (e) {}
 }
 
+/** True when a GPS fix was ever saved (so location was allowed at least once). */
+export function hasDetectedLocation() {
+  return Boolean(getDetected());
+}
+
 function getDetected() {
   try {
     const raw = safeStorage.getItem(DETECTED_KEY);
@@ -112,6 +117,11 @@ function getDetected() {
 
 export function setDetectedLocation({ city, timezone, lat, lng }) {
   try {
+    // A new fix close to the old one keeps the city name already looked up.
+    if (!city) {
+      const prev = getDetected();
+      if (prev && prev.city && Math.abs(prev.lat - lat) < 0.05 && Math.abs(prev.lng - lng) < 0.05) city = prev.city;
+    }
     safeStorage.setItem(DETECTED_KEY, JSON.stringify({ city, timezone, lat, lng, timestamp: Date.now() }));
   } catch (e) {}
 }
@@ -145,7 +155,9 @@ export function getUserLocation() {
   const timeZone = getUserTimeZone();
   const detected = getDetected();
   if (detected && detected.timezone === timeZone) {
-    return { timeZone, lat: detected.lat, lng: detected.lng, source: 'gps' };
+    // The city (e.g. "נתניה") is kept so labels never fall back to the zone's city.
+    const city = typeof detected.city === 'string' && detected.city.trim() ? detected.city.trim() : undefined;
+    return { timeZone, lat: detected.lat, lng: detected.lng, source: 'gps', city, at: Number(detected.timestamp) || 0 };
   }
   return { timeZone, ...coordsForTimeZone(timeZone), source: 'timezone' };
 }

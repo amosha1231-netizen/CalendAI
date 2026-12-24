@@ -5,10 +5,13 @@ import api from "../api/axios";
 
 const enDays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
-export default function MonthlyCalendar({ schedule, lang }) {
+export default function MonthlyCalendar({ schedule, lang, onDayClick }) {
   const t = translations[lang] || translations.en;
   const monthNames = t.monthNames || ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const dayNames = t.dayNamesShort || ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const isRTL = lang === 'he';
+  const PrevIcon = isRTL ? ChevronRight : ChevronLeft;
+  const NextIcon = isRTL ? ChevronLeft : ChevronRight;
   const today = new Date();
   const [currentYear, setCurrentYear] = useState(today.getFullYear());
   const [currentMonth, setCurrentMonth] = useState(today.getMonth());
@@ -113,13 +116,13 @@ export default function MonthlyCalendar({ schedule, lang }) {
         {/* Month navigation */}
         <div className="flex items-center justify-between mb-4">
           <button onClick={prevMonth} className="p-2 hover:bg-slate-100 rounded-lg transition">
-            <ChevronRight className="w-5 h-5 text-slate-600" />
+            <PrevIcon className="w-5 h-5 text-slate-600" />
           </button>
           <h3 className="text-lg font-bold text-slate-700">
             {monthNames[currentMonth]} {currentYear}
           </h3>
           <button onClick={nextMonth} className="p-2 hover:bg-slate-100 rounded-lg transition">
-            <ChevronLeft className="w-5 h-5 text-slate-600" />
+            <NextIcon className="w-5 h-5 text-slate-600" />
           </button>
         </div>
 
@@ -141,7 +144,12 @@ export default function MonthlyCalendar({ schedule, lang }) {
             return (
               <div 
                 key={`day-${dayNum}`} 
-                className={`border rounded-lg p-2 min-h-[120px] transition-colors relative ${
+                role={onDayClick ? 'button' : undefined}
+                tabIndex={onDayClick ? 0 : undefined}
+                aria-label={onDayClick ? `${dayNum} ${monthNames[currentMonth]}` : undefined}
+                onClick={onDayClick ? () => onDayClick(new Date(currentYear, currentMonth, dayNum)) : undefined}
+                onKeyDown={onDayClick ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onDayClick(new Date(currentYear, currentMonth, dayNum)); } } : undefined}
+                className={`border rounded-lg p-2 min-h-[120px] transition-colors relative ${onDayClick ? 'cursor-pointer active:scale-[0.98]' : ''} ${
                   isToday ? 'today-cell border-blue-400 bg-blue-50/60 ring-2 ring-blue-400 shadow-md shadow-blue-100/50' : 'bg-white border-slate-200 hover:border-indigo-300'
                 }`}
               >
@@ -215,7 +223,8 @@ export default function MonthlyCalendar({ schedule, lang }) {
                     return (
                       <div 
                         key={`day-${dayNum}`}
-                        className={`text-center p-1 text-xs rounded ${
+                        onClick={onDayClick ? () => onDayClick(new Date(y, m, dayNum)) : undefined}
+                        className={`text-center p-1 text-xs rounded ${onDayClick ? 'cursor-pointer hover:ring-1 hover:ring-indigo-300' : ''} ${
                           isToday ? 'bg-indigo-600 text-white font-bold' : 
                           hasEvents ? 'bg-indigo-100 text-indigo-800 font-medium' : 'text-slate-600'
                         }`}
