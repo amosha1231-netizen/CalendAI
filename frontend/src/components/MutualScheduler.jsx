@@ -143,6 +143,17 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
   // 'start' | 'pick' | 'share' | 'waiting-consent' | 'select-slot' | 'confirm' | 'success'
   const [step, setStep] = useState('start');
   const [contactInput, setContactInput] = useState("");
+  // Accepted friends (from community meetings): tick some to send them the link as a push.
+  const [friends, setFriends] = useState([]);
+  const [pickedFriends, setPickedFriends] = useState([]);
+  useEffect(() => {
+    let alive = true;
+    fetch(`${API_BASE}/api/friends`, { headers: authHeaders(), credentials: 'include' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (alive && d && Array.isArray(d.friends)) setFriends(d.friends.slice(0, 50)); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
   const [subject, setSubject] = useState("");
   const [duration, setDuration] = useState(30);
   const [groupSize, setGroupSize] = useState(1); // friends besides me
@@ -512,7 +523,8 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
           groupSize,
           note: hostNote.trim() || undefined,
           addMeet: wantsMeet,
-          inviteeContact: contact.type ? contactInput.trim() : undefined
+          inviteeContact: contact.type ? contactInput.trim() : undefined,
+          friendUserIds: pickedFriends.length ? pickedFriends : undefined
         })
       });
       const data = await res.json();
@@ -822,6 +834,24 @@ export default function MutualScheduler({ lang, t, locationId, schedule, onClose
             </p>
           )}
         </div>
+
+        {friends.length > 0 && (
+          <div className="booking-guest-section">
+            <span className="booking-label">{L('או לשלוח לחברים שלי (התראה באפליקציה)', 'Or send to my friends (app notification)')}</span>
+            <div className="mt-1.5 flex flex-wrap gap-2">
+              {friends.map(f => {
+                const on = pickedFriends.includes(f.userId);
+                return (
+                  <button type="button" key={f.userId} aria-pressed={on}
+                    onClick={() => setPickedFriends(p => (on ? p.filter(x => x !== f.userId) : [...p, f.userId].slice(0, MAX_GROUP)))}
+                    className={`min-h-[40px] px-3 rounded-full text-sm font-semibold border ${on ? 'bg-violet-600 text-white border-violet-600' : 'bg-white text-slate-700 border-slate-200'}`}>
+                    {on ? '✓ ' : ''}{f.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <div className="booking-guest-section">
           <label className="booking-label" htmlFor="mutual-subject">{L('על מה הפגישה?', 'What’s it about?')}</label>
