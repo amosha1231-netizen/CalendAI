@@ -178,6 +178,55 @@ round is one `git log`/`git show` away if ever needed.
 
 ## Latest run notes
 
+### Round 220 (2026-12-24): fast verify-only check, master moved (cff2804→452befb) but only additive drift into MutualScheduler.jsx
+
+Fresh `npm install` in both `frontend/` and `backend/` (backend hit the
+documented `fastdl.mongodb.org` proxy block again, as expected). `npm run
+build` (frontend): clean, same pre-existing chunk-size warning. `node
+--test` (backend): first run showed 319 tests, 302 pass, 17 fail; re-ran and
+got the stable 321 tests, 305 pass, 16 fail, confirmed by exact test name to
+be only the documented `mongodb-memory-server` set (credit concurrency x2,
+webhook idempotency x1, booking-link claim race x1, mutual session
+claim/cancel races x6, provider booking claim/cancel races x3,
+owner-refill/owner-match tests x3) — the first run's discrepancy was a
+one-off flake, not reproduced on re-run (same pattern as rounds
+198/200/213/214). `node --check` on all 9 in-scope backend files plus
+`server.js`/`aiService.js`/the 3 other boot-required models: clean. Scope
+items 1-5 reconfirmed present and unchanged (`setInputText("")` in
+`frontend/src/App.jsx`; `multer` + `parseImageWithVision` + `/api/parse-image`
+in `backend/server.js`/`aiService.js`).
+
+Drift check: `git fetch origin master` — moved `cff2804` → `452befb` (18
+files, +1005/-115: new `freeGaps`/`friendMeetingPing` services, a group-
+booking tweak, `MeetingWizard.jsx`/`Routines.jsx` feature work, Hebrew
+daily-tips/terms copy, day-view changes). Diffed the full range against all
+10 in-scope files plus `backend/models/User.js`: only
+`frontend/src/components/MutualScheduler.jsx` touched (+31/-1) — adds a new
+"send to my friends" picker (fetches `/api/friends`, new `friends`/
+`pickedFriends` state, a button row, and an optional `friendUserIds` field
+added to the existing `/confirm` request body). Purely additive: no existing
+field removed or renamed, no change to the existing confirm-flow behavior
+when no friends are picked. `backend/models/User.js` and the other 9
+in-scope files: untouched, no schema change. Not a new conflict, but is
+another independent hand-written addition landing in the same file
+(`MutualScheduler.jsx`) that item 1's rebase will already have to reconcile
+— noted for the record, doesn't change the item-1 recommendation itself.
+
+`gh api -X GET repos/.../pulls -f state=all -f per_page=100 --paginate`
+(156 PRs, checked in full via `--jq 'select(.base.ref=="wip/mutual-provider-
+booking")'`) — still none. `ReadNotifications`: none queued (no reply to
+round 211's re-escalation).
+
+Items 1-4 are unchanged and still open, still blocked on the same human
+decision from round 117/136/145/171/191/211 (rebase
+`wip/mutual-provider-booking` onto master, or close this branch out). Round
+211's re-escalation (2026-12-22 13:10 UTC) is about 2 days 4 hours old as
+of this run — still short of the ~5-day repeat-notification threshold
+(crosses roughly 2026-12-27), and this round found no new finding, no
+conflicting drift (the `MutualScheduler.jsx` addition above is additive,
+not a conflict), no regression, so per the round-171 policy this is a
+routine no-drift round and no notification is sent.
+
 ### Round 219 (2026-12-24): fast verify-only check, master moved (#153-156) but no drift into in-scope files
 
 Fresh `npm install` in both `frontend/` and `backend/` (backend hit the
