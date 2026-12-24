@@ -14,6 +14,7 @@ import useLongPress from '../hooks/useLongPress';
 import useDragToMove from '../hooks/useDragToMove';
 import EventKindMenu from './EventKindMenu';
 import { layoutBlocks, formatDuration } from '../utils/timelineLayout';
+import { wazeNavigateUrl } from '../utils/waze';
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 // Height of one hour on the timeline; an event is as tall as its real length.
@@ -229,6 +230,16 @@ export default function DayView({
           {!compact && <Clock className="w-3 h-3 text-slate-400 shrink-0" />}
           <span dir="ltr">{formatTimeString(event.startTime, lang)}{compact && item.cols > 1 ? "" : ` - ${formatTimeString(event.endTime, lang)}`}</span>
           {event.isSleep && !compact && <span className="text-[10px] text-indigo-500 mr-1">{t.sleepLabel}</span>}
+          {!compact && !roomy && event.place && (
+            <a
+              href={wazeNavigateUrl(event.place)} target="_blank" rel="noopener noreferrer"
+              onClick={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()}
+              aria-label={`${t.navigateWaze || 'Navigate in Waze'}: ${event.place}`} title={`${t.navigateWaze || 'Navigate in Waze'}: ${event.place}`}
+              className="ms-auto inline-flex items-center justify-center w-6 h-6 -my-1 rounded-md text-sky-700 bg-sky-50 border border-sky-200 hover:bg-sky-100"
+            >
+              <MapPin className="w-3.5 h-3.5" />
+            </a>
+          )}
         </div>
         {roomy && event.reminderMinutesBefore > 0 && (
           <div className="flex items-center gap-1 text-[10px] text-amber-600">
@@ -241,6 +252,16 @@ export default function DayView({
             <BellRing className="w-2.5 h-2.5" />
             <span>{(t.taskWithPing || 'Task · ping at {time}').replace('{time}', formatTimeString(event.startTime, lang))}</span>
           </div>
+        )}
+        {roomy && event.place && (
+          <a
+            href={wazeNavigateUrl(event.place)} target="_blank" rel="noopener noreferrer"
+            onClick={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()}
+            className="inline-flex items-center gap-1 self-start max-w-full text-[11px] font-medium text-sky-700 bg-sky-50 border border-sky-200 rounded-md px-1.5 py-0.5 hover:bg-sky-100"
+          >
+            <MapPin className="w-3 h-3 shrink-0" />
+            <span className="truncate">{t.navigateWaze || 'Navigate in Waze'}: {event.place}</span>
+          </a>
         )}
         {!compact && item.height >= 72 && event.location && !event.isTask && (
           <div className="flex items-center gap-1 text-[10px] text-slate-400">
