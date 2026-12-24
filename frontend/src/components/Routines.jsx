@@ -705,6 +705,227 @@ function RoutineDetail({ routine, s, isRtl, onClose, onToggle, onEdit, onDelete,
   );
 }
 
+
+// ── Workout wizard: muscle group → exercise → sets → next, finish any time ──
+
+const MUSCLE_GROUPS = {
+  he: [
+    { id: 'chest', emoji: '🏋️', label: 'חזה', items: ['לחיצת חזה', 'לחיצת חזה בשיפוע', 'פרפר', 'שכיבות סמיכה', 'מקבילים'] },
+    { id: 'back', emoji: '🧗', label: 'גב', items: ['מתח', 'משיכה לחזה', 'חתירה', 'חתירה בכבל', 'דדליפט'] },
+    { id: 'shoulders', emoji: '🙆', label: 'כתפיים', items: ['לחיצת כתפיים', 'הרמות צד', 'הרמות קדמיות', 'כתף אחורית', 'שרוגס'] },
+    { id: 'biceps', emoji: '💪', label: 'יד קדמית', items: ['כפיפת מרפקים', 'כפיפת פטישים', 'כפיפת סקוט', 'כפיפה בכבל'] },
+    { id: 'triceps', emoji: '🦾', label: 'יד אחורית', items: ['פשיטת מרפק בכבל', 'מקבילים צרים', 'פשיטה מעל הראש', 'צרפתית'] },
+    { id: 'legs', emoji: '🦵', label: 'רגליים', items: ['סקוואט', 'לחיצת רגליים', 'מכרעים', 'דדליפט רומני', 'הרמות תאומים'] },
+    { id: 'abs', emoji: '🧘', label: 'בטן', items: ['כפיפות בטן', 'פלאנק', 'הרמות רגליים', 'ברכיים לחזה'] },
+    { id: 'cardio', emoji: '🏃', label: 'קרדיו', items: ['ריצה', 'אופניים', 'חבל קפיצה', 'הליכה בשיפוע'] },
+    { id: 'stretch', emoji: '🤸', label: 'מתיחות', items: ['מתיחת חזה', 'מתיחת גב', 'מתיחת רגליים', 'מתיחת כתפיים'] }
+  ],
+  en: [
+    { id: 'chest', emoji: '🏋️', label: 'Chest', items: ['Bench press', 'Incline press', 'Chest fly', 'Push-ups', 'Dips'] },
+    { id: 'back', emoji: '🧗', label: 'Back', items: ['Pull-up', 'Lat pulldown', 'Row', 'Cable row', 'Deadlift'] },
+    { id: 'shoulders', emoji: '🙆', label: 'Shoulders', items: ['Shoulder press', 'Lateral raise', 'Front raise', 'Rear delt', 'Shrugs'] },
+    { id: 'biceps', emoji: '💪', label: 'Biceps', items: ['Biceps curl', 'Hammer curl', 'Preacher curl', 'Cable curl'] },
+    { id: 'triceps', emoji: '🦾', label: 'Triceps', items: ['Cable pushdown', 'Close-grip dips', 'Overhead extension', 'Skull crusher'] },
+    { id: 'legs', emoji: '🦵', label: 'Legs', items: ['Squat', 'Leg press', 'Lunges', 'Romanian deadlift', 'Calf raise'] },
+    { id: 'abs', emoji: '🧘', label: 'Abs', items: ['Crunches', 'Plank', 'Leg raises', 'Knee tucks'] },
+    { id: 'cardio', emoji: '🏃', label: 'Cardio', items: ['Run', 'Bike', 'Jump rope', 'Incline walk'] },
+    { id: 'stretch', emoji: '🤸', label: 'Stretch', items: ['Chest stretch', 'Back stretch', 'Leg stretch', 'Shoulder stretch'] }
+  ]
+};
+
+const WIZ = {
+  he: {
+    title: 'בנה אימון', exerciseN: 'תרגיל', pickGroup: 'איזה אזור בגוף?', pickExercise: 'איזה תרגיל?', pickSets: 'כמה סטים?', pickReps: 'כמה חזרות? (אפשר לשנות אחר כך)',
+    other: 'אחר...', otherPh: 'שם התרגיל', addNext: 'הוסף ולהמשך לתרגיל הבא', finish: 'סיים הגדרת אימון', exercises: 'תרגילים', back: 'חזרה',
+    general: 'הגדרות כלליות', nameLabel: 'שם האימון', defaultName: 'האימון שלי', restBetween: 'מנוחה בין סטים', save: 'שמור אימון', daysLabel: 'באילו ימים (לא חובה)',
+    sets: 'סטים', reps: 'חזרות', noneYet: 'עוד לא הוספת תרגילים', addMore: 'הוסף עוד תרגיל', btn: 'בנה אימון צעד אחר צעד', btnSub: 'בחר אזור, תרגיל וסטים, וזהו'
+  },
+  en: {
+    title: 'Build a workout', exerciseN: 'Exercise', pickGroup: 'Which muscle group?', pickExercise: 'Which exercise?', pickSets: 'How many sets?', pickReps: 'How many reps? (you can change it later)',
+    other: 'Other...', otherPh: 'Exercise name', addNext: 'Add and go to the next exercise', finish: 'Finish workout setup', exercises: 'exercises', back: 'Back',
+    general: 'General settings', nameLabel: 'Workout name', defaultName: 'My workout', restBetween: 'Rest between sets', save: 'Save workout', daysLabel: 'Which days (optional)',
+    sets: 'sets', reps: 'reps', noneYet: 'No exercises yet', addMore: 'Add another exercise', btn: 'Build a workout step by step', btnSub: 'Pick a muscle group, exercise and sets, done'
+  }
+};
+
+function WorkoutWizard({ lang, s, isRtl, onClose, onFinish, saving, error }) {
+  const w = WIZ[lang] || WIZ.en;
+  const groups = MUSCLE_GROUPS[lang] || MUSCLE_GROUPS.en;
+  const [stage, setStage] = useState('group'); // group | exercise | sets | general
+  const [group, setGroup] = useState(null);
+  const [name, setName] = useState('');
+  const [customOpen, setCustomOpen] = useState(false);
+  const [sets, setSets] = useState(3);
+  const [reps, setReps] = useState('10');
+  const [list, setList] = useState([]);
+  const [title, setTitle] = useState(w.defaultName);
+  const [rest, setRest] = useState(60);
+  const [days, setDays] = useState([]);
+
+  const chip = on => `min-h-[48px] px-4 rounded-2xl font-semibold text-base ${on ? 'bg-indigo-600 text-white' : 'bg-white border border-slate-200 text-slate-700'}`;
+  const addCurrent = () => {
+    const n = name.trim();
+    if (!n) return list;
+    const next = [...list, { emoji: group ? group.emoji : '🏋️', title: n, sets, reps: reps.trim() }];
+    setList(next);
+    return next;
+  };
+  const resetPick = () => { setGroup(null); setName(''); setCustomOpen(false); setSets(3); setReps('10'); setStage('group'); };
+  const addAndNext = () => { addCurrent(); resetPick(); };
+  const finish = () => {
+    if (stage === 'sets' && name.trim()) addCurrent();
+    setStage('general');
+  };
+  const toggleDay = d => setDays(cur => (cur.includes(d) ? cur.filter(x => x !== d) : [...cur, d].sort()));
+  const save = () => onFinish({
+    ...EMPTY_DRAFT, title: title.trim() || w.defaultName, emoji: '🏋️', color: 'indigo',
+    steps: list.map(e => ({ emoji: e.emoji, title: e.title, sets: e.sets, reps: e.reps })),
+    restSeconds: rest, days: days.length === 7 ? [] : days
+  });
+  const canFinish = list.length > 0 || (stage === 'sets' && name.trim());
+  const onBack = () => {
+    if (stage === 'general') setStage(list.length ? 'group' : 'group');
+    else if (stage === 'sets') setStage('exercise');
+    else if (stage === 'exercise') { setGroup(null); setStage('group'); }
+    else onClose();
+  };
+
+  return (
+    <Sheet onClose={onBack} isRtl={isRtl} title={w.title} s={s} z="z-[80]">
+      <div className="max-w-lg mx-auto px-4 pt-4 flex flex-col" style={{ minHeight: 'calc(100dvh - 4.5rem)' }}>
+        <div className="flex-1">
+          {list.length > 0 && stage !== 'general' && (
+            <div className="mb-4">
+              <p className="text-sm font-semibold text-slate-500 mb-1">{list.length} {w.exercises}</p>
+              <div className="flex flex-wrap gap-2">
+                {list.map((e, i) => (
+                  <span key={i} className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-700 rounded-full ps-3 pe-1 py-1 text-sm font-semibold">
+                    {e.emoji} {e.title} · {e.sets}×{e.reps ? ` ${e.reps}` : ''}
+                    <button type="button" aria-label={s.del} onClick={() => setList(l => l.filter((_, j) => j !== i))} className="w-7 h-7 rounded-full text-emerald-700/70"><X className="w-4 h-4 mx-auto" /></button>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {stage === 'group' && (
+            <>
+              <h3 className="text-xl font-extrabold text-slate-800">{w.exerciseN} {list.length + 1}: {w.pickGroup}</h3>
+              <div className="mt-4 grid grid-cols-3 gap-2.5">
+                {groups.map(g => (
+                  <button type="button" key={g.id} onClick={() => { setGroup(g); setStage('exercise'); }}
+                    className="min-h-[88px] rounded-2xl bg-white border border-slate-200 flex flex-col items-center justify-center gap-1 font-semibold text-slate-800 active:scale-95 transition-transform">
+                    <span className="text-3xl">{g.emoji}</span><span className="text-sm">{g.label}</span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+
+          {stage === 'exercise' && group && (
+            <>
+              <h3 className="text-xl font-extrabold text-slate-800">{group.emoji} {group.label}: {w.pickExercise}</h3>
+              <div className="mt-4 space-y-2">
+                {group.items.map(it => (
+                  <button type="button" key={it} onClick={() => { setName(it); setStage('sets'); }}
+                    className="w-full min-h-[56px] rounded-2xl bg-white border border-slate-200 px-4 text-start text-lg font-semibold text-slate-800 active:scale-[0.99]">{it}</button>
+                ))}
+                {customOpen ? (
+                  <div className="flex gap-2">
+                    <input autoFocus value={name} onChange={e => setName(e.target.value)} maxLength={80} placeholder={w.otherPh}
+                      className="flex-1 min-w-0 min-h-[56px] rounded-2xl border border-slate-300 px-4 text-lg bg-white" />
+                    <button type="button" disabled={!name.trim()} onClick={() => setStage('sets')}
+                      className="min-h-[56px] px-5 rounded-2xl bg-indigo-600 text-white font-bold disabled:opacity-40">OK</button>
+                  </div>
+                ) : (
+                  <button type="button" onClick={() => { setName(''); setCustomOpen(true); }}
+                    className="w-full min-h-[56px] rounded-2xl border-2 border-dashed border-indigo-300 text-indigo-600 font-semibold">{w.other}</button>
+                )}
+              </div>
+            </>
+          )}
+
+          {stage === 'sets' && (
+            <>
+              <h3 className="text-xl font-extrabold text-slate-800">{group ? group.emoji : '🏋️'} {name}</h3>
+              <p className="mt-4 font-semibold text-slate-600">{w.pickSets}</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {[1, 2, 3, 4, 5, 6].map(n => (
+                  <button type="button" key={n} onClick={() => setSets(n)} aria-pressed={sets === n} className={`${chip(sets === n)} w-14 px-0 text-xl`}>{n}</button>
+                ))}
+              </div>
+              <p className="mt-5 font-semibold text-slate-600">{w.pickReps}</p>
+              <div className="mt-2 flex flex-wrap gap-2 items-center">
+                {['6', '8', '10', '12', '15'].map(n => (
+                  <button type="button" key={n} onClick={() => setReps(n)} aria-pressed={reps === n} className={`${chip(reps === n)} w-14 px-0`}>{n}</button>
+                ))}
+                <input value={reps} onChange={e => setReps(e.target.value.slice(0, 20))} aria-label={w.reps}
+                  className="w-28 min-h-[48px] rounded-2xl border border-slate-300 px-3 text-base bg-white" />
+              </div>
+              <button type="button" onClick={addAndNext}
+                className="mt-7 w-full min-h-[56px] rounded-2xl bg-emerald-500 text-white text-lg font-bold active:scale-95 transition-transform">
+                {w.addNext} {isRtl ? '←' : '→'}
+              </button>
+            </>
+          )}
+
+          {stage === 'general' && (
+            <>
+              <h3 className="text-xl font-extrabold text-slate-800">{w.general}</h3>
+              <div className="mt-4 space-y-5">
+                <div>
+                  <span className="text-sm font-semibold text-slate-600">{w.nameLabel}</span>
+                  <input value={title} onChange={e => setTitle(e.target.value)} maxLength={80}
+                    className="mt-1 w-full min-h-[48px] rounded-2xl border border-slate-300 px-4 text-base bg-white" />
+                </div>
+                <div>
+                  <span className="text-sm font-semibold text-slate-600">⏱️ {w.restBetween}</span>
+                  <div className="mt-1 flex flex-wrap gap-2">
+                    {REST_PRESETS.map(n => (
+                      <button type="button" key={n} onClick={() => setRest(n)} aria-pressed={rest === n} className={chip(rest === n)}>{n} {s.sec}</button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <span className="text-sm font-semibold text-slate-600">{w.daysLabel}</span>
+                  <div className="mt-1 flex gap-1.5">
+                    {[0, 1, 2, 3, 4, 5, 6].map(d => (
+                      <button type="button" key={d} onClick={() => toggleDay(d)} aria-pressed={days.includes(d)}
+                        className={`flex-1 min-h-[44px] rounded-xl font-bold ${days.includes(d) ? 'bg-indigo-600 text-white' : 'bg-white border border-slate-200 text-slate-600'}`}>{s.dayLetters[d]}</button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <span className="text-sm font-semibold text-slate-600">{list.length} {w.exercises}</span>
+                  <ul className="mt-1 space-y-1">
+                    {list.map((e, i) => <li key={i} className="bg-white border border-slate-200 rounded-xl px-3 py-2 text-slate-800">{e.emoji} {e.title} · {e.sets} {w.sets}{e.reps ? ` · ${e.reps}` : ''}</li>)}
+                  </ul>
+                  <button type="button" onClick={resetPick} className="mt-2 min-h-[44px] px-3 text-indigo-600 font-semibold">+ {w.addMore}</button>
+                </div>
+                {error && <p className="text-red-600 text-sm" role="alert">{error}</p>}
+              </div>
+            </>
+          )}
+        </div>
+
+        <div className="sticky bottom-0 -mx-4 px-4 pt-3 pb-3 bg-slate-50/95 backdrop-blur border-t border-slate-200 mt-6">
+          {stage === 'general' ? (
+            <button type="button" onClick={save} disabled={saving || list.length === 0}
+              className="w-full min-h-[56px] rounded-2xl bg-indigo-600 text-white text-lg font-bold disabled:opacity-40 flex items-center justify-center gap-2">
+              {saving ? <Loader2 className="w-5 h-5 animate-spin" /> : <Check className="w-5 h-5" strokeWidth={3} />}{w.save}
+            </button>
+          ) : (
+            <button type="button" onClick={finish} disabled={!canFinish}
+              className="w-full min-h-[56px] rounded-2xl bg-indigo-600 text-white text-lg font-bold disabled:opacity-40 flex items-center justify-center gap-2">
+              <Check className="w-5 h-5" strokeWidth={3} />{w.finish}
+            </button>
+          )}
+        </div>
+      </div>
+    </Sheet>
+  );
+}
+
 // ── Create / edit ──
 
 function RoutineEditor({ initial, s, isRtl, onClose, onSave, saving, error, lang }) {
@@ -1010,7 +1231,20 @@ function RoutineCard({ routine, s, onOpen, onToggle, inline }) {
   );
 }
 
-function TodayTab({ routines, s, lang, onOpen, onCreate, onTemplate, onToggle }) {
+function WorkoutBuildButton({ lang, onClick }) {
+  const w = WIZ[lang] || WIZ.en;
+  return (
+    <button type="button" onClick={onClick} className="w-full flex items-center gap-3 rounded-2xl bg-indigo-50 border border-indigo-200 p-3.5 text-start active:scale-[0.99] transition">
+      <span className="text-3xl">🏋️</span>
+      <span className="flex-1 min-w-0">
+        <span className="block font-bold text-indigo-800">{w.btn}</span>
+        <span className="block text-sm text-indigo-700/80">{w.btnSub}</span>
+      </span>
+    </button>
+  );
+}
+
+function TodayTab({ routines, s, lang, onOpen, onCreate, onBuildWorkout, onTemplate, onToggle }) {
   const todays = routines.filter(r => r.progress?.scheduledToday);
   const others = routines.filter(r => !r.progress?.scheduledToday);
   const totals = todays.reduce((acc, r) => {
@@ -1028,6 +1262,7 @@ function TodayTab({ routines, s, lang, onOpen, onCreate, onTemplate, onToggle })
         <h3 className="text-lg font-bold text-slate-800">{s.emptyTitle}</h3>
         <p className="text-slate-500 mt-1">{s.emptySub}</p>
         <div className="mt-6 space-y-2 text-start">
+          <WorkoutBuildButton lang={lang} onClick={onBuildWorkout} />
           {templates.map(tpl => (
             <button key={tpl.title} onClick={() => onTemplate(tpl)} className="w-full flex items-center gap-3 bg-white rounded-2xl border border-slate-200 p-3 shadow-sm">
               <span className="text-2xl">{tpl.emoji}</span>
@@ -1066,6 +1301,7 @@ function TodayTab({ routines, s, lang, onOpen, onCreate, onTemplate, onToggle })
           {others.map(r => <RoutineCard key={r._id} routine={r} s={s} onOpen={onOpen} />)}
         </>
       )}
+      <WorkoutBuildButton lang={lang} onClick={onBuildWorkout} />
       <button onClick={onCreate} className="w-full min-h-[48px] rounded-2xl border-2 border-dashed border-indigo-300 text-indigo-600 font-semibold flex items-center justify-center gap-2">
         <Plus className="w-5 h-5" />{s.newRoutine}
       </button>
@@ -1275,6 +1511,7 @@ export default function Routines({ lang = 'he', user, onClose, initialTab = 'tod
   const [loadError, setLoadError] = useState('');
   const [openId, setOpenId] = useState(initialOpenId);
   const [editor, setEditor] = useState(null); // { initial }
+  const [wizard, setWizard] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editorError, setEditorError] = useState('');
   const [leaderboardFor, setLeaderboardFor] = useState(null);
@@ -1358,7 +1595,10 @@ export default function Routines({ lang = 'he', user, onClose, initialTab = 'tod
   const saveRoutine = async draft => {
     setSaving(true);
     setEditorError('');
-    const steps = draft.steps.filter(st => st.title.trim()).map(st => ({ _id: st._id, title: st.title.trim(), emoji: (st.emoji || '').trim() }));
+    const steps = draft.steps.filter(st => st.title.trim()).map(st => ({
+      _id: st._id, title: st.title.trim(), emoji: (st.emoji || '').trim(),
+      sets: st.sets || 1, reps: (st.reps || '').trim(), restSeconds: st.restSeconds || 0
+    }));
     // Steps are optional: a routine without steps is ticked as one task named after it.
     const body = {
       ...draft,
@@ -1372,6 +1612,7 @@ export default function Routines({ lang = 'he', user, onClose, initialTab = 'tod
         setOpenId(res.data.routine._id);
       }
       setEditor(null);
+      setWizard(false);
       await load();
       notifyChanged();
     } catch (err) {
@@ -1494,6 +1735,7 @@ export default function Routines({ lang = 'he', user, onClose, initialTab = 'tod
                     onOpen={r => setOpenId(r._id)}
                     onToggle={toggleStep}
                     onCreate={() => { setEditorError(''); setEditor({ initial: null }); }}
+                    onBuildWorkout={() => { setEditorError(''); setWizard(true); }}
                     onTemplate={tpl => { setEditorError(''); setEditor({ initial: templateToDraft(tpl) }); }}
                   />
                 </>
@@ -1519,6 +1761,9 @@ export default function Routines({ lang = 'he', user, onClose, initialTab = 'tod
             onShare={shareRoutine}
             onShowLeaderboard={r => setLeaderboardFor(r)}
           />
+        )}
+        {wizard && (
+          <WorkoutWizard key="wizard" lang={lang} s={s} isRtl={isRtl} onClose={() => setWizard(false)} onFinish={saveRoutine} saving={saving} error={editorError} />
         )}
         {editor && (
           <RoutineEditor
