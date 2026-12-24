@@ -72,3 +72,18 @@ test('a failed save does not throw and leaves nothing to show', async () => {
   await new Promise(r => setImmediate(r));
   assert.equal(saver.back('u1').saved, null);
 });
+
+test('what was saved can be taken back: the proposal and the reminder ids come back with it', async () => {
+  const timers = [];
+  const saver = createBackgroundSaver({
+    commit: async (u, events) => ({ events: [{ ...events[0], day: 'Monday' }], reminders: [{ id: 'r1' }, { id: 'r2' }] }),
+    notify: async () => {}, graceMs: 1,
+    setTimer: (fn) => { timers.push(fn); return timers.length; }, clearTimer() {}, logger: { error() {} }
+  });
+  saver.leave('u1', { key: 'k', events: [ev], ctx: {} });
+  await timers[0]();
+  const { saved } = saver.back('u1');
+  assert.deepEqual(saved.reminderIds, ['r1', 'r2']);
+  assert.equal(saved.input[0].title, 'רופא');
+  assert.equal(saved.events[0].day, 'Monday');
+});

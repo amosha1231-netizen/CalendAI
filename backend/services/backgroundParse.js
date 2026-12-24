@@ -84,7 +84,12 @@ function createBackgroundSaver({
     try {
       const result = await commit(userId, events, ctx);
       const e = entry(userId);
-      e.saved = { at: now(), message: savedMessage(events, lang), events: result && result.events ? result.events : events, replyMessage: result && result.replyMessage };
+      e.saved = {
+        at: now(), message: savedMessage(events, lang), input: events,
+        events: result && result.events ? result.events : events,
+        reminderIds: result && Array.isArray(result.reminders) ? result.reminders.map(r => r && r.id).filter(Boolean) : [],
+        replyMessage: result && result.replyMessage
+      };
       await notify(userId, { title: 'CalendAI', body: e.saved.message, tag: 'ai-auto-saved' });
     } catch (err) {
       logger.error('[BackgroundParse] auto-save failed:', err && err.message);

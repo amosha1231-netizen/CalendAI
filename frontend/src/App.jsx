@@ -28,6 +28,7 @@ import ManualEventForm from "./components/ManualEventForm";
 import SendInvite from "./components/SendInvite";
 import HistoryModal from "./components/HistoryModal";
 import ParsePreviewCard, { toPreviewItem } from "./components/ParsePreviewCard";
+import SavedParseCard from "./components/SavedParseCard";
 import BusinessHoursChatCard from "./components/BusinessHoursChatCard";
 import CancelPreviewCard from "./components/CancelPreviewCard";
 import PublicGoals from "./components/PublicGoals";
@@ -277,6 +278,8 @@ function AppRoutes() {
   // A business owner's "פתח לי את מחר 16-19": the confirm card (BusinessHoursChatCard).
   const [hoursCard, setHoursCard] = useState(null);
   const [previewSaving, setPreviewSaving] = useState(false);
+  // "קבעתי: ..." with a fix button: what the AI just saved without asking.
+  const [savedCard, setSavedCard] = useState(null);
   // "בטל את התזכורת על המקרר": what matched, waiting for the user to confirm.
   const [cancelPreview, setCancelPreview] = useState(null);
   // Set by "Not this: add it as new" so the next send skips the cancel check.
@@ -1451,7 +1454,11 @@ function AppRoutes() {
               setConflicts([]);
               setRemindersRefresh(n => n + 1);
               await fetchSchedule();
-              setSuccess(saved.message || saved.replyMessage || '');
+              setSuccess('');
+              setSavedCard({
+                items: (saved.input || []).map(toPreviewItem), text: '', edited: true,
+                savedEvents: saved.savedEvents || [], reminderIds: saved.reminderIds || []
+              });
             }
             return { saved };
           });
@@ -1492,6 +1499,7 @@ function AppRoutes() {
     setError("");
     setSuccess("");
     setParsePreview(null);
+    setSavedCard(null);
     setHoursCard(null);
     setCancelPreview(null);
     const noCancel = noCancelRef.current;
@@ -1592,6 +1600,9 @@ function AppRoutes() {
         return;
       }
       setConflicts([]);
+      // Plain additions are saved right away and shown as "I scheduled ..." with a fix
+      // button. Anything that overlaps an existing activity still waits for approval.
+      if (items.every(item => !item.conflicts.length) && await autoSaveItems(items, submittedText)) return;
       setParsePreview({ items, text: submittedText, replyMessage: data.replyMessage, edited: false });
     } catch (err) {
       restoreInput();
@@ -1611,6 +1622,61 @@ function AppRoutes() {
     } finally {
       inflightParseRef.current = null;
       setLoading(false);
+    }
+  };
+
+  // Saves a clean proposal without asking. Returns false when it could not (the card is shown instead).
+  const autoSaveItems = async (items, text) => {
+    try {
+      const events = items.map(({ key, conflicts: _conflicts, ...ev }) => ev);
+      const res = await fetch(`${API_BASE}/api/parse-schedule/confirm`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+        body: JSON.stringify({ events, text, edited: false, location: selectedLocation }),
+        credentials: "include"
+      });
+      if (!res.ok) return false;
+      const data = await res.json();
+      clearInputDraft();
+      saveScheduleState();
+      if (data.suggestedExpenses?.length > 0) setExpenseSuggestions(data.suggestedExpenses);
+      if (data.reminders?.length > 0) setRemindersRefresh(n => n + 1);
+      await fetchSchedule();
+      setSavedCard({
+        items, text, edited: false,
+        savedEvents: data.events || [], reminderIds: (data.reminders || []).map(r => r && r.id).filter(Boolean)
+      });
+      return true;
+    } catch (e) {
+      return false;
+    }
+  };
+
+  // "Fix": take back what was just saved and open it as an editable proposal.
+  const handleFixSaved = async () => {
+    if (!savedCard || previewSaving) return;
+    setPreviewSaving(true);
+    setError("");
+    try {
+      const res = await fetch(`${API_BASE}/api/parse-schedule/revert`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+        body: JSON.stringify({ events: savedCard.savedEvents, reminderIds: savedCard.reminderIds }),
+        credentials: "include"
+      });
+      if (!res.ok) {
+        const errorData = await res.json().catch(() => ({}));
+        throw new Error(errorData.error || `${t.failedRequest} ${res.status}`);
+      }
+      saveScheduleState();
+      setRemindersRefresh(n => n + 1);
+      await fetchSchedule();
+      setParsePreview({ items: savedCard.items, text: savedCard.text, edited: savedCard.edited === true });
+      setSavedCard(null);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setPreviewSaving(false);
     }
   };
 
@@ -2859,6 +2925,18 @@ function AppRoutes() {
                 onChange={setParsePreview}
                 onConfirm={handleConfirmPreview}
                 onCancel={handleCancelPreview}
+                saving={previewSaving}
+                t={t}
+                dayTranslations={dayTranslations}
+                isRTL={isRTL}
+              />
+            )}
+
+            {savedCard && !parsePreview && (
+              <SavedParseCard
+                card={savedCard}
+                onFix={handleFixSaved}
+                onClose={() => setSavedCard(null)}
                 saving={previewSaving}
                 t={t}
                 dayTranslations={dayTranslations}

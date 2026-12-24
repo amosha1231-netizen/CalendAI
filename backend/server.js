@@ -2997,6 +2997,43 @@ app.post('/api/schedule/cancel-items', async (req, res) => {
   }
 });
 
+/**
+ * POST /api/parse-schedule/revert { events, reminderIds }
+ * The "fix" button on the "I scheduled ..." card: removes what a just-made save
+ * added (the events it returned and its reminders), so the user can edit the
+ * proposal and save it again. Google / Outlook copies go with them.
+ */
+app.post('/api/parse-schedule/revert', async (req, res) => {
+  const userId = getAuthenticatedUserId(req);
+  if (!userId || !mongoose.Types.ObjectId.isValid(userId)) return res.status(401).json({ error: 'Login required.' });
+  const events = Array.isArray(req.body?.events) ? req.body.events.slice(0, 50) : [];
+  const reminderIds = (Array.isArray(req.body?.reminderIds) ? req.body.reminderIds : [])
+    .filter(id => mongoose.Types.ObjectId.isValid(id)).slice(0, 50);
+  if (!events.length && !reminderIds.length) return res.status(400).json({ error: 'Nothing to revert.' });
+  try {
+    const schedule = getUserSchedule(userId);
+    const items = events
+      .filter(ev => ev && typeof ev.title === 'string')
+      .map(ev => ({ type: 'event', day: ev.day, title: ev.title, startTime: ev.startTime || '' }));
+    const { changed } = chatCancel.applyToSchedule(schedule, items, 'delete');
+    if (changed) {
+      syncTodayWithCurrentDay(schedule);
+      saveSchedulesNow();
+      await saveScheduleToMongo(userId, schedule);
+    }
+    let removedReminders = 0;
+    if (reminderIds.length) {
+      const result = await ReminderModel.deleteMany({ _id: { $in: reminderIds }, userId });
+      removedReminders = result.deletedCount || 0;
+    }
+    parsePreviewCache.clearUser(userId);
+    res.json({ ok: true, removed: changed + removedReminders });
+  } catch (error) {
+    console.error('[Revert] failed:', error);
+    res.status(500).json({ error: error.message || 'Failed to revert.' });
+  }
+});
+
 app.post('/api/parse-schedule/confirm', aiLimiter, async (req, res) => {
   const userId = getAuthenticatedUserId(req);
   if (!userId || !mongoose.Types.ObjectId.isValid(userId)) {
@@ -3069,7 +3106,13 @@ app.post('/api/parse-schedule/background/back', (req, res) => {
   const userId = getAuthenticatedUserId(req);
   if (!userId || !mongoose.Types.ObjectId.isValid(userId)) return res.status(401).json({ error: 'Login required.' });
   const { saved } = backgroundParse.back(userId);
-  res.json({ saved: saved ? { message: saved.message, replyMessage: saved.replyMessage, count: (saved.events || []).length } : null });
+  res.json({
+    saved: saved ? {
+      message: saved.message, replyMessage: saved.replyMessage, count: (saved.events || []).length,
+      // What the "fix" button needs: the proposal as it was, and what to remove again.
+      input: saved.input, savedEvents: saved.events, reminderIds: saved.reminderIds
+    } : null
+  });
 });
 
 app.post('/api/parse-schedule', aiLimiter, async (req, res) => {
