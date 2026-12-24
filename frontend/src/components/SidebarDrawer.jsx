@@ -481,7 +481,7 @@ export default function SidebarDrawer({ isOpen, onClose, schedule, lang, onLangC
                   {user.displayName && user.email && (
                     <div className="text-xs text-slate-500 truncate" dir="ltr">{user.email}</div>
                   )}
-                  {isPro && (
+                  {isPro && !isNativeApp() && (
                     <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 bg-amber-100 rounded-full px-2 py-0.5">
                       <Crown className="w-3 h-3" /> Pro
                     </span>

@@ -954,10 +954,11 @@ function AppRoutes() {
 
   // ── Friend invite (?invite=CODE): once signed in, redeem the free Pro month ──
   const [friendGift, setFriendGift] = useState(null);
-  const promoActive = usePromoActive();
+  // The store apps never show or redeem Pro gifts or promotions (App Store 3.1.1).
+  const promoActive = usePromoActive() && !isNativeApp();
   const friendUserId = user?._id || user?.id || '';
   useEffect(() => {
-    if (!isAuthenticated || !friendUserId) return undefined;
+    if (!isAuthenticated || !friendUserId || isNativeApp()) return undefined;
     let cancelled = false;
     try { captureInviteFromUrl(); } catch (e) {}
     const showGift = (result) => {

@@ -2,6 +2,7 @@ import React, { useState, Suspense, lazy } from "react";
 import { Sparkles, CalendarDays, Bell, Check, Loader2 } from "lucide-react";
 import { savePendingMeeting, toImportBody, importMeeting } from "../utils/pendingMeeting";
 import { usePromoActive } from "../utils/friendInvite";
+import { isNativeApp } from "../utils/nativeApp";
 
 const FirstRunGuide = lazy(() => import("./FirstRunGuide"));
 
@@ -18,7 +19,7 @@ export default function AfterBookingCta({ lang, isLoggedIn, onClose, onSignIn, m
   const he = lang === 'he';
   const [tour, setTour] = useState(false);
   const [state, setState] = useState('idle'); // idle | adding | added | failed
-  const promo = usePromoActive();
+  const promo = usePromoActive() && !isNativeApp();
   const primary = "w-full inline-flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-3 rounded-xl text-sm font-semibold transition shadow-md disabled:opacity-60";
   const canAdd = !!toImportBody(meeting);
 

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Bell, BellOff, BellRing, Plus, Trash2, ChevronLeft, ChevronRight, Loader2, X, Check, Send } from 'lucide-react';
 import api from '../api/axios';
+import { isNativeApp } from '../utils/nativeApp';
 import { getUserTimeZone } from '../utils/userLocation';
 import {
   isPushSupported, needsHomeScreenInstall, getNotificationPermission, getCurrentSubscription,
@@ -547,7 +548,7 @@ function EveningDigestPanel({ s, lang, push, kind = 'evening' }) {
     const prev = digest;
     const next = { ...digest, ...patch };
     if (kind === 'morning' && next.enabled && digest.pro === false) {
-      setNote(s.briefPro);
+      setNote(briefProNote(s, lang));
       return;
     }
     setDigest(next);
@@ -560,7 +561,7 @@ function EveningDigestPanel({ s, lang, push, kind = 'evening' }) {
     } catch (e) {
       if (e && e.response && e.response.status === 402) {
         setDigest({ ...prev, enabled: false, pro: false });
-        setNote(s.briefPro);
+        setNote(briefProNote(s, lang));
       } else {
         setNote(errorMessage(e, s));
       }
@@ -600,6 +601,12 @@ function EveningDigestPanel({ s, lang, push, kind = 'evening' }) {
       {note && <p className="text-sm text-rose-600 mt-1" role="alert">{note}</p>}
     </div>
   );
+}
+
+// The store apps never mention Pro or upgrading (App Store 3.1.1): a neutral line instead.
+function briefProNote(s, lang) {
+  if (isNativeApp()) return lang === 'he' ? 'סיכום הבוקר אינו זמין בחשבון הזה כרגע.' : 'The morning brief is not available for this account right now.';
+  return s.briefPro;
 }
 
 export default function Reminders({ lang = 'he', user, onClose, onChanged, onRequireLogin }) {
