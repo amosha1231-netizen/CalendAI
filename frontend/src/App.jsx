@@ -37,7 +37,7 @@ import PublicGoals from "./components/PublicGoals";
 import ChallengeCommunity from "./components/ChallengeCommunity";
 import DailyJournal from "./components/DailyJournal";
 import SmartAlarm from "./components/SmartAlarm";
-import Routines, { consumeSharedRoutineParam, clearSharedRoutineParam } from "./components/Routines";
+import Routines, { consumeSharedRoutineParam, clearSharedRoutineParam, ResumeWorkoutBanner } from "./components/Routines";
 import WeekStrip from "./components/WeekStrip";
 import { formatTimeString } from "./utils/timeFormat";
 import { TasksTodayCard, TasksSheet, notifyTasksChanged } from "./components/TasksToday";
@@ -646,6 +646,7 @@ function AppRoutes() {
   // Routines & shared challenges (components/Routines.jsx)
   const [routinesView, setRoutinesView] = useState(null); // null | 'today' | 'progress' | 'discover'
   const [routinesRefresh, setRoutinesRefresh] = useState(0);
+  const [routinesOpenId, setRoutinesOpenId] = useState(null); // open this routine right away (back to workout)
   // Reminders (components/Reminders.jsx); ?reminders=1 comes from a tapped notification
   const [showReminders, setShowReminders] = useState(() => consumeRemindersParam());
   const [remindersRefresh, setRemindersRefresh] = useState(0);
@@ -3012,6 +3013,7 @@ function AppRoutes() {
             }}
           />
           {/* Today's tasks as circles (in place of the routines card): tap one to swipe it done / not done / later */}
+          <ResumeWorkoutBanner lang={lang} user={user} refreshKey={routinesRefresh} onOpen={id => { setRoutinesOpenId(id); setRoutinesView('today'); }} />
           <TasksTodayCard lang={lang} user={user} todayEvents={eventsOnDate(schedule.Today || [], new Date())} onManage={() => setShowTasks(true)} onOpenChallenge={openChallengePage} />
           {/* Homework from the lecturers' courses I joined (shows only once there is a course) */}
           <HomeworkCard lang={lang} homework={homework} onOpenCourses={openCourses} onOpenItem={setHomeworkDetail} />
@@ -3906,9 +3908,10 @@ function AppRoutes() {
           lang={lang}
           user={user}
           initialTab={routinesView || 'today'}
+          initialOpenId={routinesOpenId}
           sharedCode={user ? sharedRoutineCode : null}
           onSharedHandled={() => { clearSharedRoutineParam(); setSharedRoutineCode(null); }}
-          onClose={() => { setRoutinesView(null); setRoutinesRefresh(n => n + 1); }}
+          onClose={() => { setRoutinesView(null); setRoutinesOpenId(null); setRoutinesRefresh(n => n + 1); }}
           onChanged={() => setRoutinesRefresh(n => n + 1)}
           onRequireLogin={() => { setRoutinesView(null); handleLogin(lang); }}
         />

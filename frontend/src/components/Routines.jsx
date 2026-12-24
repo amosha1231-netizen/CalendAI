@@ -37,7 +37,9 @@ const STRINGS = {
     off: 'כבוי', sec: 'שנ׳', tapToRest: 'הקש להתחלת מנוחה', tapToRestart: 'הקש כדי להתחיל מחדש',
     resting: 'מנוחה', restOver: 'המנוחה נגמרה, קדימה!', stop: 'עצור',
     nowLabel: 'עכשיו', setOf: 'סט', ofSets: 'מתוך', finishSet: 'סיימתי סט', finishLastSet: 'סיימתי תרגיל', undoSet: 'בטל סט',
-    addSet: 'סט', pause: 'השהה', resume: 'המשך', skip: 'דלג', setsWord: 'סטים', setsShort: 'סטים:', repsPh: 'חזרות / משקל (לא חובה)', stepRestPh: 'מנוחה (שנ׳)', restEndedTitle: 'המנוחה נגמרה', restEndedBody: 'קדימה, הסט הבא', nextUp: 'הבא'
+    addSet: 'סט', pause: 'השהה', resume: 'המשך', skip: 'דלג', setsWord: 'סטים', setsShort: 'סטים:', repsPh: 'חזרות / משקל (לא חובה)', stepRestPh: 'מנוחה (שנ׳)', restEndedTitle: 'המנוחה נגמרה', restEndedBody: 'קדימה, הסט הבא', nextUp: 'הבא',
+    paused: 'מושהה', tapStart: 'הקש להתחלה', goCue: 'קדימה', startsRest: 'ומתחיל מנוחה', restKeeps: 'המנוחה ממשיכה', voiceOn: 'קול: דולק', voiceOff: 'קול: כבוי',
+    resumeWorkout: 'חזור לאימון', workoutBuild: 'בנה אימון', myWorkout: 'האימון שלי', addExercise: 'הוסף תרגיל', quickAdd: 'הוסף מהר', restLabel: 'מנוחה', moveUp: 'הזז למעלה', moveDown: 'הזז למטה', dup: 'שכפל', repsLabel: 'חזרות', weightLabel: 'משקל'
   },
   en: {
     title: 'Routines & Challenges', tabToday: 'Today', tabProgress: 'My progress', tabDiscover: 'Discover',
@@ -69,7 +71,9 @@ const STRINGS = {
     off: 'Off', sec: 's', tapToRest: 'Tap to start resting', tapToRestart: 'Tap to restart',
     resting: 'Resting', restOver: 'Rest is over, go!', stop: 'Stop',
     nowLabel: 'Now', setOf: 'Set', ofSets: 'of', finishSet: 'Set done', finishLastSet: 'Exercise done', undoSet: 'Undo set',
-    addSet: 'set', pause: 'Pause', resume: 'Resume', skip: 'Skip', setsWord: 'sets', setsShort: 'Sets:', repsPh: 'Reps / weight (optional)', stepRestPh: 'Rest (s)', restEndedTitle: 'Rest is over', restEndedBody: 'Go, next set', nextUp: 'Next'
+    addSet: 'set', pause: 'Pause', resume: 'Resume', skip: 'Skip', setsWord: 'sets', setsShort: 'Sets:', repsPh: 'Reps / weight (optional)', stepRestPh: 'Rest (s)', restEndedTitle: 'Rest is over', restEndedBody: 'Go, next set', nextUp: 'Next',
+    paused: 'Paused', tapStart: 'Tap to start', goCue: 'Go', startsRest: 'and starts the rest', restKeeps: 'rest keeps running', voiceOn: 'Voice: on', voiceOff: 'Voice: off',
+    resumeWorkout: 'Back to workout', workoutBuild: 'Build a workout', myWorkout: 'My workout', addExercise: 'Add exercise', quickAdd: 'Quick add', restLabel: 'Rest', moveUp: 'Move up', moveDown: 'Move down', dup: 'Duplicate', repsLabel: 'Reps', weightLabel: 'Weight'
   }
 };
 
@@ -95,12 +99,14 @@ const TEMPLATES = {
   he: [
     { emoji: '☀️', color: 'amber', title: 'רוטינת בוקר', timeOfDay: 'morning', steps: [['🦷', 'צחצוח שיניים'], ['💧', 'כוס מים'], ['💪', 'אימון'], ['🚿', 'מקלחת'], ['🥣', 'ארוחת בוקר']] },
     { emoji: '🌙', color: 'violet', title: 'רוטינת ערב', timeOfDay: 'evening', steps: [['📵', 'בלי מסכים שעה לפני השינה'], ['📖', 'קריאה'], ['🦷', 'צחצוח שיניים'], ['✍️', '3 דברים טובים מהיום']] },
+    { emoji: '🏋️', color: 'indigo', title: 'האימון שלי', timeOfDay: 'any', restSeconds: 60, steps: [['🏋️', '', 3]] },
     { emoji: '💪', color: 'emerald', title: 'כושר', timeOfDay: 'any', days: [0, 2, 4], restSeconds: 45, steps: [['🔥', 'חימום'], ['🏋️', 'אימון כוח', 3], ['🧘', 'מתיחות']] },
     { emoji: '💧', color: 'sky', title: 'אתגר 21 יום: 8 כוסות מים', kind: 'challenge', challengeDays: 21, steps: [['💧', 'בוקר: 2 כוסות'], ['💧', 'צהריים: 3 כוסות'], ['💧', 'ערב: 3 כוסות']] }
   ],
   en: [
     { emoji: '☀️', color: 'amber', title: 'Morning routine', timeOfDay: 'morning', steps: [['🦷', 'Brush teeth'], ['💧', 'Glass of water'], ['💪', 'Workout'], ['🚿', 'Shower'], ['🥣', 'Breakfast']] },
     { emoji: '🌙', color: 'violet', title: 'Evening routine', timeOfDay: 'evening', steps: [['📵', 'No screens an hour before bed'], ['📖', 'Read'], ['🦷', 'Brush teeth'], ['✍️', '3 good things today']] },
+    { emoji: '🏋️', color: 'indigo', title: 'My workout', timeOfDay: 'any', restSeconds: 60, steps: [['🏋️', '', 3]] },
     { emoji: '💪', color: 'emerald', title: 'Fitness', timeOfDay: 'any', days: [0, 2, 4], restSeconds: 45, steps: [['🔥', 'Warm up'], ['🏋️', 'Strength', 3], ['🧘', 'Stretch']] },
     { emoji: '💧', color: 'sky', title: '21-day challenge: 8 glasses of water', kind: 'challenge', challengeDays: 21, steps: [['💧', 'Morning: 2 glasses'], ['💧', 'Noon: 3 glasses'], ['💧', 'Evening: 3 glasses']] }
   ]
@@ -121,6 +127,25 @@ const EMPTY_DRAFT = {
 };
 
 const REST_PRESETS = [30, 45, 60, 90, 120];
+
+// Unfinished workout of today, so Home and the list can offer to jump back.
+const WORKOUT_KEY = 'calendai-active-workout';
+function readWorkoutMarker() {
+  try {
+    const m = JSON.parse(safeStorage.getItem(WORKOUT_KEY) || 'null');
+    if (!m || m.date !== new Date().toLocaleDateString('en-CA')) return null;
+    return m;
+  } catch (e) { return null; }
+}
+function workoutMarkerEnd(routineId) {
+  const m = readWorkoutMarker();
+  return m && m.routineId === routineId && m.endAt > Date.now() ? m.endAt : null;
+}
+
+const EXERCISE_IDEAS = {
+  he: ['סקוואט', 'מתח', 'שכיבות סמיכה', 'לחיצת חזה', 'משיכה', 'לחיצת כתפיים', 'דדליפט', 'בטן', 'פלאנק', 'ריצה'],
+  en: ['Squat', 'Pull-up', 'Push-up', 'Bench press', 'Row', 'Shoulder press', 'Deadlift', 'Crunches', 'Plank', 'Run']
+};
 
 function errorMessage(err, s) {
   return (err && err.response && err.response.data && err.response.data.error) || s.error;
@@ -276,13 +301,52 @@ function beep(ctx) {
 }
 
 /** Countdown that (re)starts when startSignal.n changes, or on a tap. */
-function RestTimer({ seconds, color, s, startSignal, big }) {
-  const [endAt, setEndAt] = useState(null);       // running: when it ends
+function speak(text, lang) {
+  try {
+    if (typeof window === 'undefined' || !window.speechSynthesis || typeof window.SpeechSynthesisUtterance === 'undefined') return;
+    const u = new window.SpeechSynthesisUtterance(text);
+    u.lang = lang; u.rate = 1.05;
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(u);
+  } catch (e) {}
+}
+
+function tick(ctx) {
+  try {
+    if (!ctx) return;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.frequency.value = 660;
+    gain.gain.setValueAtTime(0.15, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.12);
+    osc.connect(gain); gain.connect(ctx.destination);
+    osc.start(); osc.stop(ctx.currentTime + 0.14);
+  } catch (e) {}
+}
+
+function RestTimer({ seconds, color, s, startSignal, big, voiceLang = 'he-IL', initialEndAt = null, onEndChange }) {
+  const [endAt, setEndAt] = useState(() => (initialEndAt && initialEndAt > Date.now() ? initialEndAt : null));
+  const endAtRef = useRef(null);
+  const pausedRef = useRef(null);
+  const lastCue = useRef('');
+  const [voice, setVoice] = useState(() => {
+    try { return safeStorage.getItem('calendai-rest-voice') !== 'off'; } catch (e) { return true; }
+  });
+  const voiceRef = useRef(voice);
+  voiceRef.current = voice;
+  const toggleVoice = () => {
+    const next = !voice;
+    setVoice(next);
+    try { safeStorage.setItem('calendai-rest-voice', next ? 'on' : 'off'); } catch (e) {}
+    if (!next) { try { window.speechSynthesis.cancel(); } catch (e) {} }
+  };       // running: when it ends
   const [pausedLeft, setPausedLeft] = useState(null); // paused: ms left
+  pausedRef.current = pausedLeft;
   const [totalMs, setTotalMs] = useState(seconds * 1000);
   const [now, setNow] = useState(() => Date.now());
   const [over, setOver] = useState(false);
   const audioRef = useRef(null);
+  endAtRef.current = endAt;
 
   const notify = useCallback((at) => {
     scheduleRestEnd(at, { title: `⏱️ ${s.restEndedTitle}`, body: s.restEndedBody, channelName: s.restTimer });
@@ -336,23 +400,35 @@ function RestTimer({ seconds, color, s, startSignal, big }) {
 
   const firstSignal = useRef(startSignal && startSignal.n);
   useEffect(() => {
-    if (startSignal && startSignal.n !== firstSignal.current) start(startSignal.seconds);
+    if (!startSignal || startSignal.n === firstSignal.current) return;
+    // "Set done" while a rest is already running leaves that rest alone.
+    if (startSignal.keepIfRunning && (endAtRef.current || pausedRef.current != null)) return;
+    start(startSignal.seconds);
   }, [startSignal, start]);
+
+  useEffect(() => { if (onEndChange) onEndChange(endAt); }, [endAt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!endAt) return undefined;
     const id = setInterval(() => {
       const t = Date.now();
       setNow(t);
+      const left = Math.ceil((endAt - t) / 1000);
+      if (left >= 1 && left <= 5 && lastCue.current !== `${endAt}:${left}`) {
+        lastCue.current = `${endAt}:${left}`;
+        tick(audioRef.current);
+        if (voiceRef.current) speak(String(left), voiceLang);
+      }
       if (t >= endAt) {
         setEndAt(null);
         setOver(true);
+        if (voiceRef.current) speak(s.goCue, voiceLang);
         try { if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 200]); } catch (e) {}
         beep(audioRef.current);
       }
     }, 250);
     return () => clearInterval(id);
-  }, [endAt]);
+  }, [endAt, voiceLang, s.goCue]);
 
   // Keep the screen on while resting, so the phone does not lock mid-workout.
   const keepAwake = !!endAt || pausedLeft != null;
@@ -380,7 +456,7 @@ function RestTimer({ seconds, color, s, startSignal, big }) {
 
   useEffect(() => () => {
     try { if (audioRef.current) audioRef.current.close(); } catch (e) {}
-    cancelRestEnd();
+    try { window.speechSynthesis.cancel(); } catch (e) {}
   }, []);
 
   const running = !!endAt;
@@ -396,18 +472,24 @@ function RestTimer({ seconds, color, s, startSignal, big }) {
         <button type="button" onClick={() => start()} aria-label={running || paused ? s.tapToRestart : s.tapToRest}
           className="shrink-0 rounded-full active:scale-95 transition-transform">
           <ProgressRing value={(running || paused) ? elapsed : (over ? 1 : 0)} size={big ? 170 : 88} stroke={big ? 12 : 8} color={color}>
-            <span className={`${big ? 'text-5xl' : 'text-xl'} font-bold text-slate-800 tabular-nums`} aria-live="polite">{formatClock(remaining)}</span>
+            <span className="flex flex-col items-center leading-tight">
+              <span className={`${big ? 'text-5xl' : 'text-xl'} font-bold text-slate-800 tabular-nums`} aria-live="polite">{formatClock(remaining)}</span>
+              <span className={`${big ? 'text-base mt-1' : 'text-[11px]'} font-semibold text-slate-500`}>
+                {running ? `⏱️ ${s.resting}` : paused ? `⏸ ${s.paused}` : over ? s.restOver : s.tapStart}
+              </span>
+            </span>
           </ProgressRing>
         </button>
         <div className={`flex-1 min-w-0 ${big ? 'text-center' : 'text-start'}`}>
-          <span className="block font-semibold text-slate-800">⏱️ {running ? s.resting : paused ? s.pause : over ? s.restOver : s.restTimer}</span>
-          {!(running || paused) && <span className="block text-sm text-slate-500">{s.tapToRest}</span>}
+          {!big && <span className="block font-semibold text-slate-800">⏱️ {s.restTimer}</span>}
+          {!(running || paused) && !big && <span className="block text-sm text-slate-500">{s.tapToRest}</span>}
           {(running || paused) && (
             <div className={`mt-2 flex flex-wrap gap-2 ${big ? 'justify-center' : ''}`}>
               <button type="button" className={ctrl} onClick={() => adjust(-15)}>−15</button>
               <button type="button" className={ctrl} onClick={running ? pause : resume}>{running ? `⏸ ${s.pause}` : `▶ ${s.resume}`}</button>
               <button type="button" className={ctrl} onClick={() => adjust(15)}>+15</button>
               <button type="button" className={ctrl} onClick={stop}>{s.skip} ⏭</button>
+              <button type="button" className={ctrl} onClick={toggleVoice} aria-pressed={voice}>{voice ? '🔊' : '🔇'}</button>
             </div>
           )}
         </div>
@@ -447,7 +529,8 @@ function RoutineDetail({ routine, s, isRtl, onClose, onToggle, onEdit, onDelete,
   const restSeconds = routine.restSeconds || 0;
   // Ticking a step done starts the rest, same as tapping the timer.
   const [restSignal, setRestSignal] = useState({ n: 0, seconds: 0 });
-  const startRest = secs => setRestSignal(r => ({ n: r.n + 1, seconds: secs }));
+  const startRest = (secs, keepIfRunning = false) => setRestSignal(r => ({ n: r.n + 1, seconds: secs, keepIfRunning }));
+  const restEndRef = useRef(null);
 
   // Workout mode: sets per exercise, tracked for today on this device.
   const isWorkout = restSeconds > 0 || routine.steps.some(st => (st.sets || 1) > 1);
@@ -472,7 +555,7 @@ function RoutineDetail({ routine, s, isRtl, onClose, onToggle, onEdit, onDelete,
     if (stepFinished) onToggle(routine, currentStep._id, true);
     const lastOfAll = stepFinished && count + 1 >= routine.steps.length;
     const rest = currentStep.restSeconds || restSeconds;
-    if (!lastOfAll && rest > 0) startRest(rest);
+    if (!lastOfAll && rest > 0) startRest(rest, true);
   };
   const undoSet = () => {
     if (!currentStep || setsDoneOf(currentStep) < 1) return;
@@ -484,6 +567,23 @@ function RoutineDetail({ routine, s, isRtl, onClose, onToggle, onEdit, onDelete,
     if (total + d < Math.max(1, setsDoneOf(currentStep)) || total + d > 20) return;
     updateSets(p => ({ ...p, delta: { ...p.delta, [currentStep._id]: ((p.delta || {})[currentStep._id] || 0) + d } }));
   };
+
+  // Remember an unfinished workout so Home / the list can offer to jump back.
+  const saveMarker = useCallback(() => {
+    if (!isWorkout) return;
+    try {
+      const cur = routine.steps.find(st => !done.has(st._id));
+      const started = Object.values(setsState.done || {}).some(n => n > 0) || count > 0 || restSignal.n > 0;
+      if (!cur || !started) { safeStorage.removeItem(WORKOUT_KEY); return; }
+      safeStorage.setItem(WORKOUT_KEY, JSON.stringify({
+        routineId: routine._id, title: routine.title, emoji: routine.emoji,
+        date: new Date().toLocaleDateString('en-CA'),
+        label: `${cur.title}${totalSetsOf(cur) > 1 ? ` · ${s.setOf} ${Math.min(totalSetsOf(cur), setsDoneOf(cur) + 1)}/${totalSetsOf(cur)}` : ''}`,
+        endAt: restEndRef.current || 0
+      }));
+    } catch (e) {}
+  }, [isWorkout, routine, done, setsState, count, restSignal.n]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { saveMarker(); }, [saveMarker]);
 
   return (
     <Sheet onClose={onClose} isRtl={isRtl} title={`${routine.emoji} ${routine.title}`} s={s}>
@@ -543,7 +643,12 @@ function RoutineDetail({ routine, s, isRtl, onClose, onToggle, onEdit, onDelete,
             <button type="button" onClick={finishSet}
               className="mt-4 w-full min-h-[56px] rounded-2xl bg-emerald-500 text-white text-lg font-bold inline-flex items-center justify-center gap-2 active:scale-95 transition-transform">
               <Check className="w-6 h-6" strokeWidth={3} />
-              {setsDoneOf(currentStep) + 1 >= totalSetsOf(currentStep) ? s.finishLastSet : s.finishSet}
+              <span className="flex flex-col leading-tight">
+                <span>{setsDoneOf(currentStep) + 1 >= totalSetsOf(currentStep) ? s.finishLastSet : s.finishSet}</span>
+                {(currentStep.restSeconds || restSeconds) > 0 && !(routine.steps.filter(st => !done.has(st._id)).length === 1 && setsDoneOf(currentStep) + 1 >= totalSetsOf(currentStep)) && (
+                  <span className="text-xs font-medium opacity-90">⏱️ {s.startsRest} · {formatClock(currentStep.restSeconds || restSeconds)}</span>
+                )}
+              </span>
             </button>
             <div className="mt-2 flex justify-center gap-2">
               <button type="button" onClick={() => changeSets(-1)} aria-label={`− ${s.addSet}`} className="min-h-[44px] px-4 rounded-xl bg-white border border-slate-200 text-slate-600 font-semibold">− {s.addSet}</button>
@@ -555,7 +660,8 @@ function RoutineDetail({ routine, s, isRtl, onClose, onToggle, onEdit, onDelete,
           </div>
         )}
 
-        {restSeconds > 0 && <RestTimer seconds={restSeconds} color={c.ring} s={s} startSignal={restSignal} big={isWorkout} />}
+        {restSeconds > 0 && <RestTimer seconds={restSeconds} color={c.ring} s={s} startSignal={restSignal} big={isWorkout} voiceLang={isRtl ? 'he-IL' : 'en-US'}
+          initialEndAt={workoutMarkerEnd(routine._id)} onEndChange={e => { restEndRef.current = e; saveMarker(); }} />}
 
         <div className="space-y-2.5 mt-6">
           {routine.steps.map(step => (
@@ -567,7 +673,7 @@ function RoutineDetail({ routine, s, isRtl, onClose, onToggle, onEdit, onDelete,
               onToggle={() => {
                 const willBeDone = !done.has(step._id);
                 onToggle(routine, step._id, willBeDone);
-                if (willBeDone && restSeconds > 0 && count + 1 < total) startRest(restSeconds);
+                if (willBeDone && restSeconds > 0 && count + 1 < total) startRest(restSeconds, true);
               }}
             />
           ))}
@@ -697,6 +803,14 @@ function RoutineEditor({ initial, s, isRtl, onClose, onSave, saving, error, lang
                     className="w-11 h-11 rounded-xl bg-white border border-slate-200 text-lg font-bold text-slate-600">+</button>
                   <input value={st.reps || ''} onChange={e => setStep(i, { reps: e.target.value.slice(0, 20) })} placeholder={s.repsPh} maxLength={20}
                     className="flex-1 min-w-[8rem] min-h-[44px] rounded-xl border border-slate-300 px-3 text-sm bg-white" />
+                  <input type="number" inputMode="numeric" min={0} max={600} value={st.restSeconds || ''} onChange={e => setStep(i, { restSeconds: Math.min(600, Math.max(0, parseInt(e.target.value, 10) || 0)) })}
+                    placeholder={s.stepRestPh} aria-label={s.stepRestPh} className="w-24 min-h-[44px] rounded-xl border border-slate-300 px-2 text-sm bg-white" />
+                  <button type="button" aria-label={s.moveUp} disabled={i === 0} onClick={() => setDraft(d => { const a = [...d.steps]; [a[i - 1], a[i]] = [a[i], a[i - 1]]; return { ...d, steps: a }; })}
+                    className="w-11 h-11 rounded-xl bg-white border border-slate-200 text-slate-600 disabled:opacity-30">↑</button>
+                  <button type="button" aria-label={s.moveDown} disabled={i === draft.steps.length - 1} onClick={() => setDraft(d => { const a = [...d.steps]; [a[i + 1], a[i]] = [a[i], a[i + 1]]; return { ...d, steps: a }; })}
+                    className="w-11 h-11 rounded-xl bg-white border border-slate-200 text-slate-600 disabled:opacity-30">↓</button>
+                  <button type="button" aria-label={s.dup} onClick={() => setDraft(d => { const a = [...d.steps]; const { _id, ...copy } = st; a.splice(i + 1, 0, copy); return { ...d, steps: a.slice(0, 20) }; })}
+                    className="w-11 h-11 rounded-xl bg-white border border-slate-200 text-slate-600">⧉</button>
                 </div>
               )}
               </div>
@@ -707,6 +821,22 @@ function RoutineEditor({ initial, s, isRtl, onClose, onSave, saving, error, lang
               className="mt-2 min-h-[44px] px-3 rounded-xl text-indigo-600 font-medium flex items-center gap-1">
               <Plus className="w-4 h-4" />{s.addStep}
             </button>
+          )}
+          {(draft.restSeconds || 0) > 0 && draft.steps.length < 20 && (
+            <div className="mt-2">
+              <span className="text-xs text-slate-500">{s.quickAdd}</span>
+              <div className="mt-1 flex flex-wrap gap-2">
+                {(EXERCISE_IDEAS[lang] || EXERCISE_IDEAS.en).map(name => (
+                  <button type="button" key={name}
+                    onClick={() => setDraft(d => {
+                      const blank = d.steps.length === 1 && !d.steps[0].title.trim();
+                      const next = { emoji: '🏋️', title: name, sets: 3, reps: '10' };
+                      return { ...d, steps: blank ? [{ ...d.steps[0], ...next }] : [...d.steps, next].slice(0, 20) };
+                    })}
+                    className="min-h-[40px] px-3 rounded-full bg-indigo-50 text-indigo-700 text-sm font-semibold">+ {name}</button>
+                ))}
+              </div>
+            </div>
           )}
         </div>
 
@@ -1137,13 +1267,13 @@ function SharedPreview({ routine, s, isRtl, onClose, onJoin, onCopy, busy }) {
 
 // ── Main screen ──
 
-export default function Routines({ lang = 'he', user, onClose, initialTab = 'today', sharedCode = null, onSharedHandled, onRequireLogin, onChanged }) {
+export default function Routines({ lang = 'he', user, onClose, initialTab = 'today', initialOpenId = null, sharedCode = null, onSharedHandled, onRequireLogin, onChanged }) {
   const s = getStrings(lang);
   const isRtl = lang === 'he';
   const [tab, setTab] = useState(initialTab);
   const [routines, setRoutines] = useState(null);
   const [loadError, setLoadError] = useState('');
-  const [openId, setOpenId] = useState(null);
+  const [openId, setOpenId] = useState(initialOpenId);
   const [editor, setEditor] = useState(null); // { initial }
   const [saving, setSaving] = useState(false);
   const [editorError, setEditorError] = useState('');
@@ -1358,6 +1488,7 @@ export default function Routines({ lang = 'he', user, onClose, initialTab = 'tod
               : (
                 <>
                   {loadError && <p className="px-4 pt-4 text-red-600 text-sm" role="alert">{loadError}</p>}
+                  <div className="px-4 pt-4 empty:hidden"><ResumeWorkoutBanner lang={lang} user={user} refreshKey={openId} onOpen={id => setOpenId(id)} /></div>
                   <TodayTab
                     routines={routines} s={s} lang={lang}
                     onOpen={r => setOpenId(r._id)}
@@ -1471,6 +1602,34 @@ export function RoutinesTodayCard({ lang = 'he', user, onOpen, refreshKey }) {
           );
         })}
       </span>
+    </button>
+  );
+}
+
+
+/** "Back to workout" strip: shown on Home and in the routines list while today's workout is unfinished. */
+export function ResumeWorkoutBanner({ lang = 'he', user, refreshKey, onOpen }) {
+  const s = getStrings(lang);
+  const [marker, setMarker] = useState(() => readWorkoutMarker());
+  useEffect(() => {
+    setMarker(readWorkoutMarker());
+    const onFocus = () => setMarker(readWorkoutMarker());
+    try { window.addEventListener('focus', onFocus); document.addEventListener('visibilitychange', onFocus); } catch (e) {}
+    return () => {
+      try { window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus); } catch (e) {}
+    };
+  }, [refreshKey]);
+  if (!user || !marker) return null;
+  const resting = marker.endAt > Date.now();
+  return (
+    <button type="button" onClick={() => onOpen(marker.routineId)}
+      className="w-full flex items-center gap-3 rounded-2xl bg-emerald-500 text-white p-3.5 text-start shadow-sm active:scale-[0.99] transition">
+      <span className="text-2xl">{marker.emoji || '💪'}</span>
+      <span className="flex-1 min-w-0">
+        <span className="block font-bold">{s.resumeWorkout}: {marker.title}</span>
+        <span className="block text-sm opacity-90 truncate">{marker.label}{resting ? ` · ⏱️ ${s.resting}` : ''}</span>
+      </span>
+      {lang === 'he' ? <ChevronLeft className="w-5 h-5 shrink-0" /> : <ChevronRight className="w-5 h-5 shrink-0" />}
     </button>
   );
 }
