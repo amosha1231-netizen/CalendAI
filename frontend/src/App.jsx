@@ -20,6 +20,7 @@ import { importPendingMeeting } from "./utils/pendingMeeting";
 import AdminInvitesPage from "./pages/AdminInvites";
 import TermsAcceptModal, { TermsCheckbox } from "./components/TermsAcceptModal";
 import { installOverlayScrollLock } from "./utils/overlayScrollLock";
+import FloatingChatButton from "./components/FloatingChatButton";
 import BottomNav, { NavSheet, getNavLabels } from "./components/BottomNav";
 import MeetingWizard from "./components/MeetingWizard";
 import MeetLinkCard from "./components/MeetLinkCard";
@@ -3054,6 +3055,15 @@ function AppRoutes() {
 
         {/* ── Bottom Navigation Bar (floating, WhatsApp-style) ── */}
         {renderBottomNav()}
+
+        {/* ── Desktop floating AI button (draggable; removable in settings) ── */}
+        <FloatingChatButton
+          lang={lang}
+          onOpen={() => {
+            try { document.getElementById('home-composer')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
+            setTimeout(() => { try { document.getElementById('home-composer-input')?.focus(); } catch (e) {} }, 250);
+          }}
+        />
       </div>
 
       {/* Reschedule Modal */}

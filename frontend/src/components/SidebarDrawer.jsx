@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { X, BarChart3, Zap, Settings, Download, Moon, Sun, Target, Trophy, Activity, Share2, MapPin, Loader2, ExternalLink, CheckCircle, Mic, Globe, User, LogOut, LogIn, Crown, Briefcase, Compass } from 'lucide-react';
 import safeStorage from '../utils/safeStorage';
 import { getDeviceTimeZone, setDetectedLocation, presetLocationForTimeZone } from '../utils/userLocation';
+import { getFloatingChatPref, setFloatingChatPref, FLOATING_CHAT_EVENT, isDesktopBrowser } from '../utils/floatingChat';
 import { getDailyTipsPrefs, setDailyTipsPrefs } from '../utils/weather';
 import SiriSetupModal from './SiriSetupModal';
 import OutlookCalendarCard from './OutlookCalendarCard';
@@ -149,6 +150,12 @@ export default function SidebarDrawer({ isOpen, onClose, schedule, lang, onLangC
   });
   const [settingsSaved, setSettingsSaved] = useState(false);
   const [tipsPrefs, setTipsPrefs] = useState(() => getDailyTipsPrefs());
+  const [floatingChat, setFloatingChat] = useState(() => getFloatingChatPref());
+  useEffect(() => {
+    const onPref = (e) => setFloatingChat(!!e.detail);
+    window.addEventListener(FLOATING_CHAT_EVENT, onPref);
+    return () => window.removeEventListener(FLOATING_CHAT_EVENT, onPref);
+  }, []);
   const [installPrompt, setInstallPrompt] = useState(null);
   const [detectLoading, setDetectLoading] = useState(false);
   const [detectError, setDetectError] = useState("");
@@ -776,6 +783,25 @@ export default function SidebarDrawer({ isOpen, onClose, schedule, lang, onLangC
                   ))}
                 </div>
               </div>
+
+              {/* Floating AI button (desktop browsers only) */}
+              {isDesktopBrowser() && (
+                <div>
+                  <label className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-slate-50 cursor-pointer">
+                    <span>
+                      <span className="block text-sm font-medium text-slate-700">{lang === 'he' ? 'כפתור AI צף במסך' : 'Floating AI button'}</span>
+                      <span className="block text-xs text-slate-400">{lang === 'he' ? 'אפשר לגרור אותו, ולחיצה פותחת את הצ׳אט' : 'Drag it anywhere; click to open the chat'}</span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked={floatingChat}
+                      onChange={(e) => setFloatingChatPref(e.target.checked)}
+                      className="w-5 h-5 accent-violet-600"
+                    />
+                  </label>
+                </div>
+              )}
 
               {/* Timezone Selector */}
               <div>
