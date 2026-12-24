@@ -201,7 +201,7 @@ const en = {
     {
       id: 'third-parties', icon: ExternalLink, color: 'text-indigo-500', title: 'Third-Party Services',
       blocks: [
-        { p: 'CalendAI works with services run by other companies, including Google, Microsoft, Anthropic, Paddle, Lemon Squeezy, RevenueCat, Apple, and Google Play. Your use of those services is also subject to their own terms and privacy policies. We are not responsible for services we do not control, including their availability.' }
+        { p: 'CalendAI works with services run by other companies, including Google, Microsoft, Anthropic, Paddle, Lemon Squeezy, RevenueCat, Apple, and Google Play. Your use of those services is also subject to their own terms and privacy policies. We are not responsible for services we do not control, including their availability. Claude and Anthropic are trademarks of Anthropic, PBC. CalendAI is an independent product that uses Anthropic\'s API; it is not affiliated with, sponsored by, or endorsed by Anthropic.' }
       ]
     },
     {
@@ -455,7 +455,7 @@ const he = {
     {
       id: 'third-parties', icon: ExternalLink, color: 'text-indigo-500', title: 'שירותי צד שלישי',
       blocks: [
-        { p: 'CalendAI עובדת עם שירותים של חברות אחרות, כולל Google, Microsoft, Anthropic, Paddle, Lemon Squeezy, RevenueCat, Apple ו-Google Play. השימוש בשירותים אלה כפוף גם לתנאים ולמדיניות הפרטיות שלהם. איננו אחראים לשירותים שאינם בשליטתנו, כולל לזמינותם.' }
+        { p: 'CalendAI עובדת עם שירותים של חברות אחרות, כולל Google, Microsoft, Anthropic, Paddle, Lemon Squeezy, RevenueCat, Apple ו-Google Play. השימוש בשירותים אלה כפוף גם לתנאים ולמדיניות הפרטיות שלהם. איננו אחראים לשירותים שאינם בשליטתנו, כולל לזמינותם. Claude ו-Anthropic הם סימנים מסחריים של Anthropic, PBC. CalendAI היא מוצר עצמאי שמשתמש ב-API של Anthropic, ואינה קשורה ל-Anthropic, ממומנת על ידה או מאושרת על ידה.' }
       ]
     },
     {
