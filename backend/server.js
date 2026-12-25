@@ -5224,6 +5224,17 @@ async function finalizeClaimedBooking(id, bookingData, slotIndex, guest, state, 
     });
   }
 
+  // The guests with an email also get a "tomorrow" email (needs RESEND_API_KEY).
+  if (chosenDate) {
+    const mailZone = bookingData.hostTimezone || resolveLocation(bookingData.locationId || DEFAULT_LOCATION_ID).timezone;
+    await require('./services/guestReminders').scheduleGuestReminders({
+      GuestReminder: require('./models/GuestReminder'),
+      emails: [guest.email, ...(guest.attendeeEmails || [])], hostName: host.displayName || '',
+      title: eventToPersist.title, date: chosenDate, startMin: startMinValue, timeZone: mailZone,
+      meetLink: googleCalendar.meetLink || undefined, isBlocked: instant => reminderRoutes.isShabbatAt(instant, mailZone)
+    });
+  }
+
   // Tell the host right away (best-effort; the event is already on their calendar).
   notifyUser(hostId, {
     title: `📅 ${guest.name} picked a time`,
@@ -6225,6 +6236,13 @@ mongoReady
         return !owner || scheduleHasTask(owner.schedule, reminder.title);
       }
     }).start(30000, () => mongoose.connection.readyState === 1);
+    // Guest "tomorrow" emails (no-op until RESEND_API_KEY + MAIL_FROM are set).
+    require('./services/guestReminders').startGuestReminderDispatcher({
+      GuestReminder: require('./models/GuestReminder'),
+      sendMail: require('./services/mailer').sendMail,
+      isBlocked: (instant, tz) => reminderRoutes.isShabbatAt(instant, tz),
+      isReady: () => mongoose.connection.readyState === 1
+    });
     // Evening digest: a recap of today + tomorrow's schedule, pushed the evening before (services/eveningDigest).
     require('./services/eveningDigest').createDigestDispatcher({
       User,

@@ -26,6 +26,8 @@ const { buildMyMeetings } = require('../services/myMeetings');
 const { convertMeetingTime } = require('../services/importMeeting');
 const { notifyUser } = require('../services/userNotify');
 const { createMeetingPings } = require('../services/meetingPings');
+const { scheduleGuestReminders } = require('../services/guestReminders');
+const GuestReminder = require('../models/GuestReminder');
 const { isShabbatAt } = require('./reminderRoutes');
 
 const DEFAULT_LOCATION_ID = 'jerusalem';
@@ -390,6 +392,13 @@ router.post('/', inviteLimiter, requireAuth, async (req, res) => {
     const pings = await createMeetingPings({
       Reminder, userId: user._id, title: title.trim(), date: window.date, startMin: window.startMin,
       timeZone, isBlocked: instant => isShabbatAt(instant, timeZone), hasMeet: !!meetLink
+    });
+
+    // Guests with an address also get a "tomorrow" email (needs RESEND_API_KEY on the server).
+    await scheduleGuestReminders({
+      GuestReminder, emails: guests, hostName: user.displayName || '', title: title.trim(), date: window.date,
+      startMin: window.startMin, timeZone, meetLink, rsvpLink: rsvpSaved ? rsvpLink : undefined,
+      isBlocked: instant => isShabbatAt(instant, timeZone)
     });
 
     res.json({
