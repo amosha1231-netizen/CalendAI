@@ -178,6 +178,40 @@ round is one `git log`/`git show` away if ever needed.
 
 ## Latest run notes
 
+### Round 225 (2026-12-26): fast verify-only check, no drift since round 224
+
+Fresh `npm install` in both `frontend/` and `backend/` (backend hit the
+documented `fastdl.mongodb.org` proxy block again, as expected). `npm run
+build` (frontend): clean, same pre-existing chunk-size warning. `node
+--test` (backend): 321 tests, 305 pass, 16 fail, confirmed by exact test
+name to be only the documented `mongodb-memory-server` set (credit
+concurrency x2, webhook idempotency x1, booking-link claim race x1, mutual
+session claim/cancel races x6, provider booking claim/cancel races x3,
+owner-refill/owner-match tests x3) — identical list to round 224. `node
+--check` on all 9 in-scope backend files plus `server.js`/`aiService.js`/the
+3 other boot-required models: clean. Scope items 1-5 reconfirmed present and
+unchanged (`setInputText("")` in `frontend/src/App.jsx`; `multer` +
+`parseImageWithVision` + `/api/parse-image` in
+`backend/server.js`/`aiService.js`).
+
+Drift check: `git fetch origin master` — still `452befb`, unchanged since
+round 224. `gh api -X GET repos/.../pulls -f state=all -f per_page=100
+--paginate` filtered to `base.ref=="wip/mutual-provider-booking"` — still
+none. `ReadNotifications`: none queued (no reply to round 211's
+re-escalation).
+
+Items 1-4 are unchanged and still open, still blocked on the same human
+decision from round 117/136/145/171/191/211 (rebase
+`wip/mutual-provider-booking` onto master, or close this branch out). Round
+211's re-escalation (2026-12-22 13:10 UTC) is about 3 days 16 hours old as
+of this run — still short of the ~5-day repeat-notification threshold
+(crosses roughly 2026-12-27 13:10 UTC, about 20 hours from now), and this
+round found no new finding, no conflicting drift, no regression, so per the
+round-171 policy this is a routine no-drift round and no notification is
+sent. (Note: the next scheduled firing after this one, if it lands after
+that threshold, should re-escalate per that policy even with no new
+finding, since silence duration alone is the trigger — not just drift.)
+
 ### Round 224 (2026-12-25): fast verify-only check, no drift since round 223
 
 Fresh `npm install` in both `frontend/` and `backend/` (backend hit the
