@@ -178,14 +178,23 @@ async function completeJson({ system, user, image = null, images = null, maxToke
   if (provider === 'anthropic') {
     const content = buildClaudeContent(user, allImages);
 
-    const response = await getAnthropic().messages.create({
-      model: CLAUDE_MODEL,
-      max_tokens: maxTokens,
-      // Parsing a request into JSON is quick work: keep thinking light.
-      output_config: { effort: 'low' },
-      system: system + JSON_ONLY_NOTE,
-      messages: [{ role: 'user', content }],
-    });
+    // The model's safety layer sometimes refuses harmless text (seen on a plain
+    // "tomorrow at 2 haircut"). A refusal is not billed and a retry usually
+    // passes, so try up to 3 times before giving up.
+    let response;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      response = await getAnthropic().messages.create({
+        model: CLAUDE_MODEL,
+        max_tokens: maxTokens,
+        // Parsing a request into JSON is quick work: keep thinking light.
+        output_config: { effort: 'low' },
+        system: system + JSON_ONLY_NOTE,
+        messages: [{ role: 'user', content }],
+      });
+      if (response.stop_reason !== 'refusal') break;
+      console.warn(`[AI] ${label} refusal on attempt ${attempt}/3`
+        + (response.stop_details ? ` ${JSON.stringify(response.stop_details)}` : ''));
+    }
 
     if (response.stop_reason === 'refusal') {
       throw new Error('AI declined the request');
