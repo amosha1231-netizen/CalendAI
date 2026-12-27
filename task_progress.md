@@ -178,6 +178,39 @@ round is one `git log`/`git show` away if ever needed.
 
 ## Latest run notes
 
+### Round 231 (2026-12-27): fast verify-only check, no drift since round 230; re-escalated item 1 (5-day threshold crossed)
+
+Fresh `npm install` in both `frontend/` and `backend/` (backend hit the
+documented `fastdl.mongodb.org` proxy block again, as expected). `npm run
+build` (frontend): clean, same pre-existing chunk-size warning. `node
+--test` (backend): 321 tests, 305 pass, 16 fail, confirmed by exact test
+name to be only the documented `mongodb-memory-server` set (credit
+concurrency x2, webhook idempotency x1, booking-link claim race x1, mutual
+session claim/cancel races x6, provider booking claim/cancel races x3,
+owner-refill/owner-match tests x3) — identical list to round 230. `node
+--check` on all 9 in-scope backend files plus `server.js`/`aiService.js`/the
+3 other boot-required models: clean. Scope items 1-5 reconfirmed present and
+unchanged (`setInputText("")` in `frontend/src/App.jsx`; `multer` +
+`parseImageWithVision` + `/api/parse-image` in
+`backend/server.js`/`aiService.js`).
+
+Drift check: `git fetch origin master` — still `452befb`, unchanged since
+round 230. `gh api -X GET repos/.../pulls -f state=all -f per_page=100
+--paginate --jq '.[] | select(.base.ref=="wip/mutual-provider-booking")'` —
+empty, still no open or closed PR against this branch. `ReadNotifications`:
+none queued (no reply to round 211's re-escalation).
+
+Items 1-4 are unchanged and still open, still blocked on the same human
+decision from round 117/136/145/171/191/211 (rebase
+`wip/mutual-provider-booking` onto master, or close this branch out). Round
+211's re-escalation (2026-12-22 13:10 UTC) is now just past the ~5-day
+repeat-notification threshold as of this run (fired 2026-12-27 13:08 UTC,
+~2 minutes before the nominal crossing, finishing after it) with no reply
+received in between (`ReadNotifications` empty every round from 212-231).
+Per the round-171/191 policy, re-escalated this round via push notification.
+No new finding/regression/conflicting drift otherwise — this remains purely
+a "the decision is still pending" re-ping, not a new issue.
+
 ### Round 230 (2026-12-27): fast verify-only check, no drift since round 229
 
 Fresh `npm install` in both `frontend/` and `backend/` (backend hit the
