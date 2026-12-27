@@ -48,6 +48,7 @@ const COPY = {
     appBody: 'התקינו את האפליקציה וקבלו תזכורות, שעון מעורר ותיאום פגישות ישר מהכיס.',
     appFooter: 'הורדת האפליקציה',
     appShort: 'לאפליקציה',
+    shotAlt: 'מסך הבית של CalendAI: כתבו או אמרו מה להכניס ליומן, משימות והלו"ז השבועי',
   },
   en: {
     badge: 'AI scheduling assistant',
@@ -72,6 +73,7 @@ const COPY = {
     appBody: 'Install the app for reminders, smart alarms and meeting scheduling right from your pocket.',
     appFooter: 'Get the app',
     appShort: 'Get the app',
+    shotAlt: 'CalendAI home screen: type or say what to add to your calendar, tasks and your weekly schedule',
   },
 };
 
@@ -225,9 +227,6 @@ export default function LandingPage({ t, lang, onLogin, onMicrosoftLogin, onAppl
               {c.title1}<br /><span className="text-aurora">{c.title2}</span>
             </h1>
             <p className="mt-4 text-[16.5px] sm:text-lg text-[#6E7189] leading-relaxed max-w-xl mx-auto lg:mx-0">{c.subtitle}</p>
-            <p className="mt-3 text-[13px] font-medium text-[#6E7189] max-w-xl mx-auto lg:mx-0">
-              <Sparkles className="inline w-3.5 h-3.5 text-brand -mt-0.5 me-1" aria-hidden="true" />{c.poweredBy}
-            </p>
 
             {invite && !isNativeApp() && (
               <div className="mt-6 inline-flex items-center gap-2 max-w-md rounded-2xl bg-white/85 border border-[#E3DEFF] px-4 py-2.5 text-start shadow-sm">
@@ -292,7 +291,19 @@ export default function LandingPage({ t, lang, onLogin, onMicrosoftLogin, onAppl
           {/* Live demo: a spoken request turned into an event */}
           <div className="mt-10 lg:mt-0 lg:flex-1 max-w-sm mx-auto w-full">
             <div className="relative">
-              <div className="bg-white rounded-[20px] rounded-ee-md p-3.5 flex items-center gap-2.5 shadow-soft ms-10">
+              {/* Real screenshot of the home screen (guest mode, no personal data) */}
+              <div className="relative mx-auto w-[250px] sm:w-[280px] rounded-[34px] border-[6px] border-[#0E1020] bg-[#0E1020] shadow-soft overflow-hidden">
+                <img
+                  src={lang === 'he' ? '/screens/home-he.webp' : '/screens/home-en.webp'}
+                  alt={c.shotAlt}
+                  width="520"
+                  height="1125"
+                  loading="eager"
+                  decoding="async"
+                  className="block w-full h-[360px] sm:h-[420px] object-cover object-top rounded-[28px]"
+                />
+              </div>
+              <div className="relative -mt-14 bg-white rounded-[20px] rounded-ee-md p-3.5 flex items-center gap-2.5 shadow-soft ms-6">
                 <span className="w-9 h-9 rounded-full bg-aurora text-white flex items-center justify-center shrink-0"><Mic className="w-[18px] h-[18px]" /></span>
                 <span className="text-[14.5px] font-medium">{c.demoPrompt}</span>
               </div>
@@ -395,6 +406,7 @@ export default function LandingPage({ t, lang, onLogin, onMicrosoftLogin, onAppl
             <span className="font-bold">CalendAI</span>
           </div>
           <p className="text-sm text-[#6E7189]">{t.landingFooterText}</p>
+          <p className="mt-2 text-xs text-[#6E7189] max-w-xl mx-auto">{c.poweredBy}</p>
           <div className="mt-2 flex items-center justify-center gap-3 text-xs text-[#A3A6BB]">
             <a href="/privacy" className="hover:text-[#6E7189]">{lang === 'he' ? 'פרטיות' : 'Privacy'}</a>
             <span>·</span>

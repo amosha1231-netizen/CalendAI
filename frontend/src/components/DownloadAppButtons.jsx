@@ -58,7 +58,10 @@ export default function DownloadAppButtons({ lang = 'he', dark = false, showNote
     <div className={className}>
       <div className="flex flex-wrap items-center justify-center gap-3">
         <Badge href={iosDownloadUrl()} icon={<AppleLogo className="w-6 h-6" />} top={c.iosTop} main={c.iosMain} dark={dark} />
-        <Badge href={ANDROID_PLAY_URL} icon={<PlayLogo className="w-6 h-6" />} top={c.playTop} main={c.playMain} disabled={!ANDROID_PLAY_URL} dark={dark} />
+        {/* Shown only once there is a public Play listing; a greyed-out badge looked broken. */}
+        {ANDROID_PLAY_URL && (
+          <Badge href={ANDROID_PLAY_URL} icon={<PlayLogo className="w-6 h-6" />} top={c.playTop} main={c.playMain} dark={dark} />
+        )}
       </div>
       {showNote && !IOS_APP_STORE_LIVE && (
         <p className={`mt-3 text-xs text-center ${dark ? 'text-white/60' : 'text-[#6E7189]'}`}>{c.testflightNote}</p>

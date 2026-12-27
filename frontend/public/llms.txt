@@ -1,0 +1,17 @@
+# CalendAI
+
+> CalendAI (https://www.calendai.org) is an AI calendar assistant and meeting scheduler for Hebrew and English speakers. Describe your week in plain language or by voice and it builds the schedule, finds free time, syncs two-way with Google Calendar and shares booking links over WhatsApp or email. It is an independent product and is not affiliated with Anthropic, calendai.app or other products with similar names.
+
+## Key facts
+- Languages: Hebrew (default, right-to-left) and English (?lang=en).
+- Platforms: web, iPhone (TestFlight beta), Android (closed testing).
+- Pricing: free to start; an optional Pro subscription adds more AI usage.
+- Integrations: Google Calendar (two-way), Outlook calendar, Google Meet links.
+- Privacy: user data is not sold; the account and its data can be deleted in the app.
+
+## Pages
+- [Home](https://www.calendai.org/): product overview and sign-in
+- [Meeting scheduling over WhatsApp](https://www.calendai.org/meeting-scheduling/): one personal link, the guest picks a free time (Hebrew)
+- [Calendar and appointments for small businesses](https://www.calendai.org/business-booking/): public business page where clients book themselves (Hebrew)
+- [Privacy policy](https://www.calendai.org/privacy)
+- [Terms of use](https://www.calendai.org/terms)

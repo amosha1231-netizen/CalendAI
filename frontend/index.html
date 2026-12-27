@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#F6F5FB" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
@@ -81,7 +81,11 @@
             "@id": "https://www.calendai.org/#organization",
             "name": "CalendAI",
             "url": "https://www.calendai.org/",
-            "logo": "https://www.calendai.org/icon-512.png"
+            "logo": "https://www.calendai.org/icon-512.png",
+            "sameAs": [
+              "https://www.facebook.com/profile.php?id=61597098274213",
+              "https://apps.apple.com/app/id6838830605"
+            ]
           },
           {
             "@type": "WebSite",
@@ -109,18 +113,81 @@
               "Smart alarm based on tomorrow's first event",
               "Hebrew calendar, Shabbat and holiday times"
             ],
-            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "ILS" },
+            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "ILS", "description": "Free to start. An optional Pro subscription adds more AI usage." },
             "publisher": { "@id": "https://www.calendai.org/#organization" }
+          },
+          {
+            "@type": "FAQPage",
+            "@id": "https://www.calendai.org/#faq",
+            "inLanguage": "he",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "מה זה CalendAI?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "CalendAI הוא עוזר יומן ותיאום פגישות מבוסס בינה מלאכותית, בעברית ובאנגלית. כותבים או אומרים מה צריך, וה-AI בונה לו\"ז, מוצא זמנים פנויים ומתאם פגישות."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "האם CalendAI בחינם?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "אפשר להתחיל בחינם. מסלול Pro אופציונלי מרחיב את השימוש בתכונות ה-AI."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "האם יש סנכרון עם Google Calendar?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "כן. CalendAI מסתנכרן עם Google Calendar בשני הכיוונים, ואפשר לחבר גם יומן Outlook."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "איך מתאמים פגישה עם חבר או לקוח?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "יוצרים קישור אישי לתיאום פגישות ושולחים אותו בוואטסאפ או במייל. המוזמן בוחר זמן שנוח לו ואינו חייב להירשם."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "האם בעל עסק יכול לקבל תורים דרך CalendAI?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "כן. אפשר לפתוח עמוד עסק ציבורי עם שעות פעילות ושירותים, ולקוחות קובעים תור בעצמם והוא נכנס ליומן."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "האם יש אפליקציה לטלפון?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "כן. יש גרסת בטא ל-iPhone דרך TestFlight, ואפליקציית Android בבדיקות. האתר עובד בכל דפדפן."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "מה לגבי פרטיות?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "אנחנו לא מוכרים מידע, החיבור מוצפן, ואפשר למחוק את החשבון וכל המידע בלחיצה אחת."
+                }
+              }
+            ]
           }
         ]
       }
     </script>
     <link rel="manifest" href="/manifest.json" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <!-- Ledger & Index brand type: Rubik (display/he), Work Sans (en body), Noto Sans Hebrew (he body), JetBrains Mono (dates/times/prices) -->
+    <!-- Brand type: Heebo (Hebrew + Latin, display and body), JetBrains Mono (dates/times/prices). Rubik/Work Sans/Noto Sans Hebrew were never reached before Heebo, so they are not loaded. -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800;900&family=Rubik:wght@500;600;700;800;900&family=Work+Sans:wght@400;500;600&family=Noto+Sans+Hebrew:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap" />
     <!-- Capacitor-specific: disable zoom on native -->
     <script>
       // Wait for Capacitor to be ready before app starts
@@ -258,15 +325,38 @@
       <main style="max-width:720px;margin:0 auto;padding:24px 16px;font-family:system-ui,sans-serif;line-height:1.6">
         <h1>CalendAI – יומן חכם עם AI בעברית</h1>
         <p>CalendAI הוא עוזר יומן ותיאום פגישות מבוסס בינה מלאכותית, בעברית ובאנגלית. כתבו או אמרו את השבוע שלכם בשפה חופשית, וה-AI הופך את זה ללו"ז מסודר.</p>
+        <h2>מה אפשר לעשות עם CalendAI</h2>
         <ul>
           <li>יצירת אירועים ומשימות בשפה טבעית ובקול</li>
-          <li>סנכרון דו-כיווני עם Google Calendar</li>
+          <li>סנכרון דו-כיווני עם Google Calendar וחיבור ל-Outlook</li>
           <li>קישור אישי לתיאום פגישות לשיתוף בוואטסאפ ובמייל</li>
+          <li>עמוד עסק ציבורי לקביעת תורים ללקוחות</li>
           <li>שעון מעורר חכם לפי האירוע הראשון של מחר</li>
           <li>לוח שנה עברי, זמני שבת וחגים</li>
         </ul>
-        <p lang="en" dir="ltr">CalendAI is an AI calendar assistant for Hebrew and English speakers: natural-language scheduling, Google Calendar sync, shareable booking links and smart alarms.</p>
-        <p><a href="/">התחילו עכשיו</a> · <a href="/?lang=en">English</a> · <a href="/privacy">מדיניות פרטיות</a> · <a href="/terms">תנאי שימוש</a></p>
+        <h2>איך זה עובד</h2>
+        <ol>
+          <li>כותבים או אומרים מה צריך, למשל: "תפנה לי זמן לאיכות עם המשפחה בסופ"ש".</li>
+          <li>ה-AI מפענח ומסדר: מזהה שעות, משכים, מיקומים והתנגשויות.</li>
+          <li>מנהלים, תשנה ותזכור: האירועים מסודרים ביומן, עם תזכורות חכמות.</li>
+        </ol>
+        <h2>שאלות נפוצות</h2>
+        <h3>מה זה CalendAI?</h3>
+        <p>CalendAI הוא עוזר יומן ותיאום פגישות מבוסס בינה מלאכותית, בעברית ובאנגלית. כותבים או אומרים מה צריך, וה-AI בונה לו"ז, מוצא זמנים פנויים ומתאם פגישות.</p>
+        <h3>האם CalendAI בחינם?</h3>
+        <p>אפשר להתחיל בחינם. מסלול Pro אופציונלי מרחיב את השימוש בתכונות ה-AI.</p>
+        <h3>האם יש סנכרון עם Google Calendar?</h3>
+        <p>כן. CalendAI מסתנכרן עם Google Calendar בשני הכיוונים, ואפשר לחבר גם יומן Outlook.</p>
+        <h3>איך מתאמים פגישה עם חבר או לקוח?</h3>
+        <p>יוצרים קישור אישי לתיאום פגישות ושולחים אותו בוואטסאפ או במייל. המוזמן בוחר זמן שנוח לו ואינו חייב להירשם.</p>
+        <h3>האם בעל עסק יכול לקבל תורים דרך CalendAI?</h3>
+        <p>כן. אפשר לפתוח עמוד עסק ציבורי עם שעות פעילות ושירותים, ולקוחות קובעים תור בעצמם והוא נכנס ליומן.</p>
+        <h3>האם יש אפליקציה לטלפון?</h3>
+        <p>כן. יש גרסת בטא ל-iPhone דרך TestFlight, ואפליקציית Android בבדיקות. האתר עובד בכל דפדפן.</p>
+        <h3>מה לגבי פרטיות?</h3>
+        <p>אנחנו לא מוכרים מידע, החיבור מוצפן, ואפשר למחוק את החשבון וכל המידע בלחיצה אחת.</p>
+        <p lang="en" dir="ltr">CalendAI is an AI calendar assistant for Hebrew and English speakers: natural-language scheduling, two-way Google Calendar sync, shareable booking links, public business booking pages and smart alarms. Free to start; an optional Pro plan adds more AI usage.</p>
+        <p><a href="/">התחילו עכשיו</a> · <a href="/?lang=en">English</a> · <a href="/meeting-scheduling/">תיאום פגישות בוואטסאפ</a> · <a href="/business-booking/">יומן ותורים לעסקים</a> · <a href="/privacy">מדיניות פרטיות</a> · <a href="/terms">תנאי שימוש</a></p>
       </main>
     </div>
     <script type="module" src="/src/main.jsx"></script>
