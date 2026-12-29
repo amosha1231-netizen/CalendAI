@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ArrowLeft, ArrowRight, Languages } from 'lucide-react';
+import { isNativeApp } from '../../utils/nativeApp';
 
 // Shared layout for the legal pages (Terms, Privacy). Each page passes the
 // same document in Hebrew and English so both languages stay in sync.
@@ -8,6 +9,13 @@ import { ArrowLeft, ArrowRight, Languages } from 'lucide-react';
 //   { title, updated, intro: [para], sections: [{ id, icon, color, title, blocks }] }
 //   block: { p: 'text' } | { ul: ['text', ...] }
 // Inline markup inside text: **bold** and [label](https://url or mailto:).
+
+// The store apps sell nothing (App Store 3.1.1), so they omit the paid-plan sections;
+// the full text stays on the website.
+const PAID_SECTIONS = ['payments', 'cancellation'];
+function isNativeAppSafe() {
+  try { return isNativeApp(); } catch (e) { return false; }
+}
 
 function pickInitialLang(langProp) {
   try {
@@ -90,7 +98,7 @@ export default function LegalPage({ docs, lang: langProp, headerIcon: HeaderIcon
           </div>
         </div>
 
-        {doc.sections.map((section, idx) => {
+        {doc.sections.filter(section => !(isNativeAppSafe() && PAID_SECTIONS.includes(section.id))).map((section, idx) => {
           const Icon = section.icon;
           return (
             <div key={section.id} id={section.id} className="bg-white rounded-2xl shadow-sm border p-6 sm:p-8 mb-6">

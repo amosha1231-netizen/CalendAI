@@ -2671,6 +2671,8 @@ function AppRoutes() {
             {(() => {
               const credits = user ? normalizeCredits(user.aiCredits) : undefined;
               if (credits === undefined || credits === null) return null;
+              // The store apps (iOS 3.1.1) show no balance of points bought elsewhere.
+              if (isNativeApp()) return null;
               const web = !isNativeApp();
               const empty = credits <= 0;
               const low = web && !empty && credits < LOW_CREDITS;
