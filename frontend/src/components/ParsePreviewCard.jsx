@@ -33,6 +33,16 @@ export function toPreviewItem(ev, index) {
   };
 }
 
+// Moves an "HH:MM" by +/-12 hours (wraps inside the day): AM <-> PM.
+export function shiftHalfDay(time, toPm) {
+  const m = typeof time === 'string' ? time.match(/^(\d{2}):(\d{2})$/) : null;
+  if (!m) return time;
+  const h = parseInt(m[1], 10);
+  if (toPm && h < 12) return `${String(h + 12).padStart(2, '0')}:${m[2]}`;
+  if (!toPm && h >= 12) return `${String(h - 12).padStart(2, '0')}:${m[2]}`;
+  return time;
+}
+
 export default function ParsePreviewCard({ preview, onChange, onConfirm, onCancel, saving, t, dayTranslations, isRTL }) {
   const { items } = preview;
   const [showKinds, setShowKinds] = useState(false);
@@ -68,7 +78,7 @@ export default function ParsePreviewCard({ preview, onChange, onConfirm, onCance
           <X className="w-4 h-4" />
         </button>
       </div>
-      {preview.replyMessage && <p className="text-sm text-indigo-800/80 mb-3">{preview.replyMessage}</p>}
+      {preview.replyMessage && !preview.edited && !items.some(i => i.autoPlaced) && <p className="text-sm text-indigo-800/80 mb-3">{preview.replyMessage}</p>}
 
       <div className="space-y-2">
         {items.map((item, index) => (
@@ -99,6 +109,29 @@ export default function ParsePreviewCard({ preview, onChange, onConfirm, onCance
                 {RECURRENCES.map(r => <option key={r} value={r}>{t[RECURRENCE_LABEL_KEYS[r]] || r}</option>)}
               </select>
             </div>
+            {item.startTime && (() => {
+              const isPm = parseInt(item.startTime.slice(0, 2), 10) >= 12;
+              const pick = (toPm) => {
+                if (toPm === isPm) return;
+                const patch = { startTime: shiftHalfDay(item.startTime, toPm) };
+                // Keep the length: move the end with the start (unless it would wrap past midnight).
+                if (!item.isReminder && item.endTime) {
+                  const shifted = shiftHalfDay(item.endTime, toPm);
+                  patch.endTime = (toPm ? shifted >= patch.startTime : true) ? shifted : item.endTime;
+                }
+                updateItem(index, patch);
+              };
+              return (
+                <div className="flex gap-1 mt-2" role="radiogroup" aria-label={t.previewAmPm || 'AM / PM'} dir={isRTL ? 'rtl' : 'ltr'}>
+                  {[false, true].map(pm => (
+                    <button key={String(pm)} type="button" role="radio" aria-checked={isPm === pm} disabled={saving} onClick={() => pick(pm)}
+                      className={`px-3 py-1 rounded-full text-xs font-medium border transition ${isPm === pm ? 'bg-indigo-100 border-indigo-300 text-indigo-900' : 'bg-white border-slate-200 text-slate-500 hover:bg-slate-50'}`}>
+                      {pm ? (t.previewPm || 'PM') : (t.previewAm || 'AM')}
+                    </button>
+                  ))}
+                </div>
+              );
+            })()}
             {item.isReminder && (
               <div className="mt-2">
                 <div className="flex gap-1.5" role="radiogroup" aria-label={t.previewReminder || 'Reminder'}>
