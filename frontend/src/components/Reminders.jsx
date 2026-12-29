@@ -677,7 +677,7 @@ export default function Reminders({ lang = 'he', user, onClose, onChanged, onReq
           ) : (
             <>
               <NotificationsPanel s={s} lang={lang} push={push} />
-              <EveningDigestPanel s={s} lang={lang} push={push} kind="morning" />
+              {!isNativeApp() && <EveningDigestPanel s={s} lang={lang} push={push} kind="morning" />}
               <EveningDigestPanel s={s} lang={lang} push={push} />
               {error && <p className="text-sm text-rose-600" role="alert">{error}</p>}
               {reminders === null ? (
