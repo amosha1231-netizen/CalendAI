@@ -217,6 +217,38 @@ at round 127 and again at round 200. Condensing it again here.
 
 ## Latest run notes
 
+### Round 247 (2026-12-31): fast verify-only check, no drift since round 246
+
+Fresh `npm install` in both `frontend/` and `backend/` (backend hit the
+documented `fastdl.mongodb.org` proxy block again, as expected). `npm run
+build` (frontend): clean, same pre-existing chunk-size warning. `node --test`
+(backend): 321 tests, 305 pass, 16 fail — confirmed by exact test name to be
+only the documented `mongodb-memory-server` set (credit concurrency x2,
+webhook idempotency x1, booking-link claim race x1, mutual session
+claim/cancel races x6, provider booking claim/cancel races x3,
+owner-refill/owner-match tests x3) — identical list to round 246. `node
+--check` on all 9 in-scope backend files plus `server.js`/`aiService.js`/the
+3 other boot-required models: clean. Scope items 1-5 reconfirmed present and
+unchanged (`setInputText("")` in `frontend/src/App.jsx`; `multer` +
+`parseImageWithVision` + `/api/parse-image` in `backend/server.js`/
+`aiService.js`).
+
+Drift check: `git fetch origin master` — still `369543c`, unchanged since
+round 246. `gh api -X GET repos/.../pulls -f state=all -f per_page=100
+--paginate --jq '.[] | select(.base.ref=="wip/mutual-provider-booking")'` —
+empty, still no open or closed PR against this branch. `ReadNotifications`:
+none queued (no reply to round 231's re-escalation, now ~4 days old, still
+short of the ~5-day repeat-notification threshold, which crosses
+~2027-01-01 13:08 UTC, roughly 24 hours from now).
+
+Items 1-4 are unchanged and still open, still blocked on the same human
+decision from round 117/136/145/171/191/211/231 (rebase
+`wip/mutual-provider-booking` onto master, or close this branch out). This
+round found no new finding, no conflicting drift, no regression, and the
+~5-day threshold has not yet been crossed, so per the
+round-171/191/211/231 policy this is a routine no-drift round and no
+notification is sent.
+
 ### Round 246 (2026-12-31): fast verify-only check, no drift since round 245
 
 Fresh `npm install` in both `frontend/` and `backend/` (backend hit the
