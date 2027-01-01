@@ -217,6 +217,49 @@ at round 127 and again at round 200. Condensing it again here.
 
 ## Latest run notes
 
+### Round 250 (2027-01-01): verify-only, no drift — 5-day re-escalation threshold crossed, cadence flagged
+
+Fresh `npm install` in both `frontend/` and `backend/` (backend hit the
+documented `fastdl.mongodb.org` proxy block again, as expected). `npm run
+build` (frontend): clean, same pre-existing chunk-size warning. `node --test`
+(backend): first run showed 319 tests/302 pass/17 fail (one extra failure,
+all `hookFailed`) — re-ran clean to confirm: 321 tests, 305 pass, 16 fail,
+identical by exact test name to every prior round's documented
+`mongodb-memory-server`-only set (credit concurrency x2, webhook idempotency
+x1, booking-link claim race x1, mutual session claim/cancel races x6,
+provider booking claim/cancel races x3, owner-refill/owner-match tests x3).
+Treating the first run's 17th failure as the documented
+`test/accountRoutes.test.js`-class IPC/reporter flake (AGENTS.md), not a
+regression — not investigated further since a clean immediate re-run matched
+every other round exactly. `node --check` on all 9 in-scope backend files
+plus `server.js`/`aiService.js`/the 3 other boot-required models: clean.
+Scope items 1-5 reconfirmed present and unchanged (`setInputText("")` in
+`frontend/src/App.jsx`; `multer` + `parseImageWithVision` + `/api/parse-image`
+in `backend/server.js`/`aiService.js`).
+
+Drift check: `git fetch origin master` — still `369543c`, unchanged since
+round 249. `gh api -X GET repos/.../pulls -f state=all -f per_page=100
+--paginate --jq '.[] | select(.base.ref=="wip/mutual-provider-booking")'` —
+empty, still no open or closed PR against this branch. `ReadNotifications`:
+none queued.
+
+Items 1-4 are unchanged and still open, still blocked on the same human
+decision from round 117/136/145/171/191/211/231 (rebase
+`wip/mutual-provider-booking` onto master, or close this branch out). No new
+finding, no conflicting drift, no regression this round — but round 231's
+re-escalation is now exactly ~5 days old with zero reply across all of
+rounds 192-250 (59 rounds), so per the round-171/191/211/231 policy this
+round sends the 4th consecutive ~5-day re-escalation, and per round 244's
+note also flags as a distinct point whether running this sweep every ~1-2
+hours is still the right cadence: the underlying decision (item 1) has now
+been open for over two and a half months (since round 117,
+~2026-10-ish) with no engagement on any of four prior escalations, while the
+gap between this branch and master's mutual/provider code keeps widening
+every time master touches those files. Recommending in this round's
+notification that the human either answer item 1 or tell this routine to
+stop/slow down — continuing to re-ask at the same cadence with no reply
+four times running is unlikely to get a different result a fifth time.
+
 ### Round 249 (2027-01-01): fast verify-only check, no drift since round 248
 
 Fresh `npm install` in both `frontend/` and `backend/` (backend hit the
